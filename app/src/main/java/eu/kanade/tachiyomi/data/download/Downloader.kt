@@ -16,7 +16,6 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -57,18 +56,26 @@ import okio.buffer
 import okio.source
 import reikai.data.download.FinishedChapterFolder
 import reikai.data.download.ResumedImageDownload
+import reikai.domain.download.ChapterFileGuard // RK
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
 import reikai.domain.download.DownloadRetry
 import reikai.domain.download.SeriesCompletions
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.SourcePace
+import reikai.domain.download.downloadOwner // RK
+import reikai.domain.download.downloadRelease
 import reikai.domain.download.hasRoomToDownload // RK
 import reikai.domain.download.parallelPagesFor // RK
 import reikai.domain.download.parallelSourcesFor // RK
+import reikai.domain.download.readableDownloads // RK
+import reikai.domain.download.withChapterFiles // RK
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType // RK
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.source.SourceKey
+import reikai.util.endsCaller // RK
+import reikai.util.logFailure // RK
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -112,6 +119,7 @@ class Downloader(
     private val sourceContacts: SourceContacts, // RK
     // RK: deferred, since pre-translation reaches back to the download manager through the translation queue
     private val chapterSaved: () -> ChapterSaved,
+    private val fileGuard: ChapterFileGuard, // RK
 ) {
 
     /**
@@ -172,6 +180,11 @@ class Downloader(
 
     // RK: true only once the restored queue is in queueState, which is updated before this completes
     val isQueueRestored: Boolean get() = queueRestored.isCompleted
+
+    // RK --> Removing a job from the queue cancels it, but blocking page writes can still be running.
+    private val writers = ConcurrentHashMap<Job, Long>()
+    internal fun isWriting(chapterId: Long) = writers.containsValue(chapterId)
+    // RK <--
 
     /**
      * Starts the downloader. It doesn't do anything if it's already running or there isn't anything
@@ -406,7 +419,15 @@ class Downloader(
             // Removed from the queue between being picked and starting
             if (download !in queueState.value) return@launchIO
 
-            downloadChapter(download, slots, pagesStarted)
+            // RK -->
+            val writer = coroutineContext.job
+            writers[writer] = download.chapter.id
+            try {
+                downloadChapter(download, slots, pagesStarted)
+            } finally {
+                writers.remove(writer)
+            }
+            // RK <--
 
             // Remove successful download from queue
             if (download.status == Download.State.DOWNLOADED) {
@@ -422,8 +443,8 @@ class Downloader(
             }
             stopIfFinished(owner)
         } catch (e: Throwable) {
-            if (e is CancellationException) throw e
-            logcat(LogPriority.ERROR, e)
+            if (e.endsCaller()) throw e // RK
+            logFailure(e) { "Chapter download failed" } // RK
             notifier.onError(e.message)
             stopIfCurrent(owner)
         } finally {
@@ -453,7 +474,16 @@ class Downloader(
         val source = sourceManager.get(manga.source) as? HttpSource ?: return false
         val wasEmpty = queueState.value.isEmpty()
         val chaptersToQueue = withIOContext {
-            val downloadedChapterIds = provider.findDownloadedChapterIds(chapters, manga, source)
+            // RK --> A reserved filename cannot complete another chapter's queue request.
+            val found = provider.findDownloadedChapterIds(chapters, manga, source)
+            val downloadedChapterIds = fileGuard.readableDownloads(
+                StoredType.MANGA,
+                manga.downloadOwner(),
+                chapters.filter {
+                    it.id in found
+                }.map { it.downloadRelease() },
+            )
+            // RK <--
             val queuedChapterIds = queueState.value.mapTo(HashSet()) { it.chapter.id }
             chapters
                 // Filter out those already downloaded.
@@ -516,6 +546,20 @@ class Downloader(
         return autoStart && !isRunning && (chaptersToQueue.isNotEmpty() || retried.isNotEmpty())
     }
 
+    // RK --> the release can disappear or move while a download is queued or in flight
+    private suspend fun destination(download: Download): String? {
+        val access = fileGuard.inspect(
+            StoredType.MANGA,
+            download.manga.downloadOwner(),
+            listOf(download.chapter.downloadRelease()),
+        )
+        if (!access.writable(download.chapter.id)) return null
+        return access.destinations[download.chapter.id] ?: with(download.chapter) {
+            provider.getChapterDirName(name, scanlator, url)
+        }
+    }
+    // RK <--
+
     /**
      * Downloads a chapter.
      *
@@ -524,33 +568,60 @@ class Downloader(
      * @param pagesStarted completed once every page has a slot.
      */
     private suspend fun downloadChapter(download: Download, slots: Semaphore, pagesStarted: CompletableDeferred<Unit>) {
-        val mangaDir = provider.getMangaDir(download.manga.title, download.source).getOrElse { e ->
+        // RK -->
+        // A failed attempt may be set aside while retry is queued. Check its binding after that handoff.
+        val chapterDirname = withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+            destination(download)
+        }
+        if (chapterDirname == null) {
+            val replacement = store.retitled(download)
+            val old = download.chapter
+            if (replacement == null || (
+                    old.url != replacement.chapter.url && !fileGuard.verifiedMove(
+                        StoredType.MANGA,
+                        download.manga.downloadOwner(),
+                        old.id,
+                        old.url,
+                        replacement.chapter.url,
+                    )
+                    )
+            ) {
+                fail(download, context.stringResource(MR.strings.chapter_not_found))
+            } else {
+                // The chapter is also a job-map key. Replace it, then let the next job validate the new name.
+                _queueState.update { queue -> queue.map { if (it === download) replacement else it } }
+            }
+            return
+        }
+        // RK <--
+        val initialDir = provider.getMangaDir(download.manga.title, download.source).getOrElse { e ->
+            // RK
             fail(download, e.message) // RK
             return
         }
 
-        val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
+        val availSpace = DiskUtil.getAvailableStorageSpace(initialDir) // RK
         if (!hasRoomToDownload(availSpace)) { // RK: the floor novels share
             fail(download, context.stringResource(MR.strings.download_insufficient_space)) // RK
             return
         }
 
-        val chapterDirname = provider.getChapterDirName(
-            download.chapter.name,
-            download.chapter.scanlator,
-            download.chapter.url,
-        )
-
         // Being stopped after the download is moved into place but before it's indexed leaves a finished download
         // on disk that is still queued, and downloading it again would save a second copy next to it
-        if (mangaDir.findFile("$chapterDirname.cbz") != null || mangaDir.findFile(chapterDirname) != null) {
-            mangaDir.findFile(chapterDirname + TMP_DIR_SUFFIX)?.delete()
-            cache.addChapter(chapterDirname, mangaDir, download.manga)
-            download.status = Download.State.DOWNLOADED
+        if (initialDir.findFile("$chapterDirname.cbz") != null || initialDir.findFile(chapterDirname) != null) { // RK
+            // RK -->
+            withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+                if (destination(download) != chapterDirname) {
+                    fail(download, context.stringResource(MR.strings.chapter_not_found))
+                    return@withChapterFiles
+                }
+                initialDir.findFile(chapterDirname + TMP_DIR_SUFFIX)?.delete()
+                cache.addChapter(chapterDirname, initialDir, download.manga)
+                download.status = Download.State.DOWNLOADED
+            }
+            // RK <--
             return
         }
-
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
 
         try {
             // If the page list already exists, start from the file
@@ -562,11 +633,21 @@ class Downloader(
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
                 }
                 // Don't trust index from source
-                val reIndexedPages = pages.mapIndexed { index, page -> Page(index, page.url, page.imageUrl, page.uri) }
+                val reIndexedPages = pages.mapIndexed { index, page -> Page(index, page.url, page.imageUrl) }
                 download.pages = reIndexedPages
                 reIndexedPages
             }
 
+            // RK --> The last saved chapter and its empty parent can disappear during the network call.
+            val (mangaDir, tmpDir) = withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+                if (destination(download) != chapterDirname) {
+                    fail(download, context.stringResource(MR.strings.chapter_not_found))
+                    return@withChapterFiles null
+                }
+                val folder = provider.getMangaDir(download.manga.title, download.source).getOrThrow()
+                folder to checkNotNull(folder.createDirectory(chapterDirname + TMP_DIR_SUFFIX))
+            } ?: return
+            // RK <--
             download.status = Download.State.DOWNLOADING
 
             // Start downloading images, consider we can have downloaded images already
@@ -609,31 +690,41 @@ class Downloader(
                 download.source,
             )
 
-            // Only rename the directory if it's downloaded
-            // RK: FinishedChapterFolder in place of upstream's archiveChapter and bare rename, which deleted the
-            // pages after an archive made from a short listing or left under its unfinished name
-            FinishedChapterFolder.place(
-                context = context,
-                mangaDir = mangaDir,
-                name = chapterDirname,
-                folder = tmpDir,
-                pageCount = pageList.size,
-                archive = { zip: UniFile, files: List<UniFile> ->
-                    ZipWriter(context, zip).use { writer ->
-                        files.forEach(writer::write)
-                        writer.finish()
-                    }
-                }.takeIf { downloadPreferences.saveChaptersAsCBZ.get() },
-            )
-            cache.addChapter(chapterDirname, mangaDir, download.manga)
+            // RK --> never hold the file lock during a network request
+            withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+                if (destination(download) != chapterDirname) {
+                    fail(download, context.stringResource(MR.strings.chapter_not_found))
+                    return@withChapterFiles
+                }
+                // Only rename the directory if it's downloaded
+                // Compare with the complete pages before archiving removes the individual files.
+                val _ = runCatchingCancellable { fileGuard.removeCopiedPartial(mangaDir, tmpDir, download.chapter.id) }
+                // RK: FinishedChapterFolder in place of upstream's archiveChapter and bare rename, which deleted the
+                // pages after an archive made from a short listing or left under its unfinished name
+                FinishedChapterFolder.place(
+                    context = context,
+                    mangaDir = mangaDir,
+                    name = chapterDirname,
+                    folder = tmpDir,
+                    pageCount = pageList.size,
+                    archive = { zip: UniFile, files: List<UniFile> ->
+                        ZipWriter(context, zip).use { writer ->
+                            files.forEach(writer::write)
+                            writer.finish()
+                        }
+                    }.takeIf { downloadPreferences.saveChaptersAsCBZ.get() },
+                )
+                cache.addChapter(chapterDirname, mangaDir, download.manga)
 
-            DiskUtil.createNoMediaFile(tmpDir, context)
+                DiskUtil.createNoMediaFile(tmpDir, context)
 
-            download.status = Download.State.DOWNLOADED
+                download.status = Download.State.DOWNLOADED
+            }
+            // RK <--
         } catch (error: Throwable) {
-            if (error is CancellationException) throw error
+            if (error.endsCaller()) throw error // RK
             // If the page list threw, it will resume here
-            logcat(LogPriority.ERROR, error)
+            logFailure(error) { "Chapter download failed" } // RK
             fail(download, error.message) // RK
         }
     }
@@ -667,7 +758,7 @@ class Downloader(
         }
 
         val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
-        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
+        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.index + 1)
 
         // Try to find the image file
         val imageFile = tmpDir.listFiles()?.firstOrNull {
@@ -687,7 +778,7 @@ class Downloader(
             page.progress = 100
             page.status = Page.State.Ready
         } catch (e: Throwable) {
-            if (e is CancellationException) throw e
+            if (e.endsCaller()) throw e // RK
             // A cancelled image call fails its read with an IOException
             currentCoroutineContext().ensureActive()
             // Mark this page as error and allow to download the remaining
@@ -840,6 +931,7 @@ class Downloader(
                 track.remoteUrl.takeUnless { url -> url.isBlank() }?.trim()
             }
             .plus(source.getChapterUrl(chapter.toSChapter()).trim())
+            .plus(manga.details.externalLinks.map { it.url.trim().replace(" ", "%20") }) // RK
             .distinct()
 
         val comicInfo = getComicInfo(
@@ -848,6 +940,7 @@ class Downloader(
             urls,
             categories,
             source.name,
+            pageCount = dir.listFiles().orEmpty().count { it.name != COMIC_INFO_FILE }, // RK
         )
 
         // Remove the old file

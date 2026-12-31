@@ -1,10 +1,12 @@
 package reikai.data.chapter
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
+import app.cash.sqldelight.async.coroutines.awaitAsOne
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.Revival
@@ -41,6 +43,15 @@ class ChapterTombstoneRepositoryImpl(
         } else {
             queries.mangaSessionsOfOwners(ownerIds, session).awaitAsList()
         }
+        fun decision(value: String?, origin: String?, revision: Long?): ReleaseDecision? {
+            if (origin == null || revision == null) return null
+            return ReleaseDecision("coverage", value == null, value, origin, revision)
+        }
+        val flags = if (type == StoredType.NOVELS) {
+            queries.novelFlagsOfOwners(ownerIds, ::flag)
+        } else {
+            queries.mangaFlagsOfOwners(ownerIds, ::flag)
+        }.awaitAsList().groupBy({ it.first }, { it.second })
         val rows = if (type == StoredType.NOVELS) {
             queries.novelOfOwners(ownerIds) {
                     owner,
@@ -54,11 +65,16 @@ class ChapterTombstoneRepositoryImpl(
                     readAt,
                     time,
                     removedAt,
+                    value,
+                    origin,
+                    revision,
+                    releaseKey,
                 ->
                 owner to ChapterTombstone(
                     url, read != 0L, bookmark != 0L, progress, words, listened,
                     Instant.fromEpochMilliseconds(fetch), readAt?.let(Instant::fromEpochMilliseconds), time,
-                    sessions[owner to url].orEmpty(), removedAt,
+                    sessions[owner to url].orEmpty(), removedAt, decision(value, origin, revision),
+                    releaseKey = releaseKey,
                 )
             }
         } else {
@@ -73,16 +89,45 @@ class ChapterTombstoneRepositoryImpl(
                     readAt,
                     time,
                     removedAt,
+                    value,
+                    origin,
+                    revision,
+                    releaseKey,
                 ->
                 owner to ChapterTombstone(
                     url, read != 0L, bookmark != 0L, page, pages, null,
                     Instant.fromEpochMilliseconds(fetch), readAt?.let(Instant::fromEpochMilliseconds), time,
-                    sessions[owner to url].orEmpty(), removedAt,
+                    sessions[owner to url].orEmpty(), removedAt, decision(value, origin, revision),
+                    releaseKey = releaseKey,
                 )
             }
         }.awaitAsList()
-        return rows.groupBy({ it.first }, { it.second })
+        return rows.groupBy({ it.first }) { (owner, saved) ->
+            val edits = flags[owner to saved.url].orEmpty()
+            val reading = edits.firstOrNull { it.first.field == "read" }
+            val bookmark = edits.firstOrNull { it.first.field == "bookmark" }
+            if (edits.isEmpty()) {
+                saved
+            } else {
+                saved.copy(
+                    read = reading?.let { it.first.value == "1" } ?: saved.read,
+                    bookmark = bookmark?.let { it.first.value == "1" } ?: saved.bookmark,
+                    progress = if (reading?.first?.value == "0") reading.second else saved.progress,
+                    flags = edits.map { it.first },
+                )
+            }
+        }
     }
+
+    private fun flag(
+        owner: Long,
+        url: String,
+        field: String,
+        value: String,
+        origin: String,
+        revision: Long,
+        progress: Long,
+    ) = (owner to url) to (ReleaseDecision(field, false, value, origin, revision) to progress)
 
     override suspend fun <T> capturing(
         type: StoredType,
@@ -95,10 +140,18 @@ class ChapterTombstoneRepositoryImpl(
             val now = Clock.System.now().toEpochMilliseconds()
             if (type == StoredType.NOVELS) {
                 queries.captureNovel(now, removedIds)
+                queries.captureNovelKey(removedIds)
+                database.release_referenceQueries.parkNovelImports(removedIds)
                 queries.captureNovelSessions(removedIds)
+                queries.captureNovelCoverage(removedIds)
+                queries.captureNovelFlags(removedIds)
             } else {
                 queries.captureManga(now, removedIds)
+                queries.captureMangaKey(removedIds)
+                database.release_referenceQueries.parkMangaImports(removedIds)
                 queries.captureMangaSessions(removedIds)
+                queries.captureMangaCoverage(removedIds)
+                queries.captureMangaFlags(removedIds)
             }
         }
         val result = write()
@@ -110,10 +163,16 @@ class ChapterTombstoneRepositoryImpl(
         if (fromOwner == toOwner && fromUrl == toUrl) return
         if (type == StoredType.NOVELS) {
             queries.moveNovel(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveNovelKey(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveNovelSessions(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveNovelCoverage(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveNovelFlags(toOwner, toUrl, fromOwner, fromUrl)
         } else {
             queries.moveManga(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveMangaKey(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveMangaSessions(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveMangaCoverage(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveMangaFlags(toOwner, toUrl, fromOwner, fromUrl)
         }
         consume(type, fromOwner, fromUrl)
     }
@@ -166,28 +225,50 @@ class ChapterTombstoneRepositoryImpl(
                 ownerId, url, read.toLong(), bookmark.toLong(), progress, length, listenedMs, fetch,
                 readAt, historyDuration, removedAt,
             )
+            releaseKey?.let { queries.foldNovelKey(ownerId, url, it) }
             sessions.forEach { queries.foldNovelSession(ownerId, url, it.endedAt, it.duration) }
+            coverage?.let { queries.foldNovelCoverage(ownerId, url, it.value, it.origin, it.revision) }
+            flags.forEach {
+                queries.foldNovelFlag(ownerId, url, it.field, checkNotNull(it.value), it.origin, it.revision, progress)
+            }
         } else {
             queries.foldManga(
                 ownerId, url, read.toLong(), bookmark.toLong(), progress, length ?: 0L, fetch, readAt,
                 historyDuration, removedAt,
             )
+            releaseKey?.let { queries.foldMangaKey(ownerId, url, it) }
             sessions.forEach { queries.foldMangaSession(ownerId, url, it.endedAt, it.duration) }
+            coverage?.let { queries.foldMangaCoverage(ownerId, url, it.value, it.origin, it.revision) }
+            flags.forEach {
+                queries.foldMangaFlag(ownerId, url, it.field, checkNotNull(it.value), it.origin, it.revision, progress)
+            }
         }
     }
 
     /** The tombstone at [tombstoneUrl] onto the row at [url], then gone. */
     private suspend fun apply(type: StoredType, ownerId: Long, url: String, tombstoneUrl: String) {
+        // Replaying an old edit must not mint a local revision or end an enclosing restore.
+        val pause = !queries.writerPaused().awaitAsOne()
+        if (pause) database.release_referenceQueries.beginRestore()
         if (type == StoredType.NOVELS) {
-            queries.applyNovel(ownerId, tombstoneUrl, url)
+            queries.applyNovelKey(url, ownerId, tombstoneUrl)
+            queries.applyNovelFlags(url, ownerId, tombstoneUrl)
+            queries.applyNovel(url, ownerId, tombstoneUrl)
             queries.applyNovelHistory(url, ownerId, tombstoneUrl)
             queries.applyNovelWords(url, ownerId, tombstoneUrl)
             queries.applyNovelSessions(url, ownerId, tombstoneUrl)
+            queries.applyNovelCoverage(url, ownerId, tombstoneUrl)
+            database.release_referenceQueries.resumeNovelImports(ownerId, tombstoneUrl)
         } else {
-            queries.applyManga(ownerId, tombstoneUrl, url)
+            queries.applyMangaKey(url, ownerId, tombstoneUrl)
+            queries.applyMangaFlags(url, ownerId, tombstoneUrl)
+            queries.applyManga(url, ownerId, tombstoneUrl)
             queries.applyMangaHistory(url, ownerId, tombstoneUrl)
             queries.applyMangaSessions(url, ownerId, tombstoneUrl)
+            queries.applyMangaCoverage(url, ownerId, tombstoneUrl)
+            database.release_referenceQueries.resumeMangaImports(ownerId, tombstoneUrl)
         }
+        if (pause) database.release_referenceQueries.endRestore()
         consume(type, ownerId, tombstoneUrl)
     }
 

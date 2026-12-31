@@ -11,7 +11,11 @@ import exh.metadata.metadata.base.FlatMetadata
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
+import reikai.data.backup.ReleaseBackupStore
+import reikai.data.backup.restoreReleases
 import reikai.data.chapterNameFold
+import reikai.data.entry.setDetails
+import reikai.data.entry.storeDetails
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
 import reikai.domain.backup.backupDetailsWin
@@ -21,10 +25,12 @@ import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
 import reikai.domain.backup.restoredFavoriteAt
 import reikai.domain.backup.restoredHistoryValues
-import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
+import reikai.domain.chapter.chapterGroups
+import reikai.domain.entry.ChapterDetails
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.library.ManualOrderPosition
@@ -95,15 +101,53 @@ class RestoreRepositoryImpl(
             )
         }
         // RK <--
-        restoreChapters(manga, entry.chapters)
-        chapterNumberOverrides.restore(StoredType.MANGA, manga.id, entry.chapterNumberOverrides) // RK
-        val marks = entry.copyMarks.map { (url, mark) -> ChapterCopyMark(manga.id, url, mark) } // RK
-        copyMarks.restore(StoredType.MANGA, marks) // RK
+        // RK --> resolve before any URL fold, including the legacy history and local-file paths
+        ReleaseBackupStore(database).restoreReleases(
+            StoredType.MANGA,
+            manga.id,
+            entry.releases,
+            entry.activity,
+            entry.reportConflicts,
+            removed = entry.chapterTombstones,
+            chapterLinks = entry.chapterLinks,
+            insertRetained = { index, at ->
+                with(entry.chapters[index]) {
+                    database.chapterQueries.restoreRetained(
+                        manga.id, url, name, scanlator, chapterNumber, dateUpload, sourceOrder, memo, read,
+                        bookmark, lastPageRead, dateFetch, pageCount, chapterNameFold(name), scanlators, at,
+                    ).awaitAsOne().also { database.chapterQueries.storeDetails(it, details, language = null) }
+                }
+            },
+        ) { selection ->
+            val numbers = selection.returningNumbers(StoredType.MANGA, manga.id, chapterNumberOverrides)
+            val active = selection.active.map { (index, url) ->
+                val chapter = entry.chapters[index]
+                chapter.copy(url = url, chapterNumber = numbers[index] ?: chapter.chapterNumber)
+            }
+            restoreChapters(manga, active)
+            selection.restoreEdits(StoredType.MANGA, manga.id, entry.releases, chapterNumberOverrides, copyMarks)
+            val history = entry.history.mapNotNull { row ->
+                val url = selection.activityAddress(row.chapterUrl) ?: return@mapNotNull null
+                if (url == row.chapterUrl) row else row.copy(chapterUrl = url)
+            }
+            restoreHistory(manga, history)
+            readingLog.restore(
+                ContentType.MANGA,
+                manga.id,
+                entry.readingSessions.mapNotNull { session ->
+                    val url = selection.activityAddress(session.chapterUrl) ?: return@mapNotNull null
+                    if (url == session.chapterUrl) session else session.copy(chapterUrl = url)
+                },
+            )
+            tombstones.restore(
+                StoredType.MANGA,
+                manga.id,
+                selection.tombstones,
+                active.map { it.url }.filter(selection::safe),
+            )
+        }
+        // RK <--
         restoreTracking(manga, entry.tracks)
-        restoreHistory(manga, entry.history)
-        readingLog.restore(ContentType.MANGA, manga.id, entry.readingSessions) // RK
-        // RK: after the chapters and their history, so a tombstone meets the row it belongs to
-        tombstones.restore(StoredType.MANGA, manga.id, entry.chapterTombstones, entry.chapters.map { it.url })
         restoreExcludedScanlators(manga, entry.excludedScanlators)
         // RK --> an entry without either leaves the device's own alone, as the forks do
         entry.searchMetadata?.let { mangaMetadataRepository.insertFlatMetadata(it.forManga(manga.id)) }
@@ -136,6 +180,7 @@ class RestoreRepositoryImpl(
             // Merge both backup and local data with local winning
             memo = JsonObject(manga.memo + dbManga.memo),
             nextUpdate = dbManga.nextUpdate ?: manga.nextUpdate,
+            details = details.details.over(if (details === manga) dbManga.details else manga.details), // RK
         )
     }
 
@@ -159,6 +204,7 @@ class RestoreRepositoryImpl(
             userNotes = manga.notes,
             remoteMemo = manga.memo,
         )
+        database.mangaQueries.setDetails(manga.id, manga.details) // RK
         return manga
     }
 
@@ -186,6 +232,7 @@ class RestoreRepositoryImpl(
             remoteMemo = manga.memo,
         )
             .awaitAsOne()
+            .also { database.mangaQueries.setDetails(it, manga.details) } // RK
     }
 
     private suspend fun restoreChapters(manga: Manga, restoredChapters: List<Chapter>) {
@@ -244,7 +291,8 @@ class RestoreRepositoryImpl(
                 mangaId = chapter.mangaId,
                 remoteUrl = chapter.url,
                 remoteName = chapter.name,
-                remoteScanlator = chapter.scanlator,
+                remoteScanlator = chapter.scanlator.orEmpty(), // RK: keep the original label
+                remoteScanlators = chapterGroups(chapter.scanlators, chapter.scanlator), // RK
                 userRead = chapter.read,
                 userBookmark = chapter.bookmark,
                 userLastPageRead = chapter.lastPageRead,
@@ -257,6 +305,8 @@ class RestoreRepositoryImpl(
                 nameFolded = chapterNameFold(chapter.name), // RK: the `chapter:` search's fold
             )
                 .awaitAsOneOrNull()
+                // RK: its language is the release's, restored with the rest of what matching reads
+                ?.let { database.chapterQueries.storeDetails(it, chapter.details, language = null) }
         }
         existingChapters.forEach { chapter ->
             database.chapterQueries.updateFromBackup(
@@ -270,10 +320,11 @@ class RestoreRepositoryImpl(
         }
     }
 
-    // RK: pageCount is excluded because it is derived rather than user state. Comparing it would make
-    // every restore from a backup predating the column rewrite the whole chapter list to no effect.
+    // RK: pageCount, what matching reads and the source's details are excluded because none is user state. Comparing them would
+    // make every restore from a backup predating them rewrite the whole chapter list to no effect.
     private fun Chapter.forComparison() =
         this.copy(id = 0L, mangaId = 0L, dateFetch = Instant.DISTANT_PAST, dateUpload = null, pageCount = 0)
+            .copy(match = ChapterMatch.Empty, details = ChapterDetails.NONE)
 
     private suspend fun restoreHistory(manga: Manga, restoredHistory: List<RestoredHistory>) {
         if (restoredHistory.isEmpty()) return
@@ -346,8 +397,8 @@ class RestoreRepositoryImpl(
                 status = track.status,
                 score = track.score,
                 remoteUrl = track.remoteUrl,
-                startDate = track.startDate,
-                finishDate = track.finishDate,
+                startedOn = track.startDate,
+                finishedOn = track.finishDate,
                 `private` = track.private,
                 id = track.id,
             )
@@ -355,6 +406,6 @@ class RestoreRepositoryImpl(
     }
 
     private suspend fun restoreExcludedScanlators(manga: Manga, excludedScanlators: List<String>) {
-        excludedScanlators.forEach { database.excluded_scanlatorQueries.insert(manga.id, it) }
+        excludedScanlators.forEach { database.excluded_scanlatorQueries.insert(manga.id, it.trim()) } // RK: legacy keys
     }
 }

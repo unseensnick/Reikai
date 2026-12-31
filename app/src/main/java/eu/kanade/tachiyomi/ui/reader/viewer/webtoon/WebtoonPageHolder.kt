@@ -22,13 +22,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
-import logcat.LogPriority
 import okio.Buffer
+import reikai.util.logFailure // RK
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.ImageUtil
-import tachiyomi.core.common.util.system.logcat
 
 /**
  * Holder of the webtoon reader for a single page of a chapter.
@@ -206,7 +205,7 @@ class WebtoonPageHolder(
                 removeErrorLayout()
             }
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e)
+            logFailure(e) { "Page display failed" } // RK
             withUIContext {
                 setError(e)
             }

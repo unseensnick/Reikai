@@ -191,7 +191,7 @@ class LocalRenameVsSyncRaceTest {
         emptyList(),
         fetchDetails = false,
         fetchChapters = true,
-    ).chapters
+    ).chapters()
 
     private suspend fun renameVolumeOnDiskAndRows(from: String, to: String) {
         check(FakeSafProvider.picked(context, File(local, "Series")).findFile(from)!!.rename(to))

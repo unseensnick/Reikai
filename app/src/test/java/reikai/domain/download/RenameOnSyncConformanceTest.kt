@@ -11,12 +11,14 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -86,6 +88,43 @@ class RenameOnSyncConformanceTest {
             listOf("Chapter 5" to "Chapter 5 Retitled")
     }
 
+    // Novels read their row again after the title is stored, so only the manga sync takes it from its caller.
+    @Test
+    fun `a manga renamed in the same refresh has its downloads looked up under the new title`() = runTest {
+        Type.MANGA.seed(database, driver)
+        val preferences = LibraryPreferences(InMemoryPreferenceStore())
+        val renamed = Manga.create().copy(id = OWNER, title = "New title", source = 1)
+        val downloads = mockk<DownloadManager>(relaxed = true) {
+            every { isChapterDownloaded(any(), any(), any(), any(), any()) } answers { arg<String>(3) == renamed.title }
+        }
+        val _ = SyncChaptersWithSource(
+            downloadManager = downloads,
+            downloadProvider = DownloadProvider(mockk(), mockk(), preferences),
+            chapterRepository = ChapterRepositoryImpl(database),
+            shouldUpdateDbChapter = ShouldUpdateDbChapter(),
+            updateManga = mockk(relaxed = true),
+            getExcludedScanlators = mockk(relaxed = true),
+            libraryPreferences = preferences,
+            chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
+            chapterCopyMarks = InMemoryChapterCopyMarks(),
+            localTombstones = NoChapterTombstones,
+            hiddenCarry = noHiddenCarry(),
+        ).await(
+            listOf(
+                SChapter.create().apply {
+                    url = URL
+                    name = "Chapter 5 Retitled"
+                    chapter_number = 5f
+                },
+            ),
+            renamed.copy(title = "T"),
+            mockk<Source> { every { id } returns 1L },
+            beforeWrite = { renamed },
+        )
+
+        coVerify(exactly = 1) { downloads.renameChapter(any(), renamed, any(), any()) }
+    }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter whose title stays has nothing renamed`(type: Type) = runTest {
@@ -125,8 +164,13 @@ class RenameOnSyncConformanceTest {
                 val renames = mutableListOf<Pair<String, String>>()
                 val downloads = mockk<DownloadManager>(relaxed = true) {
                     every { isChapterDownloaded(any(), any(), any(), any(), any()) } returns downloaded
-                    coEvery { renameChapter(any(), any(), any(), any()) } answers
-                        { renames += thirdArg<Chapter>().name to arg<Chapter>(3).name }
+                    coEvery { renameChapter(any(), any(), any(), any()) } coAnswers {
+                        val old = thirdArg<Chapter>()
+                        val next = arg<Chapter>(3)
+                        // Recovery must have inspected and claimed the old names before a rename uses them.
+                        ChapterRepositoryImpl(database).getChapterById(old.id)?.name shouldBe next.name
+                        renames += old.name to next.name
+                    }
                 }
                 sync(database, newName, downloads)
                 return renames
@@ -198,6 +242,7 @@ class RenameOnSyncConformanceTest {
             }
 
             private fun manager(provider: NovelDownloadProvider) = NovelDownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = testAppScope(),
                 context = mockk(relaxed = true) {
                     every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()

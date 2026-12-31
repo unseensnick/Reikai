@@ -70,12 +70,25 @@ reportManga:
 SELECT M.remote_title, M.source_id, K.url, C.remote_name, C.remote_chapter_number, C.remote_scanlator, K.copy_group
 FROM manga_chapter_copy_mark K
 JOIN manga M ON M.id = K.manga_id
-LEFT JOIN chapter C ON C.manga_id = K.manga_id AND C.remote_url = K.url
+LEFT JOIN chapter C ON C.manga_id = K.manga_id AND C.remote_url = K.url AND C.unavailable_at IS NULL
 ORDER BY M.remote_title, K.copy_group, C.remote_chapter_number;
 
 reportNovel:
 SELECT N.title, N.source, K.url, C.name, C.chapter_number, C.scanlator, K.copy_group
 FROM novel_chapter_copy_mark K
 JOIN novels N ON N._id = K.novel_id
-LEFT JOIN novel_chapters C ON C.novel_id = K.novel_id AND C.url = K.url
+LEFT JOIN novel_chapters C ON C.novel_id = K.novel_id AND C.url = K.url AND C.unavailable_at IS NULL
 ORDER BY N.title, K.copy_group, C.chapter_number;
+
+-- An editor follows an active release. A stale URL must not edit a newly arrived copy.
+mangaCoverage:
+SELECT C.remote_name, R.release_key, D.origin, D.revision, D.value
+FROM chapter C JOIN manga_release_reference R ON R.chapter_id = C.id
+LEFT JOIN manga_release_decision D ON D.chapter_id = C.id AND D.field = 'coverage'
+WHERE C.id = :id AND C.manga_id = :owner AND C.remote_url = :url AND C.unavailable_at IS NULL;
+
+novelCoverage:
+SELECT C.name, R.release_key, D.origin, D.revision, D.value
+FROM novel_chapters C JOIN novel_release_reference R ON R.chapter_id = C._id
+LEFT JOIN novel_release_decision D ON D.chapter_id = C._id AND D.field = 'coverage'
+WHERE C._id = :id AND C.novel_id = :owner AND C.url = :url AND C.unavailable_at IS NULL;

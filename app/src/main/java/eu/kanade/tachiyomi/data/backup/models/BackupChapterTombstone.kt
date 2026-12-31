@@ -8,9 +8,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.backup.validHistoryDuration
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.TombstoneSession
+import reikai.domain.chapter.validCoverage
 import kotlin.time.Instant
 
 @Serializable
@@ -27,10 +29,14 @@ class BackupChapterTombstone(
     @ProtoNumber(10) var historyDuration: Long? = null,
     @ProtoNumber(11) var sessions: List<BackupTombstoneSession> = emptyList(),
     @ProtoNumber(12) var removedAt: Long = 0,
+    @ProtoNumber(13) var coverage: ReleaseDecision? = null,
+    @ProtoNumber(14) var flags: List<ReleaseDecision> = emptyList(),
+    @ProtoNumber(15) var releaseKey: String? = null,
 ) {
     // From a file, so the progress is held to the type's own range, as a backed-up live chapter's is.
     fun toChapterTombstone(maxProgress: Long) = ChapterTombstone(
         url = url,
+        releaseKey = releaseKey?.takeIf { it.isNotBlank() },
         read = read,
         bookmark = bookmark,
         progress = progress.coerceIn(0L, maxProgress),
@@ -41,6 +47,12 @@ class BackupChapterTombstone(
         historyDuration = historyDuration?.let(::validHistoryDuration),
         sessions = sessions.map { TombstoneSession(it.endedAt, it.duration) },
         removedAt = removedAt,
+        coverage = coverage?.takeIf { it.validCoverage() },
+        flags = listOf("read" to read, "bookmark" to bookmark).mapNotNull { (field, state) ->
+            flags.singleOrNull { it.field == field }?.takeIf {
+                !it.cleared && it.origin.isNotBlank() && it.revision > 0 && it.value == (if (state) "1" else "0")
+            }
+        },
     )
 }
 
@@ -63,4 +75,7 @@ fun ChapterTombstone.toBackup(withHistory: Boolean) = BackupChapterTombstone(
     historyDuration = historyDuration.takeIf { withHistory },
     sessions = if (withHistory) sessions.map { BackupTombstoneSession(it.endedAt, it.duration) } else emptyList(),
     removedAt = removedAt,
+    coverage = coverage,
+    flags = flags,
+    releaseKey = releaseKey,
 )

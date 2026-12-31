@@ -19,7 +19,10 @@ class SyncChapterProgressWithTrackTest {
 
     private var marked: List<ChapterUpdate>? = null
 
-    private fun sync(readLocally: Set<Double> = emptySet()) = SyncChapterProgressWithTrack(
+    private fun sync(
+        readLocally: Set<Double> = emptySet(),
+        alter: (List<Chapter>) -> List<Chapter> = { it },
+    ) = SyncChapterProgressWithTrack(
         updateChapter = mockk<UpdateChapter> {
             coEvery { awaitAll(any()) } answers {
                 marked = firstArg()
@@ -28,16 +31,41 @@ class SyncChapterProgressWithTrackTest {
         },
         upsertTrack = mockk(relaxed = true),
         getChaptersByMangaId = mockk<GetChaptersByMangaId> {
-            coEvery { await(any()) } returns listOf(0.0, 1.0, 2.0, 3.0).map { number ->
-                Chapter.create().copy(
-                    id = (number * 10).toLong(),
-                    mangaId = 1L,
-                    chapterNumber = number,
-                    read = number in readLocally,
-                )
-            }
+            coEvery { await(any()) } returns alter(
+                listOf(0.0, 1.0, 2.0, 3.0).map { number ->
+                    Chapter.create().copy(
+                        id = (number * 10).toLong(),
+                        mangaId = 1L,
+                        chapterNumber = number,
+                        read = number in readLocally,
+                    )
+                },
+            )
         },
     )
+
+    @Test
+    fun `two possible copies make incoming progress irreversible`() = runTest {
+        sync { it + it.last().copy(id = 31L) }.await(1L, track(3.0), server)
+
+        marked shouldBe emptyList()
+    }
+
+    @Test
+    fun `a deliberate unread survives an incoming advance`() = runTest {
+        sync { chapters ->
+            chapters.map { it.copy(match = it.match.copy(explicitUnread = true)) }
+        }.await(1L, track(3.0), server)
+
+        marked shouldBe emptyList()
+    }
+
+    @Test
+    fun `an incoming advance cannot overwrite a partially read chapter`() = runTest {
+        sync { chapters -> chapters.map { it.copy(lastPageRead = 2) } }.await(1L, track(3.0), server)
+
+        marked shouldBe emptyList()
+    }
 
     private val server = mockk<Tracker>(relaxed = true, moreInterfaces = arrayOf(EnhancedTracker::class))
 
@@ -82,9 +110,24 @@ class SyncChapterProgressWithTrackTest {
     }
 
     @Test
-    fun `a server's progress marks every chapter up to it read, a chapter numbered 0 included`() = runTest {
+    fun `binding a server marks only its uniquely identified chapter`() = runTest {
         sync().await(mangaId = 1L, remoteTrack = track(lastChapterRead = 2.0), tracker = server)
 
-        marked?.map { it.id } shouldBe listOf(0L, 10L, 20L)
+        marked?.map { it.id } shouldBe listOf(20L)
+    }
+
+    @Test
+    fun `refresh cannot close a local gap at a previously reported number`() = runTest {
+        sync().await(1L, track(2.0), server, previousProgress = 2.0)
+
+        marked shouldBe emptyList()
+    }
+
+    @Test
+    fun `a completed chapter above a gap advances the service without filling the gap`() = runTest {
+        sync(setOf(3.0)).await(1L, track(2.0), server)
+
+        marked shouldBe emptyList()
+        coVerify { val _ = server.update(match { it.last_chapter_read == 3.0 }, any()) }
     }
 }

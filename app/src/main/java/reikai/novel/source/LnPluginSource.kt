@@ -72,7 +72,11 @@ class LnPluginSource(
         novelOrFailedFetch { host.parseNovel(info.id, novelPath) }.withDecodedDetails()
 
     override suspend fun parsePage(novelPath: String, page: String): SourceNovel? =
-        pageOrFailedFetch { host.parsePage(info.id, novelPath, page) }?.withDecodedDetails()
+        if (info.paged) {
+            pageOrFailedFetch { host.parsePage(info.id, novelPath, page) }?.withDecodedDetails()
+        } else {
+            null
+        }
 
     // Strip control chars only (never entities): the body is HTML the reader renders, so its markup
     // and escaped entities must survive intact.

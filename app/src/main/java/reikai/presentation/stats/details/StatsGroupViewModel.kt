@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import reikai.domain.library.ContentType
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.presentation.stats.StatsDimension
@@ -55,7 +55,7 @@ class StatsGroupViewModel(
         sourcePreferences.statsContentType.changes(),
         sort,
     ) { library, type, sort ->
-        StatsGroupState(type, sort, library.rows(dimension, type, sort, TimeZone.currentSystemDefault()))
+        StatsGroupState(type, sort, library.rows(dimension, type, sort, TimeZoneContext.System.currentTimeZone()))
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

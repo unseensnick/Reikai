@@ -231,6 +231,7 @@ class NovelNetworkWaitHalf : NetworkWaitHalf {
         val downloadPreferences = DownloadPreferences(InMemoryPreferenceStore())
         downloadPreferences.downloadOnlyOverWifi.set(wifiOnly)
         val manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = mockk<Context>(relaxed = true) {
                 every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()
@@ -238,7 +239,7 @@ class NovelNetworkWaitHalf : NetworkWaitHalf {
                     mockk<NotificationManager>(relaxed = true)
             },
             provider = mockk { every { availableSpace() } returns -1L },
-            cache = mockk { every { downloadedChapterIds(novel, any()) } returns emptySet() },
+            cache = mockk { coEvery { indexedChapterIds(novel, any()) } returns emptySet() },
             chapterRepo = mockk { coEvery { getById(chapter.id) } returns chapter },
             novelRepo = mockk<NovelRepository> {
                 byIdsFromById()

@@ -292,6 +292,7 @@ class SourcePaceConformanceTest {
         val folder = emptyFolderFake()
         val context = mockk<Context>(relaxed = true)
         val downloader = Downloader(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = DownloadProvider(
@@ -363,6 +364,7 @@ class SourcePaceConformanceTest {
             )
         }
         val manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = mockk<Context>(relaxed = true) {
                 every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()
@@ -370,7 +372,7 @@ class SourcePaceConformanceTest {
                     mockk<NotificationManager>(relaxed = true)
             },
             provider = mockk { every { availableSpace() } returns -1L },
-            cache = mockk { every { downloadedChapterIds(any(), any()) } returns emptySet() },
+            cache = mockk { coEvery { indexedChapterIds(any(), any()) } returns emptySet() },
             chapterRepo = mockk { chapters.values.forEach { coEvery { getById(it.id) } returns it } },
             novelRepo = mockk<NovelRepository> {
                 byIdsFromById()

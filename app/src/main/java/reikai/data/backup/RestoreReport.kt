@@ -31,6 +31,7 @@ data class RestoreReport(
     val failureCount: Int = 0,
     /** What stopped a FAILED run. */
     val error: String? = null,
+    val chapterConflicts: Int = 0,
 ) {
     /** RUNNING is also what a run the process lost leaves behind; [RestoreReportStore] reads that as interrupted. */
     enum class Status { RUNNING, FINISHED, CANCELLED, FAILED }
@@ -130,6 +131,10 @@ class RestoreReportStore(context: Context) {
 
     fun restored(section: RestoreSection, count: Int) = edit { report ->
         report.withSection(section) { it.copy(restored = it.restored + count) }
+    }
+
+    fun chapterConflicts(count: Int) {
+        if (count > 0) edit { it.copy(chapterConflicts = it.chapterConflicts + count) }
     }
 
     fun added(section: RestoreSection, idsBefore: Long, idsAfter: Long) = edit { report ->

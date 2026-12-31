@@ -38,7 +38,7 @@ class NovelSourceLoadFailureTest {
             installer = installer,
             preferences = NovelPreferences(InMemoryPreferenceStore()),
             textCache = testChapterTextCache(testChapterCache()),
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
 
         val error = shouldThrow<IllegalStateException> { loader.resolveSource(1L) }

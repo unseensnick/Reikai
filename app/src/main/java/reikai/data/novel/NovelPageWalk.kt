@@ -1,10 +1,12 @@
 package reikai.data.novel
 
+import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
+import reikai.novel.host.isPartialListing
 import reikai.novel.source.NovelSource
 import reikai.util.runCatchingCancellable
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -13,12 +15,9 @@ import tachiyomi.domain.library.service.LibraryPreferences
 data class NovelPageWalk(val synced: NovelChapterSyncResult, val walkedThrough: Long)
 
 /**
- * Walk a paged source's chapter pages from the stored mark [walkedThrough] to [toPage], syncing each into the novel's
- * stored chapters (tagged with its transport index). The mark page is fetched again, so chapters appended to it are
- * picked up, and a page past it counts as opened since. [alsoPage], the page a user views, is synced too.
- * A failed page in the regular walk stops the returned mark below it, so the next walk fetches it again.
- * [dropsPagesPastLast] checks all retained pages, including page 1 unless [firstPageSynced]. It drops the rows
- * still past [toPage] only when every retained page synced, since an empty or failed page may hide moved chapters.
+ * Stage the requested pages as one listing so a conflict on the last cannot commit the first.
+ * The mark stops below the first missing page, so the next refresh tries it again. A source that sends no
+ * chapters with its details has page 1 fetched like any other.
  *
  * @param fetched a page the caller already fetched this refresh, with its chapters, synced from those rather than twice.
  */
@@ -33,48 +32,72 @@ suspend fun walkNovelPages(
     syncRules: NovelChapterSyncRules,
     novelDownloadManager: NovelDownloadManager,
     alsoPage: Long? = null,
-    dropsPagesPastLast: Boolean = false,
-    firstPageSynced: Boolean = true,
+    firstPage: List<ChapterItem> = emptyList(),
     fetched: Pair<Long, List<ChapterItem>>? = null,
+    shrinking: Boolean = false,
+    knownCount: Boolean = true,
+    beforeWrite: suspend () -> Unit = {},
 ): NovelPageWalk {
-    val range = maxOf(2L, walkedThrough)..toPage
-    val firstPageToWalk = if (firstPageSynced) 2L else 1L
-    val walked = if (dropsPagesPastLast) firstPageToWalk..toPage else range
-    val pages = listOfNotNull(alsoPage?.takeIf { it in 2L..toPage && it !in walked }) + walked
-    var synced = NovelChapterSyncResult.UNCHANGED
+    val range = (if (shrinking) 2L else maxOf(2L, walkedThrough))..toPage
+    val pages = sortedMapOf<Long, List<ChapterItem>>()
     var mark = walkedThrough
-    var failed = false
-    var anyFailed = false
-    for (p in pages) {
-        val key = p.toString()
-        val result = runCatchingCancellable {
-            val chapters =
-                fetched?.takeIf { it.first == p }?.second ?: source.parsePage(novel.url, key)?.chapters.orEmpty()
-            if (chapters.isEmpty()) {
-                // A challenge page loads without an error and lists nothing, so it counts as failed: the stored count stops
-                // before it, and a dropping walk keeps the pages past it.
-                null
-            } else {
-                syncChaptersWithNovelSource(
-                    chapters,
-                    novel,
-                    novelChapterRepository,
-                    novelRepository,
-                    libraryPreferences,
-                    syncRules,
-                    page = key,
-                    pageOpened = p > 1L && p > walkedThrough,
-                    novelDownloadManager = novelDownloadManager,
-                    dropPagesAbove = toPage.takeIf { dropsPagesPastLast && p == toPage && !anyFailed },
-                )
-            }
-        }.getOrNull()
-        if (result != null) synced += result
-        anyFailed = anyFailed || result == null
-        if (p in range) {
-            failed = failed || result == null
-            if (!failed) mark = maxOf(mark, p)
+    // A page of the range is missing, which stops the mark; any missing or partial page makes the listing incomplete.
+    var stalled = false
+    var incomplete = false
+    suspend fun collect(page: Long, required: Boolean = shrinking) {
+        val key = page.toString()
+        val listed = when {
+            page == 1L && firstPage.isNotEmpty() -> firstPage
+            fetched?.first == page -> fetched.second
+            else -> runCatchingCancellable { source.parsePage(novel.url, key)?.chapters }.getOrNull()
         }
+        if (listed.isNullOrEmpty()) {
+            if (required) throw ChapterRefreshDeferred()
+            incomplete = true
+            if (page in range) stalled = true
+            return
+        }
+        if (listed.isPartialListing) {
+            if (required) throw ChapterRefreshDeferred()
+            incomplete = true
+            if (page in range) stalled = true
+        }
+        pages[page] = listed.map { it.copy(page = key) }
+        if (page in range && !stalled) mark = maxOf(mark, page)
+    }
+    collect(1L)
+    if (alsoPage != null && alsoPage in 2L..toPage && alsoPage !in range) collect(alsoPage)
+    for (page in range) collect(page)
+    if (pages.isEmpty()) {
+        beforeWrite()
+        return NovelPageWalk(NovelChapterSyncResult.UNCHANGED, mark)
+    }
+
+    suspend fun sync(holdChanges: Boolean) = syncChaptersWithNovelSource(
+        pages.values.flatten(),
+        novel,
+        novelChapterRepository,
+        novelRepository,
+        libraryPreferences,
+        syncRules,
+        novelDownloadManager = novelDownloadManager,
+        walkFrom = walkedThrough,
+        unknownTotal = !knownCount,
+        holdChanges = holdChanges,
+        keepUnlisted = incomplete || !knownCount || pages.size.toLong() != toPage,
+        beforeWrite = beforeWrite,
+    )
+    val synced = try {
+        sync(holdChanges = false)
+    } catch (e: ChapterRefreshDeferred) {
+        // Only a pre-write request for more evidence warrants another walk. Never retry a failed
+        // commit or use an incomplete network result to claim any chapter is missing.
+        // With an unknown total the skipped pages can still account for every old URL.
+        // sync keeps unlisted rows protected unless the source actually confirmed its end.
+        if (!e.needsFullListing) throw e
+        if (!incomplete) for (page in 1L..toPage) if (page !in pages) collect(page)
+        // With a page still missing, only the chapters in doubt wait for it.
+        sync(holdChanges = incomplete)
     }
     return NovelPageWalk(synced, mark)
 }

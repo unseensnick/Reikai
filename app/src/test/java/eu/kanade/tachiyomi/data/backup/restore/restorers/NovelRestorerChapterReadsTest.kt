@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -87,7 +88,27 @@ class NovelRestorerChapterReadsTest {
         NovelRepositoryImpl(database).getById(1L)?.fetchInterval shouldBe 2
     }
 
-    private suspend fun restore() = NovelRestorer(
+    @Test
+    fun `the update prediction leaves out the groups the reader hides`() = runTest {
+        // Only the last chapter names a group, so hiding the rest leaves one date and the default week.
+        restore(excluded = listOf(""))
+
+        NovelRepositoryImpl(database).getById(1L)?.fetchInterval shouldBe 7
+    }
+
+    @Test
+    fun `restoring exclusions keeps device choices and does not hide a joint release with a visible group`() = runTest {
+        chapters.setExcludedScanlators(1L, setOf(""))
+        restore(excluded = listOf("A"))
+        restore(excluded = listOf("A"))
+        restore()
+
+        chapters.getExcludedScanlators(1L) shouldBe setOf("", "A")
+        chapters.getByNovelId(1L, applyScanlatorFilter = true).map { it.url } shouldBe listOf("c4")
+        chapters.getByNovelId(1L).size shouldBe 4
+    }
+
+    private suspend fun restore(excluded: List<String> = emptyList()) = NovelRestorer(
 
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
@@ -104,6 +125,7 @@ class NovelRestorerChapterReadsTest {
             mockk(relaxed = true),
         ),
         setCustomNovelInfo = mockk(relaxed = true),
+        releases = ReleaseBackupStore(database),
         novelHistoryRepository = NovelHistoryRepositoryImpl(database),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),
@@ -117,11 +139,20 @@ class NovelRestorerChapterReadsTest {
             source = "src",
             url = "u",
             title = "T",
+            excludedScanlators = excluded,
             chapters = listOf(
                 BackupNovelChapter(url = "c1", name = "C1", chapterNumber = 1.0, sourceOrder = 3, dateUpload = day(11)),
                 BackupNovelChapter(url = "c2", name = "C2", chapterNumber = 2.0, sourceOrder = 2, dateUpload = day(13)),
                 BackupNovelChapter(url = "c3", name = "C3", chapterNumber = 3.0, sourceOrder = 1, dateUpload = day(15)),
-                BackupNovelChapter(url = "c4", name = "C4", chapterNumber = 4.0, sourceOrder = 0, dateUpload = day(17)),
+                BackupNovelChapter(
+                    url = "c4",
+                    name = "C4",
+                    chapterNumber = 4.0,
+                    sourceOrder = 0,
+                    dateUpload = day(17),
+                    scanlator = "A, B",
+                    scanlators = listOf("A", "B"),
+                ),
             ),
             history = listOf(
                 BackupNovelHistory(url = "c1", lastRead = 100L, readDuration = 5L),

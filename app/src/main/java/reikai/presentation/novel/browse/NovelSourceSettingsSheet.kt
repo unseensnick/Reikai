@@ -120,7 +120,7 @@ private fun NovelSettingItem(
         "CheckboxGroup" -> SchemaCheckboxGroupRow(label, schema, current, onChange)
         else -> TextItem(
             label = label,
-            value = (current as? JsonPrimitive)?.contentOrNull ?: "",
+            initialValue = (current as? JsonPrimitive)?.contentOrNull ?: "",
             onChange = { onChange(JsonPrimitive(it)) },
         )
     }

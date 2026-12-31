@@ -109,7 +109,9 @@ class LocalSeriesRelink(
             if (LocalGroups(owners.all(type)).isLent(series)) {
                 return@withSeries failed("Another series lists $series' volumes")
             }
-            chapterMoves.renameSeries(type, SeriesRename(id, series, folder, emptyMap()))
+            runCatchingCancellable {
+                chapterMoves.renameSeries(type, SeriesRename(id, series, folder, emptyMap()))
+            }.getOrElse { return@withSeries LocalMoveResult.Failed(it) }
             LocalMoveResult.Moved
         }
     }
@@ -182,9 +184,11 @@ class LocalSeriesRelink(
                 key to localGroupKey(series, to, if (book && volume == member) to else volume)
             }.toMap()
             val rules = looseBookRules(type, member, to)
-            chapterMoves.relinkMember(type, SeriesRename(id, series, series, keys), member, to) {
-                organizedUrl(type, it, rules, member, to)
-            }
+            runCatchingCancellable {
+                chapterMoves.relinkMember(type, SeriesRename(id, series, series, keys), member, to) {
+                    organizedUrl(type, it, rules, member, to)
+                }
+            }.getOrElse { return@withSeries LocalMoveResult.Failed(it) }
             LocalMoveResult.Moved
         }
     }

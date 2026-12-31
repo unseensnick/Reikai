@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -26,7 +27,12 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.download.ChapterSaved
+import reikai.domain.download.DownloadProtection
+import reikai.domain.download.downloadOwner
+import reikai.domain.download.downloadRelease
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.mockIoDispatcher
@@ -51,6 +57,8 @@ class DownloaderSourceJobTest {
     private val first = chapter(10L)
     private val second = chapter(11L)
 
+    private val guard = reikai.domain.download.openDownloadGuard()
+    private val store = mockk<DownloadStore>(relaxed = true) { coEvery { restore() } returns emptyList() }
     private val fetched = mutableListOf<String>()
     private val saved = mutableListOf<Long>()
     private var fetching = 0
@@ -112,6 +120,26 @@ class DownloaderSourceJobTest {
         mostFetchingAtOnce shouldBe 1
         // Released here, since the test's app scope must end with its body and this fetch ignores the cancel.
         blockingFetch.complete(Unit)
+    }
+
+    @Test
+    fun `a title folder removed during a page list fetch is recreated before the first page`() = runTest {
+        val vanished = folderFake(manga.title)
+        val current = folderFake(manga.title)
+        val parent = folderFake("source")
+        every { folder.findFile(any()) } returns parent
+        every { parent.findFile(manga.title) } returns vanished
+        every { vanished.createDirectory(any()) } returns null
+        fetch = {
+            every { parent.findFile(manga.title) } returns current
+            listOf(Page(0, imageUrl = "$it/0"))
+        }
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+        downloader.queueState.value.single().status shouldBe Download.State.DOWNLOADING
+        downloader.pause()
     }
 
     @Test
@@ -184,11 +212,87 @@ class DownloaderSourceJobTest {
         (saved to downloader.queueState.value) shouldBe (listOf(first.id) to emptyList())
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `retrying a failed manga download follows only a verified link`(verified: Boolean) = runTest {
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        downloader.queueState.value.single().status = Download.State.ERROR
+        val updated = first.copy(url = "/moved")
+        val current = DownloadStore(
+            context,
+            mockk(),
+            mockk(),
+            mockk { coEvery { await(manga.id) } returns manga },
+            mockk { coEvery { await(first.id) } returns updated },
+        )
+        coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
+        coEvery { guard.inspect(any(), any(), listOf(first.downloadRelease())) } returns
+            DownloadProtection(setOf(first.id), emptySet())
+        coEvery { guard.verifiedMove(any(), any(), first.id, first.url, updated.url) } returns verified
+        fetch = { awaitCancellation() }
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+        fetched shouldBe if (verified) listOf(updated.url) else emptyList()
+        downloader.pause()
+    }
+
+    @Test
+    fun `a paused download rechecks the new chapter name before resuming`() = runTest {
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val updated = first.copy(name = "Renamed")
+        val current = DownloadStore(
+            context,
+            mockk(),
+            mockk(),
+            mockk { coEvery { await(manga.id) } returns manga },
+            mockk {
+                coEvery { await(first.id) } returns updated
+            },
+        )
+        coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
+        coEvery { guard.inspect(any(), any(), listOf(first.downloadRelease())) } returns
+            DownloadProtection(setOf(first.id), emptySet())
+        fetch = { awaitCancellation() }
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        downloader.queueState.value.single().chapter.name shouldBe updated.name
+        fetched shouldBe listOf(updated.url)
+        downloader.pause()
+    }
+
+    @Test
+    fun `a chapter queued before its series was renamed downloads under the new title`() = runTest {
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val renamed = manga.copy(title = "Renamed series")
+        val current = DownloadStore(
+            context,
+            mockk(),
+            mockk(),
+            mockk { coEvery { await(manga.id) } returns renamed },
+            mockk { coEvery { await(first.id) } returns first },
+        )
+        coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
+        coEvery { guard.inspect(any(), manga.downloadOwner(), any()) } returns
+            DownloadProtection(setOf(first.id), emptySet())
+        fetch = { awaitCancellation() }
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        downloader.queueState.value.single().manga.title shouldBe renamed.title
+        fetched shouldBe listOf(first.url)
+        downloader.pause()
+    }
+
     private fun TestScope.downloader(): Downloader {
         // The downloader restores its saved queue on Main as it is built and downloads on IO, both the test's clock.
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         return Downloader(
+            fileGuard = guard,
             scope = testAppScope(),
             context = context,
             provider = DownloadProvider(
@@ -203,7 +307,7 @@ class DownloaderSourceJobTest {
             xml = mockk(),
             getCategories = mockk(),
             getTracks = mockk(),
-            store = mockk<DownloadStore>(relaxed = true) { coEvery { restore() } returns emptyList() },
+            store = store,
             notifier = mockk(relaxed = true),
             mangaPreferences = mangaPreferences,
             sourceContacts = testScheduler.sourceContacts(),

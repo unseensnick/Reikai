@@ -2,6 +2,8 @@ package reikai.data.novel
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.chapter.ChapterMatch
+import reikai.domain.chapter.chapterGroups
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.host.ChapterItem
@@ -91,6 +93,7 @@ fun SourceNovel.toNovel(
     totalPages = Novel.heldPages(totalPages.toLong()),
     notes = "",
     viewerFlags = 0L,
+    details = details,
 )
 
 /**
@@ -112,6 +115,8 @@ fun ChapterItem.toNovelChapter(
     sourceOrder: Long = 0L,
 ): NovelChapter {
     val now = Clock.System.now()
+    val label = scanlator?.let(NovelTextSanitizer::stripInvalidChars)?.trim()?.ifEmpty { null }
+    val groups = chapterGroups(scanlators.map(NovelTextSanitizer::stripInvalidChars), label)
     return NovelChapter(
         id = -1L,
         novelId = novelId,
@@ -126,7 +131,9 @@ fun ChapterItem.toNovelChapter(
         // A date the plugin gives none for, or one it cannot be read from, is unknown, as manga's source API 0 is
         dateUpload = NovelDateParser.parse(releaseTime, now.toEpochMilliseconds()).toInstantOrNull(),
         page = page.orEmpty(),
-        // Manga's rule (copyFromSChapter): trimmed, and blank means none.
-        scanlator = scanlator?.let(NovelTextSanitizer::stripInvalidChars)?.trim()?.ifEmpty { null },
+        scanlator = if (groups.isEmpty()) null else label ?: groups.joinToString(),
+        scanlators = groups,
+        match = ChapterMatch(language = language),
+        details = details,
     )
 }

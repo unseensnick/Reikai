@@ -80,11 +80,13 @@ class NovelChapterSyncTest {
         db: List<NovelChapter>,
         source: List<ChapterItem>,
         downloadManager: NovelDownloadManager = mockk(relaxed = true),
+        excluded: Set<String> = emptySet(),
     ): Synced {
         val inserted = mutableListOf<InsertedRow>()
         val changed = mutableListOf<NovelChapter>()
         val novelChapterRepository = mockk<NovelChapterRepository>(relaxed = true) {
             coEvery { getByNovelId(1L) } returns db
+            coEvery { getExcludedScanlators(1L) } returns excluded
             coEvery { updateFromRemote(any(), any(), any()) } coAnswers {
                 val added = secondArg<List<NovelChapter>>()
                 changed += thirdArg<List<NovelChapter>>()
@@ -145,6 +147,27 @@ class NovelChapterSyncTest {
         val db = listOf(dbChapter("/c/5", number = 5.0, scanlator = "Old"))
 
         sync(db, listOf(srcItem("/c/5", number = 5.0, scanlator = "New"))).changed.single().scanlator shouldBe "New"
+    }
+
+    @Test
+    fun `joint credits replace a flat label even if its spelling matches, then survive a lookup failure`() = runTest {
+        val stored = dbChapter("/c/5", number = 5.0, scanlator = "A, B")
+        val incoming = srcItem("/c/5", number = 5.0, scanlator = "A, B").copy(scanlators = listOf("A", "B"))
+        val changed = sync(listOf(stored), listOf(incoming)).changed.single()
+        changed.scanlators shouldBe listOf("A", "B")
+        sync(listOf(changed), listOf(srcItem("/c/5", number = 5.0))).result.changed shouldBe false
+    }
+
+    @Test
+    fun `exclusions keep stored chapters and announce visible joint releases`() = runTest {
+        val chapters = listOf(
+            srcItem("/c/1", number = 1.0),
+            srcItem("/c/2", number = 2.0, scanlator = "A"),
+            srcItem("/c/3", number = 3.0, scanlator = "A, B").copy(scanlators = listOf("A", "B")),
+        )
+        val added = sync(emptyList(), chapters, excluded = setOf("", "A"))
+        added.inserted.size shouldBe 3
+        added.result.newChapters.map { it.url } shouldBe listOf("/c/3")
     }
 
     @Test

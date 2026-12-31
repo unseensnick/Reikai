@@ -55,7 +55,7 @@ class NovelChapterRowWriteTest {
         novelId = 2L, url = "other-url", name = "other", read = true, bookmark = true, lastTextProgress = 55L,
         chapterNumber = 9.5, sourceOrder = 4L, dateFetch = Instant.fromEpochMilliseconds(3000L),
         dateUpload = Instant.fromEpochMilliseconds(4000L), page = "2",
-        scanlator = "Group", rawChapterNumber = -1.0,
+        scanlator = "A, B", scanlators = listOf("A", "B"), rawChapterNumber = -1.0,
     )
 
     @Test

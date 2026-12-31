@@ -26,10 +26,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
+import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.library.StoredType
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.model.NovelChapterFlags
 import reikai.presentation.reader.NovelReaderViewModelHarness
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -47,8 +50,7 @@ import tachiyomi.domain.manga.model.Manga
 class DetailsDuplicateMarksConformanceTest {
 
     interface Probe {
-        /** Two copies of chapter 1 from two groups, the first read, under the unread filter: the list's copies. */
-        suspend fun copiesWithReadOneFilteredOut(scope: TestScope): Map<Long, List<Long>>?
+        suspend fun copies(scope: TestScope, exclude: Boolean): Map<Long, List<Long>>?
     }
 
     @BeforeEach
@@ -66,17 +68,51 @@ class DetailsDuplicateMarksConformanceTest {
         resetVirtualDispatchers()
     }
 
-    @ParameterizedTest(name = "{0}")
+    @ParameterizedTest(name = "{0}, exclude group {1}")
     @MethodSource("probes")
-    fun `a copy the filter leaves out still marks the one shown`(probe: Probe) = runTest {
-        probe.copiesWithReadOneFilteredOut(this)?.size shouldBe 2
+    fun `only the unread filter can leave a badge on a lone copy`(probe: Probe, exclude: Boolean) = runTest {
+        // Chapter 1's read copy still counts. The invisible second volume vetoes the bare 5,
+        // and the invisible copy of 6 cannot enter the editor beside its visible counterpart.
+        val copies = checkNotNull(probe.copies(this, exclude))
+        copies.keys shouldBe setOf(1L, 2L)
+        copies.values.forEach { it.toSet() shouldBe setOf(1L, 2L) }
     }
 
     companion object {
         private const val DOWNLOADED_FILTER_FILE = "eu.kanade.domain.manga.model.MangaKt"
 
         @JvmStatic
-        fun probes() = listOf(MangaProbe(), NovelProbe())
+        fun probes() = listOf(MangaProbe(), NovelProbe()).flatMap { probe ->
+            listOf(false, true).map { exclude -> org.junit.jupiter.params.provider.Arguments.of(probe, exclude) }
+        }
+
+        private data class Row(val number: Int, val group: String, val name: String = "Chapter $number")
+
+        private val chapters = listOf(
+            Row(1, "a"),
+            Row(1, "b"),
+            Row(5, "a", "Vol 1 Ch 5"),
+            Row(5, "c", "Vol 2 Ch 5"),
+            Row(5, "b"),
+            Row(6, "a"),
+            Row(6, "c"),
+        )
+
+        private fun hidden(source: String) = setOf(4, 7).mapTo(HashSet()) { hiddenChapterKey(source, "/chapter/$it") }
+
+        private suspend fun EntryDetailsBehavior.copiesAfterFilter(
+            exclude: Boolean,
+            excludeGroup: (Set<String>) -> Unit,
+        ): Map<Long, List<Long>>? {
+            if (exclude) {
+                val _ = loadedWhere { it.chapters.items.filterIsInstance<EntryChapterListItem.Chapter>().size == 6 }
+                excludeGroup(setOf("c"))
+            }
+            return loadedWhere {
+                it.chapters.duplicates != null && it.chapters.items.filterIsInstance<EntryChapterListItem.Chapter>()
+                    .map { row -> row.chapterNumber }.sorted() == listOf(1.0, 5.0, 5.0, 6.0)
+            }.chapters.duplicates?.copies
+        }
 
         /** A marking with "Show duplicate chapters the reader skips" and the reader's skip both on. */
         fun showingDuplicates(type: StoredType): DuplicateMarking {
@@ -105,7 +141,7 @@ class DetailsDuplicateMarksConformanceTest {
     class MangaProbe : Probe {
         override fun toString() = "manga"
 
-        override suspend fun copiesWithReadOneFilteredOut(scope: TestScope): Map<Long, List<Long>>? {
+        override suspend fun copies(scope: TestScope, exclude: Boolean): Map<Long, List<Long>>? {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             Database.Schema.create(driver).await()
             val database = DatabaseBindings.providesDatabase(driver)
@@ -118,22 +154,27 @@ class DetailsDuplicateMarksConformanceTest {
                     "0, 0, '', '{}')",
                 0,
             ).await()
-            listOf(1 to "a", 2 to "b").forEach { (id, group) ->
+            chapters.forEachIndexed { index, (number, group, name) ->
+                val id = index + 1
                 driver.execute(
                     null,
                     "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
                         "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
-                        "remote_date_upload, remote_memo) VALUES ($id, 1, '/chapter/$id', 'Chapter 1', '$group', " +
-                        "${if (id == 1) 1 else 0}, 0, 0, 1.0, $id, 0, 0, '{}')",
+                        "remote_date_upload, remote_memo, remote_scanlators) " +
+                        "VALUES ($id, 1, '/chapter/$id', '$name', '$group', " +
+                        "${if (id == 1) 1 else 0}, 0, 0, $number, $id, 0, 0, '{}', json_array('$group'))",
                     0,
                 ).await()
             }
+            val prefs = EmittingPreferenceStore()
+            if (!exclude) MangaPreferences(prefs).hiddenChapters().set(hidden("1"))
             val store = ViewModelStore()
             val model = mangaDetailsModel(
                 1L,
                 MangaRepositoryImpl(database),
                 ChapterRepositoryImpl(database),
                 longArrayOf(1L),
+                prefs = prefs,
             ).also { store.put("manga", it) }
             return try {
                 val adapter = MangaEntryAdapter(
@@ -143,7 +184,7 @@ class DetailsDuplicateMarksConformanceTest {
                     noVolumePicking(),
                     noTagAliases(),
                 )
-                adapter.loadedWhere { it.chapters.duplicates != null && it.hasActiveFilter }.chapters.duplicates?.copies
+                adapter.copiesAfterFilter(exclude, model::setExcludedScanlators)
             } finally {
                 val job = model.viewModelScope.coroutineContext.job
                 store.clear()
@@ -156,23 +197,31 @@ class DetailsDuplicateMarksConformanceTest {
     class NovelProbe : Probe {
         override fun toString() = "novel"
 
-        override suspend fun copiesWithReadOneFilteredOut(scope: TestScope): Map<Long, List<Long>>? =
+        override suspend fun copies(scope: TestScope, exclude: Boolean): Map<Long, List<Long>>? =
             NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
                 val novelId = harness.novel(harness.source("alpha"))
-                harness.chapter(novelId, 1.0, read = true, url = "/chapter/a", scanlator = "a", name = "Chapter 1")
-                harness.chapter(novelId, 1.0, url = "/chapter/b", sourceOrder = 2L, scanlator = "b", name = "Chapter 1")
+                chapters.forEachIndexed { index, (number, group, name) ->
+                    harness.chapter(
+                        novelId,
+                        number.toDouble(),
+                        read = index == 0,
+                        url = "/chapter/${index + 1}",
+                        sourceOrder = index.toLong(),
+                        scanlator = group,
+                        name = name,
+                    )
+                }
+                if (!exclude) harness.novelPreferences.hiddenChapters().set(hidden("alpha"))
                 harness.novelPreferences.defaultChapterFilterUnread().set(NovelChapterFlags.SHOW_UNREAD)
+                val model = harness.openDetails(novelId)
                 val adapter = NovelEntryAdapter(
-                    harness.openDetails(novelId),
+                    model,
                     mockk(relaxed = true),
                     showingDuplicates(StoredType.NOVELS),
                     noVolumePicking(),
                     noTagAliases(),
                 )
-                adapter.loadedWhere { state ->
-                    state.chapters.duplicates != null &&
-                        state.chapters.items.filterIsInstance<EntryChapterListItem.Chapter>().size == 1
-                }.chapters.duplicates?.copies
+                adapter.copiesAfterFilter(exclude, model::setExcludedScanlators)
             }
     }
 }

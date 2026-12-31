@@ -19,6 +19,13 @@ data class VolumeOwner(val folder: String, val volume: String, val owner: String
     }
 }
 
+/**
+ * A name that is one entry of a folder: no separator, and not `.` or `..`. A restored backup supplies series and
+ * chapter addresses, so a part of one is checked here before it reaches a file: `..` names the folder above.
+ */
+fun isChildName(name: String): Boolean =
+    name.isNotEmpty() && name != "." && name != ".." && '/' !in name && '\\' !in name
+
 interface LocalVolumeOwnerRepository {
     /** Every row of [type], read from the table each time, so a listing right after a combine sees the combine. */
     suspend fun all(type: StoredType): List<VolumeOwner>

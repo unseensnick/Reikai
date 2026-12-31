@@ -11,7 +11,9 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
@@ -26,6 +28,17 @@ class SourcePagingSourceTest {
         val pagingSource = SourcePopularPagingSource({ source }, networkToLocalManga = mockk(relaxed = true))
 
         val result = pagingSource.load(refresh())
+
+        result.shouldBeInstanceOf<PagingSource.LoadResult.Error<Long, *>>()
+    }
+
+    @Test
+    fun `a source that times out fails the page load instead of loading for good`() = runTest {
+        val source = mockk<Source> {
+            coEvery { getPopularManga(any()) } coAnswers { withTimeout(1) { awaitCancellation() } }
+        }
+
+        val result = SourcePopularPagingSource({ source }, networkToLocalManga = mockk(relaxed = true)).load(refresh())
 
         result.shouldBeInstanceOf<PagingSource.LoadResult.Error<Long, *>>()
     }

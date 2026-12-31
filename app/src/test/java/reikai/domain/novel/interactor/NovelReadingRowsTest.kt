@@ -47,8 +47,8 @@ class NovelReadingRowsTest {
         val render = NovelMergedChapterProvider(mockk(), mockk(), mockk(), mockk(), mockk())
         every { mergedChapterProvider.merged(any(), any()) } answers { render.merged(firstArg(), secondArg()) }
         coEvery { novelRepository.getById(any()) } answers { Novel.create().copy(id = firstArg()) }
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(chapter(10, novelId = 1L, order = 1))
-        coEvery { chapterRepository.getByNovelId(2L) } returns
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(chapter(10, novelId = 1L, order = 1))
+        coEvery { chapterRepository.getByNovelId(2L, true) } returns
             listOf(chapter(20, novelId = 2L, order = 1), chapter(21, novelId = 2L, order = 2))
     }
 
@@ -71,6 +71,14 @@ class NovelReadingRowsTest {
         interactor.readingRows(1L, sourceScoped, isInstalled = { true }) { chapters, _ ->
             chapters.mapNotNullTo(HashSet()) { chapter -> chapter.id.takeIf { it in onDisk } }
         }.rows.map { it.id }
+
+    @Test
+    fun `an excluded copy on disk cannot displace a visible copy in reading order`() = runTest {
+        coEvery { chapterRepository.getByNovelId(1L, false) } returns listOf(chapter(10, 1, 1))
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns emptyList()
+
+        rows(sourceScoped = false, onDisk = setOf(10L)) shouldBe listOf(20L, 21L)
+    }
 
     @Test
     fun `group scope lists another source's copy on disk in a merged row's place`() = runTest {

@@ -37,6 +37,7 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.LocalVolumeHandBack
 import reikai.domain.local.VolumeOwner
 import reikai.domain.local.VolumeRowMove
+import reikai.domain.local.isChildName
 import reikai.domain.local.localGroupKey
 import reikai.domain.local.localGroupUnit
 import reikai.domain.local.localShownVolumeKey
@@ -48,6 +49,7 @@ import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.RemoveNovelsFromLibrary
 import reikai.domain.novel.model.Novel
+import reikai.domain.recovery.RecoveryPurge
 import reikai.domain.translate.CarryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.NovelItem
@@ -117,6 +119,8 @@ class LocalVolumeMove internal constructor(
 sealed interface LocalMoveResult {
     data object Moved : LocalMoveResult
 
+    class RecoveryBlocked : IllegalStateException("Could not remove the database recovery copy")
+
     data class Failed(val error: Throwable) : LocalMoveResult
 }
 
@@ -158,6 +162,7 @@ class CombineLocalVolumes(
     private val reconcileMergedChapters: ReconcileMergedChapters,
     private val carryCharacterSheet: CarryCharacterSheet,
     private val carryTranslation: CarryTranslation,
+    private val recoveryPurge: RecoveryPurge,
 ) : LocalVolumeHandBack {
 
     /** The local series of [type] in the library, which a series can be added to as a volume. */
@@ -811,6 +816,8 @@ class CombineLocalVolumes(
         parent.findFile(series.folder)?.let { if (it.isFile) parent else it }
     }
 
+    fun hasRecoveryCopy(): Boolean = recoveryPurge.hasCopy()
+
     /**
      * Deletes series [id]'s volumes [keys], a manga volume folder with all it holds or a book, wherever the group
      * keeps it, for good, and lists the series again so their chapters leave it. Stops at the first that will not
@@ -829,10 +836,18 @@ class CombineLocalVolumes(
                     ?: return@withSeries LocalMoveResult.Failed(IllegalStateException("No folder"))
             // Only a volume this call deleted counts: one it could not find may be there all the same, since a
             // failed query reads as absent, and forgetting its kept state would then lose it for good.
-            val gone = keys.takeWhile { key ->
+            val gone = mutableListOf<String>()
+            for (key in keys) {
                 val (folder, volume) = localGroupUnit(series.folder, key)
-                volume != VolumeOwner.LOOSE &&
-                    containerOf(type, parent, folder, volume)?.findFile(volume)?.deleteTree() == true
+                // Neither the loose chapters nor a name that leads out of the folder is a file of its own.
+                if (!isChildName(folder) || !isChildName(volume)) break
+                val target = containerOf(type, parent, folder, volume)?.findFile(volume) ?: break
+                // A later volume can fail after an earlier one is already gone.
+                if (gone.isEmpty() && !recoveryPurge.purge()) {
+                    return@withSeries LocalMoveResult.Failed(LocalMoveResult.RecoveryBlocked())
+                }
+                if (!target.deleteTree()) break
+                gone += key
             }
             val failed = keys.getOrNull(gone.size)
             val units = gone.associateWith { localGroupUnit(series.folder, it) }
@@ -1005,6 +1020,8 @@ class CombineLocalVolumes(
         val groups = LocalGroups(rows)
         val listed = listedUrls(type, series)
         val units = listed.mapNotNull { chapterVolumeUnit(type, it) }.distinct()
+        val parts = units.flatMap { (folder, volume) -> listOf(folder, volume) }.filter { it != VolumeOwner.LOOSE }
+        if (!(parts + own + target).all(::isChildName)) return null
         val multi = units.size > 1
         val wanted = names.volumes.associate { it.from to it.to }
         val loneBook = type == StoredType.NOVELS && ownEntry?.isFile == true && !multi
@@ -1085,7 +1102,7 @@ class CombineLocalVolumes(
             emptyList(),
             fetchDetails = false,
             fetchChapters = true,
-        ).chapters.map { it.url }
+        ).chapters().map { it.url }
     }
 
     private fun failed(result: LocalMoveResult) = LocalVolumeMove(result, { result }, {}, appScope)

@@ -15,9 +15,8 @@ import reikai.novel.local.epub.xhtml
 import kotlin.time.Instant
 
 /**
- * A book updated with a chapter added partway through keeps every other chapter's read state where it
- * was: a sync keeps a chapter whose address it lists again, and hands a removed chapter's state to one
- * added under its number.
+ * Adding a chapter in the middle of a book keeps existing addresses stable. Reading state
+ * stays with the chapter at that address.
  */
 class LocalNovelChapterIdentityTest {
 
@@ -43,11 +42,9 @@ class LocalNovelChapterIdentityTest {
         val read = setOf("One", "Three")
         val readAt = before.associate { it.path to (it.ref.title in read) }
         val added = after.filter { it.path !in readAt }
-        val removed = before.filter { chapter -> after.none { it.path == chapter.path } }
         val arrivals = chapterArrivals(
             added = added.map { ArrivingChapter(it.number) },
             stored = after.filter { it.path in readAt }.map { StoredChapter(it.number, readAt.getValue(it.path)) },
-            removed = removed.map { StoredChapter(it.number, readAt.getValue(it.path)) },
             markDuplicateAsRead = false,
             now = Instant.fromEpochMilliseconds(0),
         )

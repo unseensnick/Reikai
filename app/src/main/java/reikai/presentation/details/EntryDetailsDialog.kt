@@ -1,12 +1,16 @@
 package reikai.presentation.details
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,6 +21,7 @@ import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.tachiyomi.util.system.launchOrToast
+import kotlinx.datetime.LocalDate
 import reikai.data.coil.withCoverFallbacks
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryCustomInfo
@@ -62,7 +67,11 @@ sealed interface EntryDetailsDialog {
 
     /** Smart update's prediction for the entry: its [interval] in days (negative when the user set it) and
      *  when it is next due. [editable] is whether the release-period restriction is on, as the choice needs. */
-    data class SetFetchInterval(val interval: Int, val nextUpdate: Instant?, val editable: Boolean) : EntryDetailsDialog
+    data class SetFetchInterval(
+        val interval: Int,
+        val nextUpdate: LocalDate?,
+        val editable: Boolean,
+    ) : EntryDetailsDialog
 
     /** Confirm clearing downloads, [target] captured when it opened. */
     data class ClearDownloads(val target: ClearDownloadsTarget) : EntryDetailsDialog
@@ -96,6 +105,24 @@ fun <T> editInfoDialog(
 /** One merge source for the manage-sources dialog: id + name + chapter count (for the coverage subtitle). */
 data class EntryManageSourceInfo(val id: Long, val sourceName: String, val chapterCount: Int, val isLocal: Boolean)
 
+/** The cover model of the entry [behavior] draws, for its dialog and for a picture picked from it. */
+@Composable
+private fun coverViewModel(behavior: EntryDetailsBehavior): EntryCoverViewModel<*> {
+    // The behavior returns the per-type subclass through the star-projected base, which AndroidX's
+    // default factory would try to instantiate reflectively, so the construction moves into an
+    // explicit initializer. An initializer
+    // freezes the entry it captures, and both adapters build for the source chip's entry, so
+    // the model is keyed by that entry: without the key the store would hand back the model
+    // built for whichever chip opened the dialog first.
+    val coverFactory = remember(behavior) {
+        viewModelFactory { initializer { behavior.createCoverViewModel() } }
+    }
+    return viewModel<EntryCoverViewModel<*>>(
+        key = behavior.coverKey(),
+        factory = coverFactory,
+    )
+}
+
 /**
  * Renders the shared details dialogs from the neutral [EntryDetailsDialog], driving every action through
  * [behavior].
@@ -109,6 +136,19 @@ fun EntryDetailsDialogHost(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Here rather than in the dialog, which is gone when Android closed the app behind the picker
+    var pickedCover by remember { mutableStateOf<Uri?>(null) }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { pickedCover = it }
+    pickedCover?.let { uri ->
+        val coverViewModel = coverViewModel(behavior)
+        val cover by coverViewModel.coverModel.collectAsStateWithLifecycle()
+        LaunchedEffect(uri, cover != null) {
+            if (cover != null) {
+                coverViewModel.editCover(context, uri)
+                pickedCover = null
+            }
+        }
+    }
     when (dialog) {
         null -> {}
         is EntryDetailsDialog.EditInfo -> {
@@ -137,19 +177,7 @@ fun EntryDetailsDialogHost(
             )
         }
         is EntryDetailsDialog.Cover -> {
-            // The behavior returns the per-type subclass through the star-projected base, which AndroidX's
-            // default factory would try to instantiate reflectively, so the construction moves into an
-            // explicit initializer. An initializer
-            // freezes the entry it captures, and both adapters build for the source chip's entry, so
-            // the model is keyed by that entry: without the key the store would hand back the model
-            // built for whichever chip opened the dialog first.
-            val coverFactory = remember(behavior) {
-                viewModelFactory { initializer { behavior.createCoverViewModel() } }
-            }
-            val coverViewModel = viewModel<EntryCoverViewModel<*>>(
-                key = behavior.coverKey(),
-                factory = coverFactory,
-            )
+            val coverViewModel = coverViewModel(behavior)
             val cover by coverViewModel.coverModel.collectAsStateWithLifecycle()
             val isCoverEditable by coverViewModel.isCoverEditable.collectAsStateWithLifecycle()
             val page by behavior.state.collectAsStateWithLifecycle()
@@ -170,9 +198,6 @@ fun EntryDetailsDialogHost(
                     }
             }
             if (cover != null && volumeCover !== VolumeCoverLoading) {
-                val getContent = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                    if (uri != null) coverViewModel.editCover(context, uri)
-                }
                 val shownCover = remember(cover, coverFallbacks, volumeCover) {
                     volumeCover ?: withCoverFallbacks(cover!!, coverFallbacks)
                 }
@@ -189,7 +214,7 @@ fun EntryDetailsDialogHost(
                     onEditClick = if (volume == null && isCoverEditable && isCoverAnchored) {
                         { action: EditCoverAction ->
                             when (action) {
-                                EditCoverAction.EDIT -> getContent.launchOrToast(context, "image/*")
+                                EditCoverAction.EDIT -> pickCover.launchOrToast(context, "image/*")
                                 EditCoverAction.DELETE -> coverViewModel.deleteCustomCover(context)
                             }
                         }

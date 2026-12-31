@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -21,6 +22,7 @@ import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
+import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
 import reikai.domain.chapter.noHiddenCarry
@@ -35,11 +37,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 
-/**
- * A queued download of a chapter the source no longer lists is cancelled by the sync that drops the
- * chapter, since it could only fail (mihonapp/mihon#3845). Each type's real sync and database, with
- * only the downloader faked as having every chapter queued.
- */
+/** Run each sync over SQLite with every chapter queued. A deferred listing leaves the queue alone. */
 class RemovedChapterQueueConformanceTest {
 
     private lateinit var driver: JdbcSqliteDriver
@@ -59,23 +57,27 @@ class RemovedChapterQueueConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chapter the source dropped has its queued download cancelled`(type: Type) = runTest {
-        val dropped = type.seed(database, driver)
+    fun `a deferred removal leaves the queued download intact`(type: Type) = runTest {
+        type.seed(database, driver)
 
-        type.cancelledOnSync(database, listOf(KEPT)) shouldBe listOf(dropped)
+        val cancelled = mutableListOf<Long>()
+        shouldThrow<ChapterRefreshDeferred> { type.syncQueued(database, listOf(KEPT), cancelled) }
+        cancelled shouldBe emptyList()
     }
 
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a sync that drops nothing cancels nothing`(type: Type) = runTest {
-        val _ = type.seed(database, driver)
+        type.seed(database, driver)
 
-        type.cancelledOnSync(database, listOf(KEPT, DROPPED)) shouldBe emptyList()
+        val cancelled = mutableListOf<Long>()
+        type.syncQueued(database, listOf(KEPT, DROPPED), cancelled)
+        cancelled shouldBe emptyList()
     }
 
     enum class Type {
         MANGA {
-            override suspend fun seed(database: Database, driver: JdbcSqliteDriver): Long {
+            override suspend fun seed(database: Database, driver: JdbcSqliteDriver) {
                 driver.execute(
                     null,
                     "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
@@ -85,12 +87,9 @@ class RemovedChapterQueueConformanceTest {
                     0,
                 ).await()
                 sync(database, listOf(KEPT, DROPPED), mockk(relaxed = true))
-                val stored = ChapterRepositoryImpl(database).getChapterByMangaId(OWNER, applyScanlatorFilter = false)
-                return stored.single { it.url == DROPPED }.id
             }
 
-            override suspend fun cancelledOnSync(database: Database, urls: List<String>): List<Long> {
-                val cancelled = mutableListOf<Long>()
+            override suspend fun syncQueued(database: Database, urls: List<String>, cancelled: MutableList<Long>) {
                 val downloads = mockk<DownloadManager>(relaxed = true) {
                     every { getQueuedDownloadOrNull(any()) } answers
                         { Download(mockk(), Manga.create(), Chapter.create().copy(id = firstArg())) }
@@ -98,7 +97,6 @@ class RemovedChapterQueueConformanceTest {
                         { cancelled += firstArg<List<Download>>().map { it.chapter.id } }
                 }
                 sync(database, urls, downloads)
-                return cancelled
             }
 
             private suspend fun sync(database: Database, urls: List<String>, downloads: DownloadManager) {
@@ -130,7 +128,7 @@ class RemovedChapterQueueConformanceTest {
             }
         },
         NOVEL {
-            override suspend fun seed(database: Database, driver: JdbcSqliteDriver): Long {
+            override suspend fun seed(database: Database, driver: JdbcSqliteDriver) {
                 driver.execute(
                     null,
                     "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
@@ -138,16 +136,13 @@ class RemovedChapterQueueConformanceTest {
                     0,
                 ).await()
                 sync(database, listOf(KEPT, DROPPED), mockk(relaxed = true))
-                return NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.url == DROPPED }.id
             }
 
-            override suspend fun cancelledOnSync(database: Database, urls: List<String>): List<Long> {
-                val cancelled = mutableListOf<Long>()
+            override suspend fun syncQueued(database: Database, urls: List<String>, cancelled: MutableList<Long>) {
                 val downloads = mockk<NovelDownloadManager>(relaxed = true) {
                     every { cancelDownloads(any()) } answers { cancelled += firstArg<List<Long>>() }
                 }
                 sync(database, urls, downloads)
-                return cancelled
             }
 
             private suspend fun sync(database: Database, urls: List<String>, downloads: NovelDownloadManager) {
@@ -171,11 +166,10 @@ class RemovedChapterQueueConformanceTest {
         },
         ;
 
-        /** Stores [KEPT] and [DROPPED]; the id the dropped chapter was stored under. */
-        abstract suspend fun seed(database: Database, driver: JdbcSqliteDriver): Long
+        /** Store the full list before a second refresh. */
+        abstract suspend fun seed(database: Database, driver: JdbcSqliteDriver)
 
-        /** Syncs a source listing [urls]; each chapter id whose queued download was cancelled. */
-        abstract suspend fun cancelledOnSync(database: Database, urls: List<String>): List<Long>
+        abstract suspend fun syncQueued(database: Database, urls: List<String>, cancelled: MutableList<Long>)
     }
 
     private companion object {

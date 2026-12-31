@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.novel.source.httpFailure
 import reikai.novel.source.lnStorageScope
+import reikai.util.logFailure
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
 import java.net.URLDecoder
@@ -27,7 +28,7 @@ import java.util.Base64
 /**
  * Engine-agnostic host services for LN plugins: HTTP over OkHttp, per-plugin storage over the shared
  * [PreferenceStore], and logging. [LnPluginHost] binds these to the JS runtime as host functions
- * (`__lnFetch` / `__lnGetStorage` / `__lnSetStorage` / `__lnLog`); nothing here touches a WebView.
+ * (`__lnFetch` / `__lnGetStorage` / `__lnSetStorage` / `__lnLog` / `__lnRuntimeLog`); nothing here touches a WebView.
  * Storage is namespaced keys rather than raw SharedPreferences, which the project forbids, keyed
  * `ln_storage::<pluginId>::<key>`.
  */
@@ -115,8 +116,7 @@ class LnHostBridge(
                 FetchResponseDto(res.code, res.message, headers, bodyText, finalUrl, null, bodyBase64),
             )
         } catch (e: Throwable) {
-            // Without the query or fragment: a search's terms or a plugin's token would reach shared crash logs.
-            logcat(LogPriority.ERROR, e) { "fetch(${loggableUrl(url)}) failed" }
+            logFailure(e) { "Novel plugin fetch failed" }
             onFailure(e)
             LnPluginHost.JSON.encodeToString(
                 FetchResponseDto.serializer(),
@@ -142,13 +142,20 @@ class LnHostBridge(
             .entries.joinToString("\u0000") { (key, value) -> "$key=$value" }
     }
 
+    /** A plugin's console, which can print an entire request or chapter, so only its level is kept. */
     fun log(level: String, message: String) {
-        when (level.lowercase()) {
-            "error" -> logcat(LogPriority.ERROR) { message }
-            "warn" -> logcat(LogPriority.WARN) { message }
-            "debug" -> logcat(LogPriority.DEBUG) { message }
-            else -> logcat(LogPriority.INFO) { message }
-        }
+        if (message.isEmpty()) return
+        logcat(priorityOf(level)) { "Novel plugin console message omitted" }
+    }
+
+    /** What `headless.js` itself reports, which holds nothing a plugin call was given or read. */
+    fun logRuntime(level: String, message: String) = logcat(priorityOf(level)) { message }
+
+    private fun priorityOf(level: String) = when (level.lowercase()) {
+        "error" -> LogPriority.ERROR
+        "warn" -> LogPriority.WARN
+        "debug" -> LogPriority.DEBUG
+        else -> LogPriority.INFO
     }
 
     private fun scopedKey(pluginId: String, key: String): String = "${lnStorageScope(pluginId)}$key"

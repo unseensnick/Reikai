@@ -47,6 +47,7 @@ import reikai.translate.engine.EngineTransport
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -63,6 +64,11 @@ class ReadAloudSessionTest {
     fun tearDown() = resetVirtualDispatchers()
 
     private var now = Instant.fromEpochMilliseconds(1_000_000_000_000L)
+
+    private fun letPass(harness: NovelReaderViewModelHarness, time: Duration) {
+        now += time
+        harness.readingTime += time
+    }
 
     private fun sessionTest(block: suspend TestScope.(NovelReaderViewModelHarness) -> Unit) = runTest {
         mockkObject(Clock.System)
@@ -177,7 +183,7 @@ class ReadAloudSessionTest {
     fun `History shows the chapter reached with no reader open`() = sessionTest { harness ->
         val reading = reading(harness)
         closeReader(harness, reading)
-        now += 30.seconds
+        letPass(harness, 30.seconds)
 
         repeat(2) { finishParagraph(harness) }
 
@@ -335,7 +341,7 @@ class ReadAloudSessionTest {
     @Test
     fun `time listened with the reader open is counted once`() = sessionTest { harness ->
         val reading = reading(harness)
-        now += 10.minutes
+        letPass(harness, 10.minutes)
 
         reading.model.readAloud.pause()
         advanceUntilIdle()
@@ -349,12 +355,67 @@ class ReadAloudSessionTest {
     fun `time listened with no reader open is written when read aloud pauses`() = sessionTest { harness ->
         val reading = reading(harness)
         closeReader(harness, reading)
-        now += 5.minutes
+        letPass(harness, 5.minutes)
 
         harness.notification.onPause(TtsPauseReason.User)
         advanceUntilIdle()
 
         harness.readTimeOf(reading.novel, reading.chapters[0]) shouldBe 5.minutes.inWholeMilliseconds
+    }
+
+    @Test
+    fun `the stamp of a chapter reached before a clear cannot put it back into History`() = sessionTest { harness ->
+        val reading = reading(harness)
+        closeReader(harness, reading)
+        val lookup = CompletableDeferred<Unit>()
+        val next = reading.chapters[1].id
+        harness.beforeSpeechLookup = {
+            lookup.takeIf { harness.readAloudSession.moves.value?.chapterId == next }?.await()
+        }
+
+        repeat(2) { finishParagraph(harness) }
+        harness.readAloudSession.moves.value?.chapterId shouldBe next
+        harness.clearHistory() shouldBe true
+        val _ = lookup.complete(Unit)
+        runCurrent()
+
+        harness.historyOf(reading.novel) shouldBe emptyList()
+    }
+
+    @Test
+    fun `a delayed pause cannot restore history or listening after a clear`() = sessionTest { harness ->
+        val reading = reading(harness)
+        closeReader(harness, reading)
+        val lookup = CompletableDeferred<Unit>()
+        harness.beforeSpeechLookup = { lookup.await() }
+        letPass(harness, 5.seconds)
+        advanceTimeBy(5.seconds)
+
+        harness.notification.onPause(TtsPauseReason.User)
+        runCurrent()
+        harness.clearHistory() shouldBe true
+        val _ = lookup.complete(Unit)
+        runCurrent()
+
+        harness.historyOf(reading.novel) shouldBe emptyList()
+        harness.listened[reading.chapters[0].id] shouldBe null
+    }
+
+    @Test
+    fun `speech continuing through a clear credits only the new part of the paragraph`() = sessionTest { harness ->
+        val reading = reading(harness)
+        closeReader(harness, reading)
+        letPass(harness, 5.seconds)
+        advanceTimeBy(5.seconds)
+
+        harness.clearHistory() shouldBe true
+        letPass(harness, 2.seconds)
+        advanceTimeBy(2.seconds)
+        harness.notification.onPause(TtsPauseReason.User)
+        runCurrent()
+
+        harness.readTimeOf(reading.novel, reading.chapters[0]) shouldBe 2_000L
+        harness.listened[reading.chapters[0].id] shouldBe 2_000L
     }
 
     @Test
@@ -416,7 +477,7 @@ class ReadAloudSessionTest {
         val snapshot = SavedStateHandle(savedState.keys().associateWith { savedState.get<Any>(it) })
         reading.model.saveHistory()
         closeReader(harness, reading)
-        now += 1.minutes
+        letPass(harness, 1.minutes)
         repeat(2) { finishParagraph(harness) }
 
         val restored = harness.open(reading.novel, reading.chapters[0].id, savedState = snapshot)

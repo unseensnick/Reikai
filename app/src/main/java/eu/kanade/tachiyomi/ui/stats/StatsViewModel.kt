@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.domain.library.ContentType
 import reikai.domain.library.inGlobalUpdate
@@ -207,7 +207,7 @@ class StatsViewModel(
             trackerCount = i.library.loggedInTrackers.size,
         )
 
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         return StatsScreenState.Success(
             overview = overview,
             titles = titles,

@@ -75,7 +75,17 @@ internal fun rememberCopyMarkActions(
 ): CopyMarkActions {
     val marking = behavior.duplicateMarking
     val lines by marking.openCopies.collectAsState()
-    lines?.let { shown ->
+    val coverage by marking.coveragePrompt.collectAsState()
+    coverage?.let { prompt ->
+        ChapterCoverageDialog(
+            edit = prompt.edit,
+            onDismissRequest = marking::closeCoverage,
+            onSave = { edit, value ->
+                marking.saveCoverage(edit, value)
+                behavior.clearSelection()
+            },
+        )
+    } ?: lines?.let { shown ->
         fun finish(write: DuplicateMarking.(List<MarkableChapter>) -> Unit) = { line: CopyLine ->
             marking.write(line.copies.map { it.chapter })
             behavior.clearSelection()
@@ -84,6 +94,7 @@ internal fun rememberCopyMarkActions(
         ChapterCopiesDialog(
             lines = shown,
             onOpen = { onOpenCopy(it.chapter.ownerId, it.id) },
+            onCoverage = marking::showCoverage,
             onKeepSeparate = finish(DuplicateMarking::keepSeparate),
             onMatchAutomatically = finish(DuplicateMarking::matchAutomatically),
             onDismissRequest = marking::closeCopies,
@@ -107,6 +118,7 @@ internal fun rememberCopyMarkActions(
 internal fun ChapterCopiesDialog(
     lines: List<CopyLine>,
     onOpen: (ChapterCopy) -> Unit,
+    onCoverage: (ChapterCopy) -> Unit,
     onKeepSeparate: (CopyLine) -> Unit,
     onMatchAutomatically: (CopyLine) -> Unit,
     onDismissRequest: () -> Unit,
@@ -121,7 +133,7 @@ internal fun ChapterCopiesDialog(
             LazyColumn {
                 itemsIndexed(lines) { index, line ->
                     if (index > 0) HorizontalDivider()
-                    CopyLineRow(line, onOpen, onKeepSeparate, onMatchAutomatically)
+                    CopyLineRow(line, onOpen, onCoverage, onKeepSeparate, onMatchAutomatically)
                 }
             }
         },
@@ -132,6 +144,7 @@ internal fun ChapterCopiesDialog(
 private fun CopyLineRow(
     line: CopyLine,
     onOpen: (ChapterCopy) -> Unit,
+    onCoverage: (ChapterCopy) -> Unit,
     onKeepSeparate: (CopyLine) -> Unit,
     onMatchAutomatically: (CopyLine) -> Unit,
 ) {
@@ -158,6 +171,9 @@ private fun CopyLineRow(
         FlowRow {
             if (single != null) {
                 TextButton(onClick = { onOpen(single) }) { Text(text = stringResource(MR.strings.action_open)) }
+                TextButton(onClick = { onCoverage(single) }) {
+                    Text(text = stringResource(MR.strings.action_chapter_coverage))
+                }
             }
             if (line.canKeepSeparate) {
                 TextButton(onClick = { onKeepSeparate(line) }) {

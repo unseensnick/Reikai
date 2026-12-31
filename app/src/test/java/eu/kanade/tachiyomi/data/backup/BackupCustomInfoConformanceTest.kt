@@ -208,7 +208,7 @@ class BackupCustomInfoConformanceTest {
                     chapterRepository = mockk(),
                     trackRepository = mockk(),
                     categoryRepository = mockk(relaxed = true),
-                    historyRepository = mockk(relaxed = true),
+                    releases = mockk(),
                     mangaMetadataRepository = mockk { coEvery { getMetadataById(7) } returns null },
                     customMangaInfoRepository = mangaCustomInfo,
                     getFavorites = mockk {
@@ -216,11 +216,8 @@ class BackupCustomInfoConformanceTest {
                     },
                     getManga = mockk { coEvery { awaitAll(any()) } returns emptyList() },
                     mergeGroupRepository = mockk { coEvery { getAllMemberships(any()) } returns emptyMap() },
-                    chapterNumberOverrides = NoChapterNumberOverrides,
-                    copyMarks = InMemoryChapterCopyMarks(),
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
-                    readingLog = NoReadingLog,
                 ),
                 preferenceBackupCreator = mockk(relaxed = true),
                 extensionStoresBackupCreator = mockk(relaxed = true),
@@ -244,12 +241,14 @@ class BackupCustomInfoConformanceTest {
                                 ),
                             )
                     },
-                    novelChapterRepository = mockk(),
+                    novelChapterRepository = mockk {
+                        coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+                    },
                     categoryRepository = mockk(),
                     novelTrackRepository = mockk(),
                     mergeGroupRepository = mockk { coEvery { getAllMemberships(any()) } returns emptyMap() },
                     customNovelInfoRepository = novelCustomInfo,
-                    novelHistoryRepository = mockk(),
+                    releases = mockk(),
                     // Its installer fails the backup if anything loads the plugins.
                     novelSourceManager = NovelSourceManager(
                         scope = testAppScope(),
@@ -261,11 +260,8 @@ class BackupCustomInfoConformanceTest {
                             }
                         },
                     ),
-                    chapterNumberOverrides = NoChapterNumberOverrides,
-                    copyMarks = InMemoryChapterCopyMarks(),
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
-                    readingLog = NoReadingLog,
                     readingPace = NoReadingPace,
                     localNovelLanguages = NoLocalNovelLanguages,
                 ),
@@ -434,6 +430,7 @@ class NovelCustomInfoRestorer : CustomInfoRestorer {
                 mockk(relaxed = true),
             ),
             setCustomNovelInfo = SetCustomNovelInfo(repository),
+            releases = mockk(),
             novelHistoryRepository = mockk(relaxed = true),
             chapterNumberOverrides = NoChapterNumberOverrides,
             copyMarks = InMemoryChapterCopyMarks(),

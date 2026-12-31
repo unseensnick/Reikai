@@ -1,16 +1,19 @@
 package reikai.domain.chapter
 
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.library.StoredType
 import kotlin.time.Instant
 
-/** A chapter as a sync names it to the tombstone rules: its stored [id] (unset for one arriving), url and number. */
-data class SyncedChapter(val id: Long, val url: String, val number: Double)
+/** A chapter as a sync names it to the tombstone rules: its stored [id] (unset for one arriving), and address. */
+data class SyncedChapter(val id: Long, val url: String)
 
 /** An arriving chapter at [url] and the tombstone, at [tombstoneUrl], that comes back onto it. */
 data class Revival(val url: String, val tombstoneUrl: String)
 
 /** What a sync's write returned, with the [urls] of the chapters that arrived carrying a tombstone. */
-data class Revived<T>(val result: T, val urls: Set<String>)
+data class Revived<T>(val result: T, val origins: Map<String, String>) {
+    val urls get() = origins.keys
+}
 
 /** One reading session a tombstone keeps, as the reading log keeps it. */
 data class TombstoneSession(val endedAt: Long, val duration: Long)
@@ -33,6 +36,9 @@ data class ChapterTombstone(
     val historyDuration: Long?,
     val sessions: List<TombstoneSession>,
     val removedAt: Long,
+    val coverage: ReleaseDecision? = null,
+    val flags: List<ReleaseDecision> = emptyList(),
+    val releaseKey: String? = null,
 )
 
 /** A local refresh listed no file for these chapters, yet the files are there: the listing was short. */
@@ -42,10 +48,8 @@ class LocalChapterStillPresentException(urls: List<String>) :
 /**
  * Which tombstone each [arriving] chapter takes, from the urls the owner's tombstones hold ([tombstoned]) and
  * this run's [removed] chapters, which become tombstones in the same write: its exact url, else the one url
- * equal ignoring case, else for a volume's Extras chapter its folder's url without the slash, else the one
- * [removed] chapter it alone shares a recognized number with. Each tombstone
- * revives once, onto one arrival; a pair that is not unique on both sides takes nothing here, and the number
- * twins in [chapterArrivals] still give it read, bookmark and fetch date.
+ * equal ignoring case, else for a volume's Extras chapter its folder's url without the slash. A number
+ * alone cannot prove that two different local files are the same release.
  */
 fun tombstoneRevivals(
     arriving: List<SyncedChapter>,
@@ -69,18 +73,9 @@ fun tombstoneRevivals(
     }
     // A chapter folder from before volumes, now a volume: its Extras chapter is the same pictures, and the
     // archive beside it may share its number, so the address decides first.
-    val unmatchedByFolder = unmatchedByCase.filter { chapter ->
+    unmatchedByCase.forEach { chapter ->
         val folder = chapter.url.takeIf { it.endsWith('/') }?.dropLast(1)?.takeIf(pool::remove)
-        folder?.also { revivals += Revival(chapter.url, it) } == null
-    }
-    val removedByNumber = removed.filter {
-        it.url in pool && isRecognizedChapterNumber(it.number)
-    }.groupBy { chapterNumberKey(it.number) }
-    val arrivingByNumber = unmatchedByFolder.groupBy { chapterNumberKey(it.number) }
-    unmatchedByFolder.forEach { chapter ->
-        val key = chapterNumberKey(chapter.number)
-        val twin = removedByNumber[key]?.singleOrNull() ?: return@forEach
-        if (arrivingByNumber.getValue(key).size == 1) revivals += Revival(chapter.url, twin.url)
+        if (folder != null) revivals += Revival(chapter.url, folder)
     }
     return revivals
 }

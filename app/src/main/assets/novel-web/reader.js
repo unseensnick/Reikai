@@ -135,6 +135,9 @@
   // Whether the reader has moved the page, and whether the opening seek is still waiting on images.
   var readerMoved = false;
   var seekWaiting = false;
+  // The deadline lets the reader interact. Keep the requested fraction until
+  // the opening chapter has its final height or another action takes over.
+  var provisional = null;
 
   // Held from before the chapter's scripts run, so one of them replacing the global cannot stand in
   // for the bridge and read what the engine sends.
@@ -285,6 +288,7 @@
 
   /* Which chapter the reader is in and how far through it, rather than through the document. */
   function state() {
+    if (provisional && provisional.el.isConnected) return provisional;
     // Paged, the margin above the page is masked and still shows the page before's last lines.
     var top = scrollTop() + readingTop();
     var viewport = viewportHeight();
@@ -349,6 +353,16 @@
         offset = 0;
       }
       if (node === document.body || node === document.documentElement) return null;
+      // Older WebViews return a zoomed card's text rectangles in its own coordinates. Holding
+      // that text mistakes a page turn for a layout shift. The whole marker moves as one page.
+      if (PAGED) {
+        var element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        var marker = element && element.closest('.rk-seam');
+        if (marker) {
+          node = marker;
+          offset = 0;
+        }
+      }
       var top = topOf(node, offset);
       return top === null ? null : { node: node, offset: offset, y: top, scrollY: scrollTop() };
     }
@@ -384,6 +398,9 @@
       // as theirs, it moved them up a second time.
       var maxTop = document.documentElement.scrollHeight - windowHeight();
       if (scrolled < 0 && scrollTop() >= maxTop - 1) scrolled = 0;
+      // A WebView may take over a drag before its passive touchmove listener sees it.
+      // The held line separates that scroll from the movement caused by a taller picture.
+      if (provisional && provisional.touched && Math.abs(scrolled) > 1) provisional = null;
       var shift = top - (held.y - scrolled);
       if (Math.abs(shift) <= 0.5) return false;
       window.scrollBy({ top: shift, behavior: 'instant' });
@@ -692,8 +709,14 @@
         card.style.zoom = '';
         var natural = card.getBoundingClientRect().height;
         var scale = natural <= page ? 1 : (page - 1) / natural;
-        if (scale < 1) card.style.zoom = String(scale);
-        var padding = Math.floor(Math.max(0, Math.min(max, (page - card.getBoundingClientRect().height) / 2)));
+        var height = natural;
+        if (scale < 1) {
+          card.style.zoom = String(scale);
+          // The unzoomed wrapper measures the card in the same pixels as the page on every WebView.
+          seam.style.paddingTop = seam.style.paddingBottom = '0px';
+          height = seam.getBoundingClientRect().height;
+        }
+        var padding = Math.floor(Math.max(0, Math.min(max, (page - height) / 2)));
         seam.style.paddingTop = padding + 'px';
         seam.style.paddingBottom = padding + 'px';
       });
@@ -761,7 +784,8 @@
 
     /* The chapter at the reader's line, how far down its item that line is and the column's own reading line
        is, and each held chapter's item height, which is what the host's measured pages are keyed on. */
-    function where() {
+    function where(cancelResume) {
+      if (cancelResume) provisional = null;
       var line = pageLineTop();
       var reading = scrollTop() + readingTop();
       var probe = line === null ? reading : scrollTop() + line;
@@ -780,6 +804,7 @@
       var m = margins();
       return {
         id: at.id,
+        resume: provisional && provisional.id === at.id && imagesLanded(provisional.el) ? provisional.progress : null,
         y: at.y,
         columnY: at.columnY,
         heights: heights,
@@ -797,7 +822,10 @@
 
     /* keepLine: a page put back after the column moved, which leaves the reader's line as it was. seam: a seam's
        page, which reports no place. second: a spread's second page, its top below this one's and its height. */
-    function show(id, top, height, fraction, keepLine, seam, second) {
+    function show(id, top, height, fraction, keepLine, seam, second, finishResume) {
+      // The user can take over during the host's asynchronous page measurement.
+      if (finishResume && !provisional) return null;
+      if (finishResume) provisional = null;
       var el = chapterById(id);
       if (!el) return;
       var m = margins();
@@ -833,12 +861,15 @@
       var landed = imagesLanded(el);
       if (!landed) {
         whenImagesLanded(el, function () {
+          if (provisional) return;
           if (shown && shown.id === String(id)) bridge().onPagedPicturesLanded(DOCUMENT_TOKEN, String(id));
         });
       }
       // Whether the column moved, which the host's view only follows a moment later, and the page's top margin,
       // which a spread's host masks above both pages.
-      return { landed: landed, moved: scrollTop() !== before, marginTop: m.top };
+      return {
+        landed: landed && !provisional, provisional: !!provisional, moved: scrollTop() !== before, marginTop: m.top,
+      };
     }
 
     /* Asks the host to put a whole page back, once a frame at most. */
@@ -891,6 +922,12 @@
 
   function onFrame() {
     framePending = false;
+    if (provisional) {
+      if (!provisional.el.isConnected) provisional = null;
+      else if (!PAGED && imagesLanded(provisional.el)) {
+        window.rkReader.seekWithin(provisional.id, provisional.progress);
+      }
+    }
     // A layout change this frame has not rebuilt the boundaries for yet, and measured against the old
     // ones the corrected offset read as a place far down the chapter.
     if (place.sync() || imageSettled) {
@@ -910,7 +947,7 @@
     }
 
     reportProgress(s);
-    topLine.report(s.id);
+    if (!provisional) topLine.report(s.id);
     // Here as well as on a rebuild, since an image landing without moving the layout reaches only
     // this frame, and it is what releases a chapter either report is holding.
     reportFits();
@@ -1157,6 +1194,7 @@
     // read would not stop it: these listeners would send the call for it, stepping the chapter.
     document.addEventListener('touchstart', function (e) {
       if (!e.isTrusted) return;
+      if (!PAGED && provisional) provisional.touched = true;
       // A finger on the page takes the scroll over, as it stops a fling.
       glide.stop();
       endPress();
@@ -1322,6 +1360,7 @@
           var before = window.scrollY;
           window.scrollBy({ top: whole, behavior: 'instant' });
           var moved = window.scrollY - before;
+          if (moved !== 0) provisional = null;
           carry = moved === 0 ? 0 : carry - moved;
         }
       }
@@ -1573,6 +1612,7 @@
             // A paragraph counts while its last line can be read whole, as firstParagraphOnScreen says natively.
             var lastLine = lines[lines.length - 1];
             if (lastLine.top >= visible.top - EDGE_TOLERANCE && lines[0].top < visible.bottom) {
+              provisional = null;
               return { id: id, paragraph: i };
             }
           }
@@ -1583,6 +1623,7 @@
       highlight: function (id, index, from, to, follows) {
         spoken = id === null ? null : { id: String(id), index: index, from: from, to: to };
         draw();
+        if (id !== null && follows) provisional = null;
         if (follows) follow();
       },
       /* Read by the next choice only: following here would move the text as the chrome comes up. */
@@ -1639,6 +1680,7 @@
     /* Scrolls so a chapter's own fraction is the reading position, which is how a restore and the
        rail both land somewhere inside one chapter of a window rather than of the document. */
     seekWithin: function (chapterId, fraction) {
+      provisional = null;
       topLine.forget();
       rebuildBoundaries();
       for (var i = 0; i < boundaries.length; i++) {
@@ -1750,6 +1792,7 @@
     el.className = 'rk-chapter';
     el.setAttribute(CHAPTER_ID_ATTR, String(id));
     el.appendChild(chapterContent(html, baseUrl));
+    ownStyles(el);
     if (settings.bionic) applyBionic(el);
     return el;
   }
@@ -1776,6 +1819,53 @@
       node.removeAttribute(CHAPTER_ID_ATTR);
       if (node.id.indexOf('rk-') === 0) node.removeAttribute('id');
     });
+  }
+
+  /*
+   * Limits a chapter's own style blocks to that chapter, since several share the page. Its body rules go to the
+   * chapter's element, and its rules for the root pass on custom properties alone, as the rest styled the whole
+   * page. Rules without a block of others (an import, a font) and keyframes name nothing on the page, so they
+   * stay outside the scope. A linked stylesheet still reaches the whole page. From LNReader (28b48a4b).
+   */
+  function ownStyles(chapter) {
+    chapter.querySelectorAll('style').forEach(function (style) {
+      // Parsed on its own, as a chapter not in the page yet has no sheet, and for no medium, so it draws nothing.
+      var parsed = document.createElement('style');
+      parsed.media = 'not all';
+      parsed.textContent = style.textContent;
+      document.head.appendChild(parsed);
+      var rules = Array.from(parsed.sheet.cssRules);
+      document.head.removeChild(parsed);
+      rules.forEach(retargetRoot);
+      var free = function (rule) { return !rule.cssRules || rule instanceof CSSKeyframesRule; };
+      var text = function (rule) { return rule.cssText; };
+      style.textContent = rules.filter(free).map(text).join('\n') +
+        '\n@scope ([' + CHAPTER_ID_ATTR + '="' + chapter.getAttribute(CHAPTER_ID_ATTR) + '"]) {\n' +
+        rules.filter(function (rule) { return !free(rule); }).map(text).join('\n') + '\n}';
+    });
+  }
+
+  // Weighs what the body or html it stands for did, so a chapter's own rules still settle among themselves.
+  var CHAPTER_ITSELF = 'div:where(:scope)';
+  var ROOT_ONLY = /^(?:html|:root)(?:, (?:html|:root))*$/i;
+  var ROOT_OR_BODY = /(?<![\w.#"-])(?:(?:(?:html|:root) (?:> )?)?body(?![\w"-])|(?:html|:root)(?= ))/gi;
+  function retargetRoot(rule) {
+    if (rule.selectorText) {
+      var rootOnly = ROOT_ONLY.test(rule.selectorText);
+      rule.selectorText = rootOnly ? CHAPTER_ITSELF : rule.selectorText.replace(ROOT_OR_BODY, CHAPTER_ITSELF);
+      var onChapter = /div:where\(:scope\)(?:,|$)/.test(rule.selectorText);
+      Array.from(rule.style).forEach(function (name) {
+        if (rootOnly && name.indexOf('--') !== 0) {
+          rule.style.removeProperty(name);
+        } else if (onChapter && /^(?:display|overflow|(?:m(?:in|ax)-)?height|margin|padding)/.test(name)) {
+          // An important page size or clipping would beat the reader's own layout of the chapter. Empty for a
+          // shorthand written with var(), and setting that would remove it.
+          var value = rule.style.getPropertyValue(name);
+          if (value) rule.style.setProperty(name, value);
+        }
+      });
+    }
+    if (rule.cssRules) Array.from(rule.cssRules).forEach(retargetRoot);
   }
 
   /*
@@ -2106,7 +2196,10 @@
   /* What needs the chapter parsed, which this script, running in the head, is ahead of. */
   function start() {
     // The opening chapter came in with the page, past chapterContent.
-    document.querySelectorAll('#rk-chapters > ' + CHAPTER_SELECTOR).forEach(disownMarkers);
+    document.querySelectorAll('#rk-chapters > ' + CHAPTER_SELECTOR).forEach(function (chapter) {
+      disownMarkers(chapter);
+      ownStyles(chapter);
+    });
     if (PAGED) document.documentElement.classList.add('rk-paged');
     if (SPREAD) document.documentElement.classList.add('rk-spread');
     if (typeof ResizeObserver === 'function') {
@@ -2168,7 +2261,11 @@
         if (!seekWaiting) return;
         seekWaiting = false;
         rebuildBoundaries();
-        window.rkReader.seekWithin(boundaries[0].id, initial);
+        var opening = boundaries[0];
+        window.rkReader.seekWithin(opening.id, initial);
+        if (!imagesLanded(opening.el)) {
+          provisional = { id: opening.id, el: opening.el, progress: initial };
+        }
         reportReady();
       });
       return;
@@ -2182,6 +2279,7 @@
    * they ask for counts; auto-scroll, a read-aloud follow and a host seek move the page on their behalf.
    */
   function onReaderMove() {
+    provisional = null;
     readerMoved = true;
     topLine.forget();
     if (!seekWaiting) return;

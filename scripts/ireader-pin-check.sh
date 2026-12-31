@@ -29,7 +29,11 @@ version_of() { # catalog key
 our_ktor=$(version_of "$OURS" ireader-ktor)
 our_api=$(version_of "$OURS" ireader-sourceApi)
 their_ktor=$(version_of "$REF/gradle/libs.versions.toml" ktor)
-their_api=$(sed -n 's/.*findProperty("packageVersion").*?: "\([^"]*\)".*/\1/p' "$REF/source-api/build.gradle.kts" | head -1)
+their_api=$(sed -n \
+    -e 's/.*providers\.gradleProperty("packageVersion")\.orElse("\([^"]*\)").*/\1/p' \
+    -e 's/.*findProperty("packageVersion").*?: "\([^"]*\)".*/\1/p' \
+    "$REF/source-api/build.gradle.kts" | head -1)
+[ -n "$their_api" ] || { echo "Cannot read IReader source-api packageVersion at $REF" >&2; exit 2; }
 
 status=0
 check() { # name ours theirs

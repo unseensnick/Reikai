@@ -1,6 +1,12 @@
 package reikai.data.novel
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
+import reikai.data.chapter.mapChapterMatch
+import reikai.data.entry.mapChapterDetails
+import reikai.data.entry.mapSourceDetails
+import reikai.domain.chapter.chapterGroups
+import reikai.domain.entry.isLocked
 import reikai.domain.novel.model.LibraryNovel
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -8,6 +14,15 @@ import reikai.domain.novel.model.NovelCover
 import reikai.domain.novel.model.NovelHistoryWithRelations
 import reikai.domain.novel.model.NovelUpdateWithRelations
 import reikai.domain.novel.model.NovelWithChapterCount
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.chapter.model.ContentAccess
+import tachiyomi.domain.manga.model.ContentRating
+import tachiyomi.domain.manga.model.ExternalLink
+import tachiyomi.domain.manga.model.ExtraInfo
+import tachiyomi.domain.manga.model.MangaRating
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaTracker
 import kotlin.time.Instant
 
 /**
@@ -36,9 +51,20 @@ fun mapNovel(
     totalPages: Long,
     notes: String,
     viewerFlags: Long,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     calculateInterval: Long,
     favoriteAt: Instant?,
+    remoteAltTitles: List<String>,
+    remoteBanner: String?,
+    remoteLanguage: String?,
+    remoteOriginalLanguage: String?,
+    remoteContentRating: ContentRating?,
+    remoteRating: MangaRating?,
+    remoteReadingMode: Long?,
+    remoteExternalLinks: List<ExternalLink>,
+    remoteExtraInfo: List<ExtraInfo>,
+    remoteTrackers: Map<MangaTracker, String>,
+    remoteStats: MangaStats,
 ): Novel = Novel(
     id = id,
     source = source,
@@ -61,6 +87,19 @@ fun mapNovel(
     viewerFlags = viewerFlags,
     nextUpdate = nextUpdate,
     fetchInterval = calculateInterval.toInt(),
+    details = mapSourceDetails(
+        remoteAltTitles,
+        remoteBanner,
+        remoteLanguage,
+        remoteOriginalLanguage,
+        remoteContentRating,
+        remoteRating,
+        remoteReadingMode,
+        remoteExternalLinks,
+        remoteExtraInfo,
+        remoteTrackers,
+        remoteStats,
+    ),
 )
 
 /**
@@ -89,9 +128,20 @@ fun mapLibraryNovel(
     totalPages: Long,
     notes: String,
     viewerFlags: Long,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     calculateInterval: Long,
     favoriteAt: Instant?,
+    remoteAltTitles: List<String>,
+    remoteBanner: String?,
+    remoteLanguage: String?,
+    remoteOriginalLanguage: String?,
+    remoteContentRating: ContentRating?,
+    remoteRating: MangaRating?,
+    remoteReadingMode: Long?,
+    remoteExternalLinks: List<ExternalLink>,
+    remoteExtraInfo: List<ExtraInfo>,
+    remoteTrackers: Map<MangaTracker, String>,
+    remoteStats: MangaStats,
     totalCount: Long,
     readCount: Double,
     latestUpload: Instant?,
@@ -122,6 +172,17 @@ fun mapLibraryNovel(
         nextUpdate,
         calculateInterval,
         favoriteAt,
+        remoteAltTitles,
+        remoteBanner,
+        remoteLanguage,
+        remoteOriginalLanguage,
+        remoteContentRating,
+        remoteRating,
+        remoteReadingMode,
+        remoteExternalLinks,
+        remoteExtraInfo,
+        remoteTrackers,
+        remoteStats,
     ),
     categories = categories.split(",").map { it.toLong() },
     totalChapters = totalCount,
@@ -157,9 +218,20 @@ fun mapNovelWithChapterCount(
     totalPages: Long,
     notes: String,
     viewerFlags: Long,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     calculateInterval: Long,
     favoriteAt: Instant?,
+    remoteAltTitles: List<String>,
+    remoteBanner: String?,
+    remoteLanguage: String?,
+    remoteOriginalLanguage: String?,
+    remoteContentRating: ContentRating?,
+    remoteRating: MangaRating?,
+    remoteReadingMode: Long?,
+    remoteExternalLinks: List<ExternalLink>,
+    remoteExtraInfo: List<ExtraInfo>,
+    remoteTrackers: Map<MangaTracker, String>,
+    remoteStats: MangaStats,
     chapterCount: Long,
 ): NovelWithChapterCount = NovelWithChapterCount(
     novel = mapNovel(
@@ -184,6 +256,17 @@ fun mapNovelWithChapterCount(
         nextUpdate,
         calculateInterval,
         favoriteAt,
+        remoteAltTitles,
+        remoteBanner,
+        remoteLanguage,
+        remoteOriginalLanguage,
+        remoteContentRating,
+        remoteRating,
+        remoteReadingMode,
+        remoteExternalLinks,
+        remoteExtraInfo,
+        remoteTrackers,
+        remoteStats,
     ),
     chapterCount = chapterCount,
 )
@@ -207,6 +290,8 @@ fun mapNovelUpdate(
     coverLastModified: Instant?,
     dateFetch: Instant,
     novelUrl: String,
+    contentAccess: Int,
+    unlockAt: Instant?,
 ): NovelUpdateWithRelations = NovelUpdateWithRelations(
     novelId = novelId,
     novelTitle = novelTitle,
@@ -219,6 +304,7 @@ fun mapNovelUpdate(
     source = source,
     dateFetch = dateFetch,
     novelUrl = novelUrl,
+    locked = ContentAccess.of(contentAccess, unlockAt).isLocked(),
     coverData = NovelCover(
         url = thumbnailUrl,
         sourceId = source,
@@ -288,8 +374,20 @@ fun mapNovelChapter(
     page: String,
     scanlator: String?,
     rawChapterNumber: Double?,
-    // Taken because the chapter reads select every column; only the `chapter:` search reads it
-    @Suppress("UNUSED_PARAMETER") nameFolded: String?,
+    scanlators: List<String>,
+    // Never defaulted: a query leaving them out would read a chapter without its details and say nothing
+    contentAccess: Int,
+    unlockAt: Instant?,
+    note: String?,
+    thumbnail: ChapterThumbnail?,
+    stats: ChapterStats,
+    hasMusic: Boolean,
+    exactNumber: String? = null,
+    volume: String? = null,
+    language: String? = null,
+    coverage: String? = null,
+    readDecision: String? = null,
+    correction: Double? = null,
 ): NovelChapter = NovelChapter(
     id = id,
     novelId = novelId,
@@ -304,5 +402,8 @@ fun mapNovelChapter(
     dateUpload = dateUpload,
     page = page,
     scanlator = scanlator,
+    scanlators = scanlators.ifEmpty { chapterGroups(emptyList(), scanlator) },
     rawChapterNumber = rawChapterNumber,
+    match = mapChapterMatch(exactNumber, volume, language, coverage, readDecision, correction),
+    details = mapChapterDetails(contentAccess, unlockAt, note, thumbnail, stats, hasMusic),
 )

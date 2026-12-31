@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -16,6 +17,7 @@ import reikai.util.virtualDispatchers
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 /**
  * A step or a chapter-sheet pick stamps the chapter it leaves into history, with the time read in it,
@@ -28,6 +30,8 @@ class ReaderStepHistoryConformanceTest {
         /** Opens chapter 1 of two, reads it for [READ], moves to chapter 2 by a Next step or by a [pick], and
          *  answers the time History holds for chapter 1, null when it holds no row. */
         suspend fun timeReadInLeftChapter(scope: TestScope, pick: Boolean): Long?
+
+        suspend fun historyAfterClearDuringPick(scope: TestScope): List<Long>
     }
 
     @BeforeEach
@@ -58,15 +62,22 @@ class ReaderStepHistoryConformanceTest {
         probe.timeReadInLeftChapter(this, pick = true) shouldBe READ.inWholeMilliseconds
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a slow pick lands without stamping a chapter cleared while it loaded`(probe: Probe) = runTest {
+        probe.historyAfterClearDuringPick(this) shouldBe emptyList()
+    }
+
     companion object {
         val READ = 10.minutes
 
         @Volatile
         private var now = Instant.fromEpochMilliseconds(0L)
 
-        /** The reader reading for [READ]. */
-        fun read() {
+        /** The reader reading for [READ], by [time] as by the clock. */
+        fun read(time: TestTimeSource) {
             now += READ
+            time += READ
         }
 
         @JvmStatic
@@ -76,6 +87,28 @@ class ReaderStepHistoryConformanceTest {
     class MangaProbe : Probe {
         override fun toString() = "manga"
 
+        override suspend fun historyAfterClearDuringPick(scope: TestScope) =
+            MangaReaderViewModelHarness.create().use { harness ->
+                val manga = harness.manga(1L, source = 100L, title = "Series")
+                harness.chapter(10L, manga, 1.0)
+                val second = harness.chapter(20L, manga, 2.0)
+                val gate = CompletableDeferred<Unit>()
+                harness.open(manga, chapterId = 10L, holding = mapOf(second.id to gate)) { model, _ ->
+                    model.restartReadTimer()
+                    read(harness.readingTime)
+                    model.loadNewChapterFromDialog(second)
+                    settled(model) { it.isLoadingAdjacentChapter }
+                    model.saveHistory()
+                    scope.advanceUntilIdle()
+                    harness.historyOf(manga.id) shouldBe listOf(10L)
+                    harness.clearHistory() shouldBe true
+                    gate.complete(Unit)
+                    scope.advanceUntilIdle()
+                    model.state.value.currentChapter?.chapter?.id shouldBe second.id
+                    harness.historyOf(manga.id)
+                }
+            }
+
         override suspend fun timeReadInLeftChapter(scope: TestScope, pick: Boolean): Long? =
             MangaReaderViewModelHarness.create().use { harness ->
                 val manga = harness.manga(1L, source = 100L, title = "Series")
@@ -83,7 +116,7 @@ class ReaderStepHistoryConformanceTest {
                 val second = harness.chapter(20L, manga, 2.0)
                 harness.open(manga, chapterId = 10L) { model, _ ->
                     model.restartReadTimer()
-                    read()
+                    read(harness.readingTime)
                     if (pick) {
                         model.loadNewChapterFromDialog(second)
                         settled(model) { it.viewerChapters?.currChapter?.chapter?.id == 20L }
@@ -98,6 +131,30 @@ class ReaderStepHistoryConformanceTest {
     class NovelProbe : Probe {
         override fun toString() = "novel"
 
+        override suspend fun historyAfterClearDuringPick(scope: TestScope) =
+            NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+                val source = harness.source("src")
+                val novel = harness.novel(source)
+                val first = harness.chapter(novel, 1.0)
+                val second = harness.chapter(novel, 2.0)
+                val gate = CompletableDeferred<Unit>()
+                source.holding[second.url] = gate
+                val model = harness.open(novel, first.id)
+                scope.advanceUntilIdle()
+                read(harness.readingTime)
+                val _ = model.open(second.id)
+                scope.advanceUntilIdle()
+                model.chapter.value?.chapterId shouldBe first.id
+                model.saveHistory()
+                scope.advanceUntilIdle()
+                harness.historyOf(novel) shouldBe listOf(first.id)
+                harness.clearHistory() shouldBe true
+                gate.complete(Unit)
+                scope.advanceUntilIdle()
+                model.chapter.value?.chapterId shouldBe second.id
+                harness.historyOf(novel)
+            }
+
         override suspend fun timeReadInLeftChapter(scope: TestScope, pick: Boolean): Long? =
             NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
                 val source = harness.source("src")
@@ -106,7 +163,7 @@ class ReaderStepHistoryConformanceTest {
                 val second = harness.chapter(novel, 2.0)
                 val model = harness.open(novel, first.id)
                 scope.advanceUntilIdle()
-                read()
+                read(harness.readingTime)
 
                 val _ = if (pick) model.open(second.id) else model.nextChapter()
                 scope.advanceUntilIdle()

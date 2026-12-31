@@ -1,5 +1,6 @@
 import kotlin.Boolean;
 import kotlin.time.Instant;
+import tachiyomi.domain.track.model.TrackDate;
 
 CREATE TABLE manga_track(
     id INTEGER NOT NULL PRIMARY KEY,
@@ -16,6 +17,9 @@ CREATE TABLE manga_track(
     start_date INTEGER AS Instant,
     finish_date INTEGER AS Instant,
     private INTEGER AS Boolean NOT NULL DEFAULT 0,
+    -- RK: the dates above as a day or an exact time; nothing reads or writes the old pair any more
+    started_on TEXT AS TrackDate,
+    finished_on TEXT AS TrackDate,
     UNIQUE (manga_id, tracker_id),
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
@@ -31,27 +35,27 @@ AND tracker_id = :trackerId;
 getTracks:
 SELECT
     id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
-    total_chapters, status, score, start_date, finish_date, private
+    total_chapters, status, score, started_on, finished_on, private
 FROM manga_track;
 
 getTrackById:
 SELECT
     id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
-    total_chapters, status, score, start_date, finish_date, private
+    total_chapters, status, score, started_on, finished_on, private
 FROM manga_track
 WHERE id = :id;
 
 getTracksByMangaId:
 SELECT
     id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
-    total_chapters, status, score, start_date, finish_date, private
+    total_chapters, status, score, started_on, finished_on, private
 FROM manga_track
 WHERE manga_id = :mangaId;
 
 getTracksByMangaIds:
 SELECT
     id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
-    total_chapters, status, score, start_date, finish_date, private
+    total_chapters, status, score, started_on, finished_on, private
 FROM manga_track
 WHERE manga_id IN :mangaIds
 ORDER BY manga_id, tracker_id;
@@ -59,11 +63,11 @@ ORDER BY manga_id, tracker_id;
 upsert:
 INSERT INTO manga_track(
     manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
-    total_chapters, status, score, start_date, finish_date, private
+    total_chapters, status, score, started_on, finished_on, private
 )
 VALUES (
     :mangaId, :trackerId, :remoteId, :remoteUrl, :libraryId, :title, :lastChapterRead,
-    :totalChapters, :status, :score, :startDate, :finishDate, :private
+    :totalChapters, :status, :score, :startedOn, :finishedOn, :private
 )
 ON CONFLICT(manga_id, tracker_id) DO UPDATE SET
     remote_id = excluded.remote_id,
@@ -74,8 +78,8 @@ ON CONFLICT(manga_id, tracker_id) DO UPDATE SET
     total_chapters = excluded.total_chapters,
     status = excluded.status,
     score = excluded.score,
-    start_date = excluded.start_date,
-    finish_date = excluded.finish_date,
+    started_on = excluded.started_on,
+    finished_on = excluded.finished_on,
     private = excluded.private;
 
 update:
@@ -91,7 +95,7 @@ SET
     total_chapters = coalesce(:totalChapters, total_chapters),
     status = coalesce(:status, status),
     score = coalesce(:score, score),
-    start_date = coalesce(:startDate, start_date),
-    finish_date = coalesce(:finishDate, finish_date),
+    started_on = coalesce(:startedOn, started_on),
+    finished_on = coalesce(:finishedOn, finished_on),
     private = coalesce(:private, private)
 WHERE id = :id;

@@ -71,8 +71,9 @@ private fun Context.newChaptersDescription(found: NewChapters): String =
             pluralStringResource(MR.plurals.notification_chapters_generic, found.total, found.total)
         is NewChapters.Single -> when (found.remaining) {
             0 -> stringResource(MR.strings.notification_chapters_single, found.number)
-            else -> stringResource(
-                MR.strings.notification_chapters_single_and_more,
+            else -> pluralStringResource(
+                MR.plurals.notification_chapters_single_and_more,
+                found.remaining,
                 found.number,
                 found.remaining,
             )

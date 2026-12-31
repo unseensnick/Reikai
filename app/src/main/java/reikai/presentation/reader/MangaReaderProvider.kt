@@ -480,7 +480,7 @@ internal fun ReaderChapterItem.toReaderChapterRow(
     return ReaderChapterRow(
         id = chapter.id,
         title = chapterRowTitle(chapter.name, chapter.chapterNumber, numberOnly, words),
-        subtitle = chapterSubtitle(sourceName, chapter.scanlator),
+        subtitle = chapterSubtitle(sourceName, chapter.scanlator, chapter.details, chapter.match.language),
         dateUpload = chapter.dateUpload,
         // Mihon has no reader chapter sheet; this follows its details list, which shows the page.
         progress = ChapterProgress.Pages(chapter.lastPageRead, chapter.pageCount),

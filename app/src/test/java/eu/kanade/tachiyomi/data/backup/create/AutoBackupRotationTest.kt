@@ -80,6 +80,19 @@ class AutoBackupRotationTest {
     }
 
     @Test
+    fun `rotation recognizes backups with seconds and keeps old minute names eligible`() = runTest {
+        val existing = old.mapIndexed { index, name ->
+            if (index == 0) name.replace(".tachibk", "-59.tachibk") else name
+        }
+
+        val written = backUp(valid = true, existing = existing).getOrThrow()
+
+        val name = File(checkNotNull(Uri.parse(written).path)).name
+        name.substringAfterLast('_').substringBefore('.').split('-').size shouldBe 3
+        folder.list().orEmpty().toSet() shouldBe existing.drop(1).toSet() + name
+    }
+
+    @Test
     fun `a backup that works replaces the oldest one`() = runTest {
         val _ = backUp(valid = true).getOrThrow()
 

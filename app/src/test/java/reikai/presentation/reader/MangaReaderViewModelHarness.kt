@@ -56,6 +56,7 @@ import reikai.domain.download.MangaChapterDownloadActions
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
 import reikai.domain.translate.TranslationPreferences
@@ -87,6 +88,7 @@ import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import java.io.IOException
+import kotlin.time.TestTimeSource
 
 /**
  * A real [ReaderViewModel] over an in-memory database and the real chapter interactors, so a mark or a
@@ -121,7 +123,10 @@ class MangaReaderViewModelHarness private constructor(
             chapterStore.update(chapterUpdate)
         }
     }
-    private val history = HistoryRepositoryImpl(database)
+
+    /** What reading is timed by, moved by hand so a test counts only the time it lets pass. */
+    val readingTime = TestTimeSource()
+    private val history = HistoryRepositoryImpl(database, ReadingActivity(readingTime))
     private val titles = mutableMapOf<Long, String>()
 
     /** The Never skip and copy groups the reader reads; a test sets them before opening. */
@@ -168,6 +173,17 @@ class MangaReaderViewModelHarness private constructor(
         return stored(id)
     }
 
+    suspend fun savePage(id: Long, page: Int) {
+        chapters.update(ChapterUpdate(id) { lastPageRead = page })
+    }
+
+    suspend fun excludeBookmarked(mangaId: Long, id: Long, group: String) {
+        chapters.update(ChapterUpdate(id) { bookmark = true })
+        mangas.setExcludedScanlators(mangaId, setOf(group))
+    }
+
+    suspend fun listedChapters(mangaId: Long) = chapters.getChapterByMangaId(mangaId, applyScanlatorFilter = true)
+
     /** Marks [id] read or unread behind an open reader's back, as the details screen does. */
     suspend fun setRead(id: Long, read: Boolean) {
         driver.execute(null, "UPDATE chapter SET user_read = ${if (read) 1 else 0} WHERE id = $id", 0).await()
@@ -207,6 +223,8 @@ class MangaReaderViewModelHarness private constructor(
     suspend fun setViewerFlags(id: Long, flags: Long) {
         val _ = mangas.update(MangaUpdate(id) { viewerFlags = flags })
     }
+
+    suspend fun clearHistory(): Boolean = history.deleteAllHistory()
 
     /** The chapters of [mangaId] the reader recorded in History. */
     suspend fun historyOf(mangaId: Long): List<Long> = history.getHistoryByMangaId(mangaId).map { it.chapterId }
@@ -307,8 +325,9 @@ class MangaReaderViewModelHarness private constructor(
         var modelJob: Job? = null
         try {
             // By url, which is unique here, so same-titled copies on two scanlators can differ on disk.
+            val storedDownloads = onDisk.mapNotNull { chapters.getChapterById(it) }
             val isOnDisk = { url: String, title: String ->
-                resolved.pooledChapters.any { it.url == url && titles[it.mangaId] == title && it.id in onDisk }
+                storedDownloads.any { it.url == url && titles[it.mangaId] == title }
             }
             val downloadManager = mockk<DownloadManager>(relaxed = true) {
                 every { isChapterDownloaded(any(), any(), any(), any(), any()) } answers {

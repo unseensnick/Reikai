@@ -1,5 +1,6 @@
 mutation SuwayomiMarkAndDeleteChapters(
   $chapters: [Int!]!,
+  $downloads: [Int!]!,
 ) {
   updateChapters(
     input: {
@@ -14,7 +15,7 @@ mutation SuwayomiMarkAndDeleteChapters(
 
   deleteDownloadedChapters(
     input: {
-      ids: $chapters,
+      ids: $downloads,
     },
   ) {
     __typename

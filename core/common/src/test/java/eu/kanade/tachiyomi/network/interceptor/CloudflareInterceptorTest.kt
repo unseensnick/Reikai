@@ -3,11 +3,15 @@ package eu.kanade.tachiyomi.network.interceptor
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewFeature
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.util.system.WebViewUtil
+import eu.kanade.tachiyomi.util.system.isOutdated
+import eu.kanade.tachiyomi.util.system.toast
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -17,8 +21,10 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.unmockkAll
+import io.mockk.verify
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -296,6 +302,68 @@ class CloudflareInterceptorTest {
         main.shutdownNow()
 
         thread shouldBe "main"
+    }
+
+    private fun failingPage(): WebView {
+        mockkStatic(WebViewFeature::class)
+        every { WebViewFeature.isFeatureSupported(any()) } returns false
+        val prefs = CloudflareInterceptor::class.java.getDeclaredField("networkPreferences")
+            .apply { isAccessible = true }.get(interceptor) as NetworkPreferences
+        every { prefs.enableTurnstileSolver.get() } returns false
+        val client = slot<WebViewClient>()
+        val view = mockk<WebView>(relaxed = true)
+        every { view.webViewClient = capture(client) } returns Unit
+        every { view.loadUrl(any(), any()) } answers { client.captured.onPageFinished(view, firstArg()) }
+        every { interceptor.createWebView(any()) } returns view
+        setFetcher(challengedFetcher())
+        return view
+    }
+
+    private fun failedRequest() {
+        val page = "https://site.example/page"
+        val failure = runCatching { interceptor.intercept(chain(page)) }.exceptionOrNull()
+        if (failure != null && failure.cloudflareBlockedUrl() == null) throw failure
+        failure?.cloudflareBlockedUrl() shouldBe page
+    }
+
+    @Test
+    fun `a WebView that fails during setup still closes and reports a failed request`() {
+        val view = failingPage()
+        every { view.loadUrl(any(), any()) } throws IllegalStateException("setup")
+        failedRequest()
+        verify(exactly = 1) { view.destroy() }
+    }
+
+    @Test
+    fun `a failed WebView cleanup step does not skip destruction`() {
+        val view = failingPage()
+        every { view.stopLoading() } throws IllegalStateException("closing")
+        failedRequest()
+        verify(exactly = 1) { view.destroy() }
+    }
+
+    @Test
+    fun `outdated WebView warning runs once when the queued main thread cleanup runs`() {
+        val view = failingPage()
+        mockkStatic(WebView::isOutdated)
+        every { view.isOutdated() } returns true
+        mockkStatic("eu.kanade.tachiyomi.util.system.ToastExtensionsKt")
+        val shown = AtomicInteger()
+        every {
+            any<android.content.Context>().toast(any<dev.icerock.moko.resources.StringResource>(), Toast.LENGTH_LONG)
+        } answers {
+            shown.incrementAndGet()
+            mockk()
+        }
+        val calls = AtomicInteger()
+        val pending = ArrayDeque<Runnable>()
+        CloudflareInterceptor::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .set(interceptor, Executor { if (calls.getAndIncrement() == 0) it.run() else pending.add(it) })
+        failedRequest()
+        shown.get() shouldBe 0
+        pending.removeFirst().run()
+        shown.get() shouldBe 1
+        verify(exactly = 1) { view.destroy() }
     }
 
     private fun setFetcher(fetcher: WebViewFetcher) {

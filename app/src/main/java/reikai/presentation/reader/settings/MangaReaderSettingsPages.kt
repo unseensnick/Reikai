@@ -17,7 +17,6 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer
-import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewerContinuous
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import kotlinx.coroutines.flow.StateFlow
 import reikai.presentation.reader.ReaderFlash
@@ -154,7 +153,7 @@ internal fun ColumnScope.MangaReadingPage(viewModel: ReaderSettingsViewModel, vi
                 )
                 // Upstream offers the gap on Continuous vertical only, and useGap is how the viewer carries
                 // that distinction, since one class serves it and long strip both.
-                if ((webGpu as? WebGpuViewerContinuous)?.useGap == true) {
+                if (webGpu.useGap) {
                     val continuousGap by preferences.continuousGap.collectAsState()
                     SliderItem(
                         value = continuousGap,

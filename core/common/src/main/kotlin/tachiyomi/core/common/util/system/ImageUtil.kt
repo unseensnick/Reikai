@@ -25,6 +25,8 @@ import com.hippo.unifile.UniFile
 import logcat.LogPriority
 import okio.Buffer
 import okio.BufferedSource
+import okio.buffer
+import okio.source
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.Locale
@@ -48,7 +50,7 @@ object ImageUtil {
 
     fun findImageType(stream: InputStream): ImageType? {
         return try {
-            val format = ImageDecoder.open(stream).use { dec -> dec.format }
+            val format = openHeader(stream.source().buffer()).use { dec -> dec.format } // RK: the header alone
             when (format) {
                 ImageDecoder.Format.JPEG -> ImageType.JPEG
                 ImageDecoder.Format.PNG -> ImageType.PNG
@@ -73,10 +75,10 @@ object ImageUtil {
 
     fun isAnimatedAndSupported(source: BufferedSource): Boolean {
         return try {
-            val type = findImageType(source.peek().inputStream()) ?: return false
-            when (type) {
-                ImageType.GIF -> true
-                ImageType.WEBP, ImageType.HEIF -> {
+            val format = openHeader(source).use { it.format } // RK: the header alone
+            when (format) {
+                ImageDecoder.Format.GIF -> true
+                ImageDecoder.Format.WEBP, ImageDecoder.Format.HEIF -> {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
                     ImageDecoder.open(source.peek().inputStream()).use { dec -> dec.pages > 1 }
                 }

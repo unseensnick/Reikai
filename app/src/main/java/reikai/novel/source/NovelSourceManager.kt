@@ -166,7 +166,7 @@ class NovelSourceManager(
 
     /** A source's language by the same rule, blank when neither it nor its seen record names one, as a
      *  manga stub keeps the language it was stored with. */
-    suspend fun langOf(id: String): String = identityOf(id).lang.orEmpty()
+    suspend fun langOf(id: String): String = identityOf(id).lang.orEmpty().toLangCode()
 
     /**
      * A source's name, icon and language by [resolveSourceIdentity], without loading the plugins. The seen

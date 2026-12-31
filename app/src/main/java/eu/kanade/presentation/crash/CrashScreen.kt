@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +26,7 @@ import tachiyomi.presentation.core.screens.InfoScreen
 @Composable
 fun CrashScreen(
     exception: Throwable?,
+    onReviewClick: (() -> Unit)? = null, // RK
     onRestartClick: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -44,6 +46,15 @@ fun CrashScreen(
         },
         rejectText = stringResource(MR.strings.crash_screen_restart_application),
         onRejectClick = onRestartClick,
+        // RK -->
+        rejectAction = {
+            if (onReviewClick != null) {
+                OutlinedButton(modifier = Modifier.weight(1f), onClick = onReviewClick) {
+                    Text(stringResource(MR.strings.recovery_review))
+                }
+            }
+        },
+        // RK <--
     ) {
         Box(
             modifier = Modifier

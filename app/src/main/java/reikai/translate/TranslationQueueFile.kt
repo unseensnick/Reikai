@@ -10,6 +10,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import logcat.LogPriority
+import reikai.data.recovery.DatabaseRecovery
 import reikai.util.writeTextWhole
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -21,7 +22,8 @@ import java.io.File
 @ContributesBinding(AppScope::class)
 class TranslationQueueFile(context: Context) : TranslationQueueStore {
 
-    private val file = File(context.filesDir, "translation_queue.json")
+    // Queued ids and consent to charge apply only to the database that recorded them.
+    private val file by lazy { File(context.filesDir, DatabaseRecovery.queueStore("translation_queue.json")) }
     private val serializer = ListSerializer(QueueEntry.serializer())
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -39,7 +41,7 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
         } catch (e: Exception) {
             // Read whole but no queue: kept aside for a look, so the queue starts again without writing over it
             logcat(LogPriority.WARN, e) { "The saved translation queue is corrupt and was set aside" }
-            val aside = File(file.parentFile, SET_ASIDE)
+            val aside = File(file.parentFile, DatabaseRecovery.queueStore(SET_ASIDE))
             // One set aside before goes, or the rename would fail for good and the queue never load
             val _ = aside.delete()
             return@withIOContext if (file.renameTo(aside)) emptyList() else null

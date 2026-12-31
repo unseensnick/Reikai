@@ -59,6 +59,7 @@ import reikai.data.chapter.writeCopyMarkReport
 import reikai.domain.library.ContentType
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.translate.TranslationSwitch
+import reikai.presentation.chapter.UnavailableChaptersRoute
 import reikai.presentation.settings.bypassPreferenceItems
 import reikai.presentation.settings.forgetAllWebStorage
 import reikai.util.applyWebContentsDebugging
@@ -90,6 +91,19 @@ data object SettingsAdvancedScreen : SearchableSettings {
         val networkPreferences = remember { graph.networkPreferences }
         val libraryPreferences = remember { graph.libraryPreferences }
         return listOf(
+            // RK -->
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.database_recovery),
+                subtitle = stringResource(MR.strings.recovery_explanation),
+                onClick = {
+                    context.startActivity(Intent(context, reikai.presentation.recovery.RecoveryActivity::class.java))
+                },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.unavailable_chapters),
+                onClick = { navigator.push(UnavailableChaptersRoute()) },
+            ),
+            // RK <--
             // RK --> upstream's loose rows at the top grouped under what they have in common (see
             // docs/dev/subsystems/architecture.md). The update-error switches live in Settings -> Library,
             // the adult-sources gate in Browse and sources, and clearing merges in the Library group below.
@@ -480,7 +494,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = basePreferences.highQualityRenderer,
                     title = stringResource(MR.strings.pref_high_quality_renderer),
-                    visible = showsContent(ContentType.MANGA), // RK
+                    subtitle = stringResource(MR.strings.webgpu_viewer), // RK: shared with novel pictures
                 ),
                 // RK -->
                 Preference.PreferenceItem.SwitchPreference(

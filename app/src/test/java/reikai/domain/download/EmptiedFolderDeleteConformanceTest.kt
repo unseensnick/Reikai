@@ -18,6 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -26,6 +28,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
+import reikai.domain.library.StoredType
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
@@ -76,6 +79,24 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
     }
 
     private fun picked(): UniFile = FakeSafProvider.picked(context, downloads)
+
+    @Test
+    fun `a busy sibling folder does not stall a chapter or series delete`() = runTest {
+        half.chapter(downloads, "Ch 1")
+        half.chapter(downloads, "Ch 2")
+        File(downloads, "${half.sourceFolder}/Other/Ch 1").mkdirs()
+        val type = if (half is MangaHalf) StoredType.MANGA else StoredType.NOVELS
+        withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                withChapterFiles(type, "Other") {
+                    half.deleteChapter(context, picked(), "Ch 1")
+                    half.hasChapter(downloads, "Ch 1") shouldBe false
+                    half.deleteSeries(context, picked())
+                    half.hasChapter(downloads, "Ch 2") shouldBe false
+                }
+            }
+        }
+    }
 
     @Test
     fun `deleting a chapter while the series folder lists short keeps the series' other chapter`() = runTest {
@@ -135,6 +156,39 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
     }
 
     @Test
+    fun `deleting a series whose folder holds an unavailable chapter's download keeps that download`() = runTest {
+        half.chapter(downloads, "Ch 1")
+        half.chapter(downloads, "Ch 2")
+
+        half.deleteSeries(context, picked(), holdsUnavailable = true)
+
+        (half.hasChapter(downloads, "Ch 1") to half.hasChapter(downloads, "Ch 2")) shouldBe (false to true)
+    }
+
+    @Test
+    fun `a retitled chapter's download takes the new name, unless an unavailable chapter holds the file`() = runTest {
+        half.chapter(downloads, "Ch 1")
+        half.chapter(downloads, "Ch 2")
+
+        half.renameChapter(context, picked(), "Ch 1", "Ch 1 New", held = false)
+        half.renameChapter(context, picked(), "Ch 2", "Ch 2 New", held = true)
+
+        listOf("Ch 1", "Ch 1 New", "Ch 2", "Ch 2 New").filter { half.hasChapter(downloads, it) } shouldBe
+            listOf("Ch 1 New", "Ch 2")
+    }
+
+    @Test
+    fun `a retitled chapter saved as an archive keeps its ending`() = runTest {
+        assumeTrue("novel chapters have one ending", half is MangaHalf)
+        val folder = File(downloads, "${half.sourceFolder}/Title").apply { mkdirs() }
+        File(folder, "Ch 1.cbz").writeText("archive")
+
+        half.renameChapter(context, picked(), "Ch 1", "Ch 1 New", held = false)
+
+        folder.list()!!.toList() shouldBe listOf("Ch 1 New.cbz")
+    }
+
+    @Test
     fun `deleting the last series takes the source folder with it`() = runTest {
         half.chapter(downloads, "Ch 1")
 
@@ -161,6 +215,9 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
         fun hasChapter(downloads: File, name: String): Boolean
         suspend fun deleteChapter(context: Context, downloads: UniFile, name: String)
 
+        /** Follows a retitle of [from] to [to], whose file an unavailable chapter owns when [held]. */
+        suspend fun renameChapter(context: Context, downloads: UniFile, from: String, to: String, held: Boolean)
+
         /**
          * Deletes the series owning `Ch 1`, while [otherTitles] are the other entries on its source and [sharerTitles]
          * the entries on a second source of the same name and language.
@@ -170,6 +227,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             downloads: UniFile,
             otherTitles: List<String> = emptyList(),
             sharerTitles: List<String> = emptyList(),
+            holdsUnavailable: Boolean = false,
         )
     }
 
@@ -191,13 +249,27 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             manager(context, downloads).deleteChapters(listOf(chapterRow(name)), manga, source)
         }
 
+        override suspend fun renameChapter(
+            context: Context,
+            downloads: UniFile,
+            from: String,
+            to: String,
+            held: Boolean,
+        ) {
+            val row = chapterRow(from)
+            manager(context, downloads, held = setOfNotNull(row.id.takeIf { held }))
+                .renameChapter(source, manga, row, row.copy(name = to))
+        }
+
         override suspend fun deleteSeries(
             context: Context,
             downloads: UniFile,
             otherTitles: List<String>,
             sharerTitles: List<String>,
+            holdsUnavailable: Boolean,
         ) {
-            manager(context, downloads, mapOf(1L to otherTitles, 2L to sharerTitles)).deleteManga(manga, source)
+            manager(context, downloads, mapOf(1L to otherTitles, 2L to sharerTitles), holdsUnavailable)
+                .deleteManga(manga, source)
         }
 
         private fun chapterRow(name: String) = Chapter.create().copy(
@@ -210,6 +282,8 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             context: Context,
             downloads: UniFile,
             titles: Map<Long, List<String>> = emptyMap(),
+            holdsUnavailable: Boolean = false,
+            held: Set<Long> = emptySet(),
         ): DownloadManager {
             val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
             val storage = mockk<StorageManager> {
@@ -217,6 +291,10 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                 every { changes } returns MutableSharedFlow()
             }
             return DownloadManager(
+                fileGuard = openDownloadGuard().apply {
+                    coEvery { protectedFolder(any(), any()) } returns holdsUnavailable
+                    coEvery { inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), held)
+                },
                 context = context,
                 provider = DownloadProvider(context, storage, libraryPreferences),
                 cache = mockk(relaxed = true),
@@ -263,16 +341,30 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             manager(context, downloads).deleteChapters(listOf(chapterRow(name)))
         }
 
+        override suspend fun renameChapter(
+            context: Context,
+            downloads: UniFile,
+            from: String,
+            to: String,
+            held: Boolean,
+        ) {
+            val row = chapterRow(from)
+            manager(context, downloads, held = setOfNotNull(row.id.takeIf { held }))
+                .renameChapter(novel, row, row.copy(name = to))
+        }
+
         override suspend fun deleteSeries(
             context: Context,
             downloads: UniFile,
             otherTitles: List<String>,
             sharerTitles: List<String>,
+            holdsUnavailable: Boolean,
         ) {
             manager(
                 context,
                 downloads,
                 mapOf("tachiyomi:1" to otherTitles, "tachiyomi:2" to sharerTitles),
+                holdsUnavailable,
             ).awaitDeleteNovel(novel)
         }
 
@@ -286,6 +378,8 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             context: Context,
             downloads: UniFile,
             titles: Map<String, List<String>> = emptyMap(),
+            holdsUnavailable: Boolean = false,
+            held: Set<Long> = emptySet(),
         ): NovelDownloadManager {
             val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
             val novelPreferences = NovelPreferences(EmittingPreferenceStore()).apply {
@@ -301,6 +395,10 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                 every { getSystemService(NotificationManager::class.java) } returns mockk(relaxed = true)
             }
             return NovelDownloadManager(
+                fileGuard = openDownloadGuard().apply {
+                    coEvery { protectedFolder(any(), any()) } returns holdsUnavailable
+                    coEvery { inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), held)
+                },
                 scope = scope,
                 context = appContext,
                 provider = NovelDownloadProvider(

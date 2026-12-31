@@ -43,7 +43,7 @@ class NovelChapterTextLoader(
     private val preferences: NovelPreferences,
     private val textCache: NovelChapterTextCache,
     /** The downloaded copy, or null when the chapter is not on disk. */
-    private val readDownloaded: (Novel, NovelChapter) -> String?,
+    private val readDownloaded: suspend (Novel, NovelChapter, Boolean) -> String?,
     /** The step between prepare and finish that translates the chapter; off for a loader that never does. */
     private val translation: NovelChapterTranslation = NovelChapterTranslation.Off,
 ) {
@@ -162,8 +162,10 @@ class NovelChapterTextLoader(
         // A local book is read from a file that can be replaced under the same path, and the cache would keep
         // its old text, inlined pictures and all, so a local chapter is always read from the file, as manga's is.
         val cacheable = novel?.source != LocalNovelSource.ID
+        // Even a forced reload must reject an unavailable row before calling a source at its former address.
+        val saved = novel?.let { readDownloaded(it, chapter, fromSource) }
         if (!fromSource) {
-            if (novel != null) readDownloaded(novel, chapter)?.let { return it to null }
+            saved?.let { return it to null }
             if (cacheable) textCache.get(chapter)?.let { return it.text to it.baseUrl }
         } else {
             // Dropped before anything can fail, so a bad answer cached earlier is not served after a failed reload.

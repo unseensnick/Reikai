@@ -1,6 +1,5 @@
 package reikai.presentation.settings.appearance
 
-import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ActivityCompat
 import androidx.navigation3.runtime.NavKey
 import com.github.skydoves.colorpicker.compose.AlphaTile
 import com.github.skydoves.colorpicker.compose.BrightnessSlider
@@ -123,7 +121,6 @@ fun CustomThemeColorScreen() {
                 onClick = {
                     uiPreferences.customThemeSeed.set(selectedColor.toArgb())
                     uiPreferences.appTheme.set(AppTheme.CUSTOM)
-                    (context as? Activity)?.let { ActivityCompat.recreate(it) }
                 },
                 modifier = Modifier
                     .padding(vertical = MaterialTheme.padding.medium)

@@ -18,28 +18,71 @@ fun <T> List<T>.chapterCopySets(
     originOf: (T) -> String?,
     ownerOf: (T) -> Long,
     markOf: (T) -> CopyMark?,
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
 ): List<List<T>> {
     val marks = map(markOf)
     val copies = DisjointSet<Int>()
-    indices.filterNot { marks[it].isApartInSource }
-        .groupBy { ownerOf(this[it]) to chapterNumberKey(numberOf(this[it])) }.values.forEach { numbered ->
-            val number = numberOf(this[numbered.first()])
-            if (numbered.size == 1 || !isRecognizedChapterNumber(number)) return@forEach
-            // Where one chapter could join either of two sets, the names settle it, so every list order agrees.
-            val sameNumber = numbered.sortedWith(compareBy({ nameOf(this[it]) }, { originOf(this[it]).orEmpty() }))
-            val written = sameNumber.map { WrittenChapter(nameOf(this[it]), number, originOf(this[it])) }
-            // A chapter joins a set only as a copy of every member, or a bare "Chapter 5" would make one of two parts.
-            val sets = mutableListOf<MutableList<Int>>()
-            for (at in sameNumber.indices) {
-                val set = sets.find { set -> set.all { written[at].isCopyOf(written[it]) } }
-                if (set == null) {
-                    sets += mutableListOf(at)
-                } else {
-                    copies.union(sameNumber[set.first()], sameNumber[at])
-                    set += at
-                }
+    val byNumber = indices.groupBy { index ->
+        val item = this[index]
+        ownerOf(item) to (matchOf(item).coverage ?: chapterNumberKey(numberOf(item)))
+    }
+    val restarted = HashMap<Long, Set<String>>()
+
+    // The numbers a volume can start from are enough to see it restart, once a chapter here names no volume.
+    fun restartedIn(owner: Long, bare: ChapterIdentity) = restarted.getOrPut(owner) {
+        restartedVolumes(
+            listOf(bare) + listOf(0f, 1f).flatMap { byNumber[owner to it].orEmpty() }
+                .map { ChapterIdentity(nameOf(this[it]), numberOf(this[it]), matchOf(this[it])) },
+        )
+    }
+    byNumber.values.forEach { numbered ->
+        val number = numberOf(this[numbered.first()])
+        if (numbered.size == 1) return@forEach
+        if (!isRecognizedChapterNumber(number) && matchOf(this[numbered.first()]).coverage == null) return@forEach
+        // Plain labels have no title, volume, part or translation metadata to disambiguate.
+        // Avoid constructing regexes for every pair on a long, numbered list.
+        val first = numbered.first()
+        val label = nameOf(this[first])
+        if (plainNumber(label, number) && numbered.all {
+                val item = this[it]
+                numberOf(item) == number && nameOf(item) == label &&
+                    matchOf(item) == ChapterMatch.Empty && !marks[it].isApartInSource
+            }
+        ) {
+            for (i in 1 until numbered.size) copies.union(first, numbered[i])
+            return@forEach
+        }
+        // Leave a pathological bucket separate rather than making the input order decide which subset wins.
+        if (numbered.size > MAX_VARIANTS) return@forEach
+        // Where one chapter could join either of two sets, the names settle it, so every list order agrees.
+        val sameNumber = numbered.sortedWith(compareBy({ nameOf(this[it]) }, { originOf(this[it]).orEmpty() }))
+        val written = sameNumber.map {
+            val chapter = this[it]
+            WrittenChapter(nameOf(chapter), numberOf(chapter), originOf(chapter), matchOf(chapter))
+        }
+        val conflicts = ChapterConflicts()
+        written.forEach { conflicts.include(it.identity) }
+        val bare = written.firstOrNull { it.identity.volume == null }?.identity
+        val apart = if (bare == null || written.all { it.identity.volume == null }) {
+            emptySet()
+        } else {
+            restartedIn(ownerOf(this[numbered.first()]), bare)
+        }
+        // A chapter joins a set only as a copy of every member, or a bare "Chapter 5" would make one of two parts.
+        val sets = mutableListOf<MutableList<Int>>()
+        for (at in sameNumber.indices) {
+            if (marks[sameNumber[at]].isApartInSource || conflicts.ambiguous(written[at].identity, apart)) continue
+            fun joins(other: WrittenChapter) =
+                !written[at].identity.isApartFrom(other.identity, apart) && written[at].isCopyOf(other)
+            val set = sets.find { set -> set.all { joins(written[it]) } }
+            if (set == null) {
+                sets += mutableListOf(at)
+            } else {
+                copies.union(sameNumber[set.first()], sameNumber[at])
+                set += at
             }
         }
+    }
     indices.filter { marks[it] is CopyMark.Group }
         .groupBy { ownerOf(this[it]) to (marks[it] as CopyMark.Group).key }.values
         .forEach { grouped -> grouped.drop(1).forEach { copies.union(grouped.first(), it) } }
@@ -47,10 +90,21 @@ fun <T> List<T>.chapterCopySets(
     return indices.groupBy(copies::find).values.map { members -> members.map { this[it] } }
 }
 
+const val MAX_VARIANTS = 128
+
+private fun plainNumber(name: String, number: Double): Boolean {
+    val digits = name.removePrefix("Chapter ")
+    if (digits.isEmpty() || digits.length > 18 || digits.any { it !in '0'..'9' }) return false
+    return digits.toLongOrNull()?.toDouble() == number
+}
+
 // Prologue and epilogue are left out: sources title real chapters with them.
-private val extraWord = Regex(
+internal val extraWord = Regex(
     """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
 )
+
+fun isExtraChapter(name: String): Boolean = extraWord.containsMatchIn(name.lowercase())
+
 private val nonWord = Regex("""[^\p{L}0-9]+""")
 
 /** "Chapter" as an English name writes it. */
@@ -90,34 +144,31 @@ fun extraLabel(name: String, number: Double): String? {
 }
 
 /** What a chapter's name says about the number it is stored under, read once per same-numbered set. */
-private class WrittenChapter(name: String, number: Double, origin: String?) {
+private class WrittenChapter(name: String, number: Double, origin: String?, match: ChapterMatch) {
+    val identity = ChapterIdentity(name, number, match)
     private val origin = origin.orEmpty().trim()
-    private val volume: Double?
     private val numbered: Boolean
     private val words: List<String>
-    private val marksExtra: Boolean
 
     init {
         val lower = name.lowercase()
-        volume = volumeNumberIn(lower) ?: leadingVolume(lower)
         val text = ChapterRecognition.volume.replace(lower, " ")
         val whole = floor(number).toLong()
         val written = writtenAs(number)
         val at = written.find(text)
-        numbered = at != null && !isRange(text, at, whole) && isChapterPosition(text.substring(0, at.range.first))
+        numbered = match.corrected || !match.exactNumber.isNullOrBlank() ||
+            (at != null && !isRange(text, at, whole) && isChapterPosition(text.substring(0, at.range.first)))
         words = written.replace(text, " ").split(nonWord)
             .filter {
                 it.isNotEmpty() && it !in markers && it !in stopWords && !isMarkerTypo(it) &&
                     !foreignWord.matches(it)
             }
-        marksExtra = extraWord.containsMatchIn(text)
     }
 
     fun isCopyOf(other: WrittenChapter): Boolean {
+        if (!identity.compatible(other.identity)) return false
+        if (identity.match.coverage != null) return true
         if (!numbered || !other.numbered) return false
-        if (volume != null && other.volume != null && volume != other.volume) return false
-        // Before the scanlator check: two groups each translating a side story is no reason to fold it.
-        if (marksExtra != other.marksExtra) return false
         return origin != other.origin || titlesMatch(other)
     }
 
@@ -133,16 +184,6 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
         val rangeEnd = Regex("""^-([0-9]+)""")
         val foreignWord =
             Regex("""(?:第|(?<!\p{L})(?:${foreignChapterWords.joinToString("|")})\.?|화|話|话|章)\s*$""")
-
-        // A bare number leading a name whose chapter number comes after it, as a local volume folder "01" leads
-        // "01 - Ch 001" or "01 - 001": that number is the volume, so chapters numbered again in each volume stay
-        // apart. The local source numbers such a chapter from its own name, never the folder's.
-        val leadingNumber = Regex("""^\s*([0-9]+(?:\.[0-9]+)?)\s*[-:._]?\s+""")
-        val chapterNumberAfter = Regex("""^[0-9]|\b(?:ch|chap|chapter|ep|episode)\.?\s*#?[0-9]""")
-
-        fun leadingVolume(name: String): Double? = leadingNumber.find(name)
-            ?.takeIf { chapterNumberAfter.containsMatchIn(name.substring(it.range.last + 1)) }
-            ?.groupValues?.get(1)?.toDoubleOrNull()
 
         // After a chapter word, typos included ("Chaprer 19"), or leading the name.
         fun isChapterPosition(before: String): Boolean =
@@ -170,8 +211,11 @@ fun <T> List<T>.withoutReadCopies(
     ownerOf: (T) -> Long,
     idOf: (T) -> Long,
     markOf: (T) -> CopyMark?,
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
 ): List<T> {
-    val readCopies = (stored + this).distinctBy(idOf).chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf)
+    val readCopies = (stored + this).distinctBy(
+        idOf,
+    ).chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf, matchOf)
         .filter { it.any(isRead) }
         .flatMapTo(HashSet()) { copies -> copies.map(idOf) }
     return filterNot { idOf(it) in readCopies }
@@ -195,7 +239,8 @@ fun editDistance(a: String, b: String): Int {
 /**
  * Each chapter that has copies, with its set's ids by [idOf], one list a set's chapters share: the chapters "Skip
  * duplicate chapters" folds into one, of which the reader stops on one. Built from [chapterCopySets] with the
- * arguments both readers pass it, so the details screen shows the same sets the reader skips.
+ * arguments both readers pass it. A chapter outside [visibleIds] can disprove a match but cannot
+ * appear in the editor or put a duplicate badge on the only copy the reader can open.
  */
 fun <T> List<T>.duplicateCopies(
     numberOf: (T) -> Double,
@@ -204,8 +249,12 @@ fun <T> List<T>.duplicateCopies(
     ownerOf: (T) -> Long,
     idOf: (T) -> Long,
     markOf: (T) -> CopyMark?,
-): Map<Long, List<Long>> =
-    chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf)
-        .filter { it.size > 1 }
-        .flatMap { copies -> copies.map(idOf).let { ids -> ids.map { it to ids } } }
-        .toMap()
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
+    visibleIds: Set<Long>? = null,
+): Map<Long, List<Long>> = buildMap {
+    for (copies in chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf, matchOf)) {
+        if (copies.size < 2) continue
+        val ids = copies.mapNotNull { copy -> idOf(copy).takeIf { visibleIds == null || it in visibleIds } }
+        if (ids.size > 1) ids.forEach { put(it, ids) }
+    }
+}

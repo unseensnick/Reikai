@@ -11,6 +11,9 @@ import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.source.Source
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.domain.manga.model.Manga as DomainManga
@@ -21,10 +24,14 @@ import tachiyomi.domain.track.model.Track as DomainTrack
 class Suwayomi(
     dependencies: TrackerDependencies,
     private val sourceManager: Lazy<SourceManager>,
+    private val chapters: Lazy<ChapterRepository>, // RK
 ) : BaseTracker(9L, "Suwayomi", dependencies),
-    EnhancedTracker {
+    EnhancedTracker,
+    ChapterReporting { // RK
 
-    val api by lazy { SuwayomiApi(id, sourceManager.value) }
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.FLOAT // RK
+
+    val api by lazy { SuwayomiApi(id, sourceManager.value, chapters.value) } // RK
 
     override fun getLogo() = R.drawable.brand_suwayomi
 
@@ -93,7 +100,7 @@ class Suwayomi(
         saveCredentials("user", "pass")
     }
 
-    override fun getAcceptedSources(): List<String> = listOf("eu.kanade.tachiyomi.extension.all.tachidesk.Tachidesk")
+    override fun getAcceptedSources(): List<Long> = listOf(3100117499901280806L)
 
     override suspend fun match(manga: DomainManga): TrackSearch? {
         return try {

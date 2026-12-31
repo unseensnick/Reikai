@@ -14,7 +14,7 @@ import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.data.backup.StagedRestoreFiles
@@ -60,7 +60,7 @@ class LnReaderBackupConverter(
             throw IOException(context.stringResource(MR.strings.restore_lnreader_format_unsupported), e)
         }
         val plugins = header.plugins.associateBy { it.id }
-        val zone = TimeZone.currentSystemDefault()
+        val zone = TimeZoneContext.System.currentTimeZone()
         val skippedLocal = mutableListOf<String>()
         val sources = LinkedHashSet<String>()
         // Among the staged copies, so it outlives a restart as the file a restore reads does.

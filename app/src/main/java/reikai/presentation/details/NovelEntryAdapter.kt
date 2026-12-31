@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import reikai.data.novel.expectedNextUpdate
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.knownTitles
 import reikai.domain.entry.seriesAltTitles
 import reikai.domain.library.StoredType
 import reikai.domain.library.TagAliases
@@ -21,6 +22,8 @@ import reikai.domain.merge.GroupMarks
 import reikai.domain.merge.coverFallbacks
 import reikai.domain.novel.NovelChapterListEntry
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.novel.model.NovelCover
+import reikai.domain.novel.model.asNovelCover
 import reikai.domain.reader.ChapterProgress
 import reikai.presentation.components.DownloadProgress
 import reikai.presentation.components.UndatedChapterDate
@@ -48,7 +51,7 @@ internal fun NovelChapter.toEntryChapter(
     return EntryChapterListItem.Chapter(
         id = id,
         name = name,
-        subtitle = chapterSubtitle(sourceName, scanlator),
+        subtitle = chapterSubtitle(sourceName, scanlator, details, match.language),
         read = shownRead,
         bookmark = marks.isBookmarked(id, bookmark),
         dateUpload = dateUpload,
@@ -151,9 +154,8 @@ class NovelEntryAdapter(
                     },
                     altTitles = seriesAltTitles(
                         display.title,
-                        altTitleMembers(mergeSources.size, selectedSourceNovelId, groupNovels, displayNovel).map {
-                            it.title
-                        },
+                        altTitleMembers(mergeSources.size, selectedSourceNovelId, groupNovels, displayNovel)
+                            .knownTitles({ it.title }, { it.details }),
                         customInfo?.altTitles.orEmpty(),
                     ),
                 ),
@@ -163,6 +165,7 @@ class NovelEntryAdapter(
                 nextUpdate = intervalNovel.expectedNextUpdate(),
                 isUserIntervalMode = intervalNovel.fetchInterval < 0,
                 description = display.description,
+                sourceFacts = display.details.factsMarkdown(),
                 tags = labelled,
                 notes = display.notes,
                 descriptionDefaultExpanded = model.isFromSource,
@@ -170,6 +173,11 @@ class NovelEntryAdapter(
             chapters = EntryChapterListUiState(
                 items = mergeSourceLabels(mergeSources.associate { it.id to it.sourceName })
                     .let { sourceNames -> chapterListEntries.map { it.toNeutralItem(this, sourceNames) } },
+                thumbnails = if (showChapterThumbnail) {
+                    ChapterThumbnailsUi.of(display.asNovelCover(), chapters.map { it.details })
+                } else {
+                    null
+                },
                 missingChapterCount = missingChapterCount,
                 showHidden = showHidden,
                 hasHiddenChapters = hasHiddenChapters,
@@ -180,15 +188,17 @@ class NovelEntryAdapter(
                 // The arguments the reader's skip-duplicate rule takes (NovelReaderViewModel), over the rows
                 // before the filters, as manga's, so a filtered-out copy still marks the one shown.
                 duplicates = marks?.let {
-                    duplicatesMemo.get(unfilteredRows, it) {
+                    duplicatesMemo.get(unfilteredRows to duplicateEvidence, it) {
                         unfilteredRows.duplicateMarks(
                             it,
+                            evidence = duplicateEvidence,
                             numberOf = { it.chapterNumber },
                             nameOf = { it.name },
                             originOf = { it.scanlator },
                             ownerOf = { it.novelId },
                             urlOf = { it.url },
                             idOf = { it.id },
+                            matchOf = { it.match },
                         )
                     }
                 },
@@ -203,7 +213,7 @@ class NovelEntryAdapter(
             ),
             mergeSources = mergeSources,
             selectedSourceId = selectedSourceNovelId,
-            hasActiveFilter = chapterFilters.isActive,
+            hasActiveFilter = chapterFilters.isActive || scanlators.excluded.isNotEmpty(),
             isRefreshing = isRefreshing,
             selection = selection,
             resumeChapterId = resumeChapter?.id,
@@ -233,7 +243,14 @@ class NovelEntryAdapter(
                     loaded.marks,
                     loaded.downloadStateOf(chapter.id),
                     numberHinted = chapter.id in loaded.numberHints,
-                ).copy(volume = novelChapterVolume(loaded.ownerUrl(chapter.novelId), chapter.url, chapter.name))
+                ).copy(
+                    volume = novelChapterVolume(loaded.ownerUrl(chapter.novelId), chapter.url, chapter.name),
+                    // Not a library cover, so it is never kept as one
+                    thumbnail = chapter.details.thumbnail?.let { picture ->
+                        val owner = (loaded.groupNovels + loaded.novel).firstOrNull { it.id == chapter.novelId }
+                        owner?.let { NovelCover(picture.url, it.source, isNovelFavorite = false, lastModified = null) }
+                    },
+                )
             is NovelChapterListEntry.Missing -> EntryChapterListItem.Missing(id = id, count = count)
         }
 

@@ -1,60 +1,24 @@
-CREATE TABLE translation_segment(
-    key TEXT NOT NULL PRIMARY KEY,
-    translation TEXT NOT NULL,
-    bytes INTEGER NOT NULL,
-    last_used INTEGER NOT NULL
-);
+-- Keep the original download label. A comma in a legacy credit is part of the name.
+ALTER TABLE chapter ADD COLUMN remote_scanlators TEXT NOT NULL DEFAULT '[]';
+UPDATE chapter SET remote_scanlator = ''
+WHERE remote_scanlator IS NULL OR trim(remote_scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = '';
+UPDATE chapter SET remote_scanlators = json_array(trim(remote_scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)))
+WHERE remote_scanlator <> '';
 
-CREATE TABLE translation_segment_total(
-    id INTEGER NOT NULL PRIMARY KEY,
-    bytes INTEGER NOT NULL
-);
+-- Normalizing two spellings can leave one exclusion for the same title and group.
+UPDATE OR REPLACE excluded_scanlator SET scanlator = trim(scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288));
 
-CREATE TRIGGER translation_segment_total_insert AFTER INSERT ON translation_segment
-BEGIN
-    UPDATE translation_segment_total SET bytes = bytes + new.bytes;
-END;
+-- Existing display labels also key the reader's translation settings.
+ALTER TABLE novel_chapters ADD COLUMN scanlators TEXT NOT NULL DEFAULT '[]';
+UPDATE novel_chapters SET scanlator = NULL
+WHERE scanlator IS NOT NULL AND trim(scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = '';
+UPDATE novel_chapters SET scanlators = json_array(trim(scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)))
+WHERE scanlator IS NOT NULL;
 
-CREATE TRIGGER translation_segment_total_update AFTER UPDATE OF bytes ON translation_segment
-BEGIN
-    UPDATE translation_segment_total SET bytes = bytes + new.bytes - old.bytes;
-END;
-
-CREATE TRIGGER translation_segment_total_delete AFTER DELETE ON translation_segment
-BEGIN
-    UPDATE translation_segment_total SET bytes = bytes - old.bytes;
-END;
-
-CREATE TABLE manga_translation_glossary(
-    manga_id INTEGER NOT NULL,
-    source TEXT NOT NULL,
-    target TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    origin INTEGER NOT NULL,
-    locked INTEGER NOT NULL,
-    PRIMARY KEY(manga_id, source),
-    FOREIGN KEY(manga_id) REFERENCES manga (id)
-    ON DELETE CASCADE
-);
-
-CREATE TABLE novel_translation_glossary(
+CREATE TABLE novel_excluded_scanlator(
     novel_id INTEGER NOT NULL,
-    source TEXT NOT NULL,
-    target TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    origin INTEGER NOT NULL,
-    locked INTEGER NOT NULL,
-    PRIMARY KEY(novel_id, source),
+    scanlator TEXT NOT NULL,
+    UNIQUE(novel_id, scanlator),
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
-
-CREATE TABLE novel_translation_settings(
-    novel_id INTEGER NOT NULL PRIMARY KEY,
-    prompt_id TEXT,
-    learn_names INTEGER,
-    epoch TEXT,
-    FOREIGN KEY(novel_id) REFERENCES novels (_id)
-    ON DELETE CASCADE
-);
-

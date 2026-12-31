@@ -21,6 +21,7 @@ object Notifications {
     const val CHANNEL_COMMON = "common_channel"
     const val ID_DOWNLOAD_IMAGE = 2
     const val ID_WORKER_START_FAILURE = 3 // RK: a background job that could not be built
+    const val ID_RECOVERY_WAIT = 4 // RK: expedited work waiting for a database decision
 
     /**
      * Notification channel and ids used by the library updater.
@@ -71,6 +72,7 @@ object Notifications {
     // RK: exporting translated manga pages as CBZ, on the common channel
     const val ID_PAGES_EXPORT_PROGRESS = -118
     const val ID_PAGES_EXPORT_RESULT = -119
+    const val ID_CHAPTER_RECOVERY = -120 // RK: one summary for both content types
 
     // RK: novel translation's background queue, on the common channel
     const val ID_TRANSLATION_PROGRESS = -114

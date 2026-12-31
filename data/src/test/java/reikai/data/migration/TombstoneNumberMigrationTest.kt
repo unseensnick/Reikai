@@ -3,6 +3,7 @@ package reikai.data.migration
 import app.cash.sqldelight.async.coroutines.await
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
@@ -83,6 +84,32 @@ class TombstoneNumberMigrationTest {
     @Test
     fun `the migration leaves every foreign key satisfied`() = runTest {
         migrate().shouldBeEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["manga", "novel"])
+    fun `a rollback and retry keep local progress without inventing release keys or remote edits`(
+        type: String,
+    ) = runTest {
+        val db = DatabaseBindings.providesDatabase(driver)
+        db.transaction { Database.Schema.migrate(driver, BEFORE, 90).await() }
+        shouldThrow<IllegalStateException> {
+            db.transaction {
+                Database.Schema.migrate(driver, 90, Database.Schema.version).await()
+                error("Interrupted upgrade")
+            }
+        }.message shouldBe "Interrupted upgrade"
+        strings("SELECT name FROM sqlite_master WHERE name LIKE '%_chapter_tombstone_key'").shouldBeEmpty()
+        strings("SELECT name FROM sqlite_master WHERE name LIKE '%_imported_decision'").shouldBeEmpty()
+        strings("SELECT read FROM ${type}_chapter_tombstone") shouldBe listOf("1")
+
+        db.transaction { Database.Schema.migrate(driver, 90, Database.Schema.version).await() }
+
+        strings("SELECT read FROM ${type}_chapter_tombstone") shouldBe listOf("1")
+        strings("SELECT release_key FROM ${type}_chapter_tombstone_key").shouldBeEmpty()
+        strings("SELECT revision FROM ${type}_chapter_tombstone_flag").shouldBeEmpty()
+        strings("SELECT revision FROM ${type}_imported_decision").shouldBeEmpty()
+        strings("SELECT rowid FROM pragma_foreign_key_check").shouldBeEmpty()
     }
 
     /** One transaction, as the production driver migrates. Returns what the foreign-key check reports. */

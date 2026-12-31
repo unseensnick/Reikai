@@ -62,12 +62,14 @@ import reikai.data.local.CombineLocalVolumes
 import reikai.data.local.LocalSeriesRelink
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelStatusCode
+import reikai.data.novel.StoredDetails
 import reikai.data.novel.refreshNovelFromSource
 import reikai.data.novel.storeRefreshedNovel
 import reikai.data.novel.syncChaptersWithNovelSource
 import reikai.data.novel.syncOpenedChapters
 import reikai.data.novel.toNovel
 import reikai.data.novel.updateNovelFetchInterval
+import reikai.data.novel.withDetails
 import reikai.data.updateerror.refreshFailureMessage
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberEdit
@@ -77,6 +79,8 @@ import reikai.domain.chapter.DownloadCandidates
 import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.ReadingOrder
+import reikai.domain.chapter.chapterGroups
+import reikai.domain.chapter.groupsExcluded
 import reikai.domain.chapter.hiding
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
@@ -130,6 +134,7 @@ import reikai.domain.novel.model.effectiveBookmarkedFilter
 import reikai.domain.novel.model.effectiveDownloadedFilter
 import reikai.domain.novel.model.effectiveHideChapterTitles
 import reikai.domain.novel.model.effectiveReadFilter
+import reikai.domain.novel.model.effectiveShowChapterThumbnail
 import reikai.domain.novel.model.effectiveSortDescending
 import reikai.domain.novel.model.effectiveSorting
 import reikai.domain.novel.model.readingOrderComparator
@@ -177,6 +182,8 @@ import reikai.presentation.details.EntryMergeGroupHost
 import reikai.presentation.details.EntryMergeSource
 import reikai.presentation.details.EntrySourceState
 import reikai.presentation.details.EntryWebPage
+import reikai.presentation.details.ScanlatorFilterState
+import reikai.presentation.details.ScanlatorFilterView
 import reikai.presentation.details.ShownWebPage
 import reikai.presentation.details.buildTrackerAutofillCandidates
 import reikai.presentation.details.downloadFolderOwner
@@ -184,8 +191,10 @@ import reikai.presentation.details.groupSourceTags
 import reikai.presentation.details.headerNamesWholeGroup
 import reikai.presentation.details.hiddenChapterIdsIn
 import reikai.presentation.details.loadThenRenderOn
+import reikai.presentation.details.observeScanlatorFilter
 import reikai.presentation.details.offerToDeleteDownloads
 import reikai.presentation.details.overridesOver
+import reikai.presentation.details.saveScanlatorFilter
 import reikai.presentation.details.unifiedViewMember
 import reikai.presentation.details.webPageOf
 import reikai.presentation.library.sourceKeyQuery
@@ -624,6 +633,7 @@ class NovelDetailsViewModel(
         val gapRows: List<NovelChapter>,
         val siblings: List<NovelChapter>,
         val shown: Novel,
+        val filter: ScanlatorFilterState,
     )
 
     /** What the page lays over the chapter list: written by the verbs, never derived from the rows. */
@@ -674,17 +684,33 @@ class NovelDetailsViewModel(
         return chips
     }
 
+    private fun scanlators(group: EntryMergeGroupHost.GroupState) = observeScanlatorFilter(
+        group.viewedIds(novelId),
+        chapterRepo::getAvailableScanlatorsAsFlow,
+        chapterRepo::getExcludedScanlatorsAsFlow,
+    ).distinctUntilChanged()
+
+    // Retain the raw lists for gap detection and the lazy page fetch, even when every group is excluded.
+    private fun List<NovelChapter>.visibleTo(filter: ScanlatorFilterState): List<NovelChapter> {
+        if (filter.excludedById.values.all { it.isEmpty() }) return this
+        return filterNot { chapter ->
+            val excluded = filter.excludedById[chapter.novelId].orEmpty()
+            val groups = chapterGroups(chapter.scanlators, chapter.scanlator)
+            excluded.isNotEmpty() && groupsExcluded(groups, chapter.match.language, excluded)
+        }
+    }
+
     /** Unified ("All") view: pool every grouped source's chapters into one aggregated, reading-ordered
      *  list (no pagination, pages don't align across sources). Each chapter keeps its own novelId. */
     private fun unifiedChapters(anchor: Novel, group: EntryMergeGroupHost.GroupState): Flow<RenderRows> {
-        val related = group.ids
-        val flows = related.map { id -> chapterRepo.getByNovelIdAsFlow(id).map { id to it } }
-        return combine(flows) { pairs -> pairs.toMap() }.mapLatest { byNovel ->
-            // Read off the stored stitch, the same rows the library badge counts, rather than
-            // stitching again here where the two could come to different answers.
-            val pooled = byNovel.values.flatten()
+        val rows = combine(group.ids.map { chapterRepo.getByNovelIdAsFlow(it) }) { it.toList().flatten() }
+        return combine(rows, scanlators(group), ::Pair).mapLatest { (stored, filter) ->
             val stitch = mergedChapterProvider.stitchOf(anchor.id)
-            suspend { unifiedLoaded(anchor, group, pooled, stitch) }
+            val pooled = stored.visibleTo(filter)
+            suspend {
+                unifiedLoaded(anchor, group, pooled, stitch, stored.gapPresent())
+                    .copy(scanlators = filter.view, duplicateEvidence = stored)
+            }
         }
     }
 
@@ -693,6 +719,7 @@ class NovelDetailsViewModel(
         group: EntryMergeGroupHost.GroupState,
         pooled: List<NovelChapter>,
         stitch: List<ChapterUnit>,
+        present: ChapterGap.Present,
     ): NovelDetailsState.Loaded {
         val ordered = mergedChapterProvider.merged(pooled, stitch)
         val flags = group.novelRowFlags(pooled, ordered, stitch)
@@ -715,7 +742,7 @@ class NovelDetailsViewModel(
             // Off each source's own list: [ordered] is restamped and keeps one copy per chapter.
             pooled.numberHints(isHidden),
             // Off every source's too: a copy joined to another's row is no missing number.
-            pooled.gapPresent(),
+            present,
             isHidden,
         ).copy(
             downloadTargets = fetched { it in installed },
@@ -772,7 +799,7 @@ class NovelDetailsViewModel(
         // this list the same way it reaches the unified one.
         val siblingFlows = group.ids
             .filter { it != viewNovel.id }
-            .map { chapterRepo.getByNovelIdAsFlow(it) }
+            .map { chapterRepo.getByNovelIdAsFlow(it, applyScanlatorFilter = true) }
         val siblingChapters = if (siblingFlows.isEmpty()) {
             flowOf(emptyList())
         } else {
@@ -787,10 +814,12 @@ class NovelDetailsViewModel(
             otherPages,
             combine(siblingChapters, viewRow, ::Pair),
             anchorSource,
-        ) { chapters, allPages, (siblings, shown), _ ->
-            SingleInputs(chapters, allPages ?: chapters, siblings, shown)
+            scanlators(group),
+        ) { chapters, allPages, (siblings, shown), _, filter ->
+            SingleInputs(chapters, allPages ?: chapters, siblings, shown, filter)
         }
-            .mapLatest { (chapters, gapRows, siblings, shown) ->
+            .mapLatest { (stored, gapRows, siblings, shown, filter) ->
+                val chapters = stored.visibleTo(filter)
                 val stitch = mergedChapterProvider.stitchOf(viewNovel.id)
                 suspend {
                     val flags = group.novelRowFlags(chapters + siblings, chapters, stitch)
@@ -808,9 +837,13 @@ class NovelDetailsViewModel(
                         chapters.numberHints(isHidden),
                         gapRows.gapPresent(),
                         isHidden,
-                    ).copy(copiesElsewhere = flags.copiesElsewhere()).also { loaded ->
+                    ).copy(
+                        copiesElsewhere = flags.copiesElsewhere(),
+                        scanlators = filter.view,
+                        duplicateEvidence = gapRows,
+                    ).also { loaded ->
                         // Part of the shown list, so a page is fetched only while the page is on screen.
-                        if (pageKey != null && isAnchorView && loaded.storedRows.isEmpty()) {
+                        if (pageKey != null && isAnchorView && stored.isEmpty()) {
                             maybeFetchPage(viewNovel, pageKey, loaded.chapterFilters)
                         }
                     }
@@ -901,6 +934,7 @@ class NovelDetailsViewModel(
             downloadedFilter = anchor.effectiveDownloadedFilter(novelPreferences),
             downloadedFilterLocked = basePreferences.downloadedOnly.get(),
             hideChapterTitles = anchor.effectiveHideChapterTitles(novelPreferences),
+            showChapterThumbnail = anchor.effectiveShowChapterThumbnail(novelPreferences),
             mergeSources = mergeGroup.chipsOf(group),
             selectedSourceNovelId = group.selected,
             chapterSwipeActions = libraryPreferences.chapterSwipeActions(),
@@ -930,15 +964,22 @@ class NovelDetailsViewModel(
         }
     }
 
-    /** parseNovel + persist the source's metadata + sync the first page's chapters, then
-     *  predict the next update. The reactive flow then re-emits the updated novel/chapter list. Throws
-     *  [NoChaptersException] once stored when an unpaged source lists no chapter, as manga's first fetch
-     *  does. */
+    /** A first fetch checks the listing before a title change can move the download folder. */
     private suspend fun fetchAndSync(src: NovelSource, existing: Novel) {
         val sourceNovel = src.parseNovel(existing.url)
         val parsed = sourceNovel.toNovel(sourceId = src.id, favorite = existing.favorite)
-        val target = storeRefreshedNovel(existing, parsed, novelRepo, libraryPreferences, downloadManager, coverCache)
-        syncOpenedChapters(sourceNovel, target, novelRepo, chapterRepo, libraryPreferences, syncRules, downloadManager)
+        val target = existing.withDetails(parsed, libraryPreferences, StoredDetails.KEPT)
+        syncOpenedChapters(
+            sourceNovel,
+            target,
+            novelRepo,
+            chapterRepo,
+            libraryPreferences,
+            syncRules,
+            downloadManager,
+        ) {
+            val _ = storeRefreshedNovel(existing, parsed, novelRepo, libraryPreferences, downloadManager, coverCache)
+        }
         if (sourceNovel.chapters.isNullOrEmpty() && sourceNovel.totalPages <= 1) throw NoChaptersException()
     }
 
@@ -1311,6 +1352,20 @@ class NovelDetailsViewModel(
     fun setSortMode(sort: Long) =
         changeChapterSettings { setNovelChapterFlags.awaitSetSortingModeOrFlipOrder(it, sort) }
 
+    fun setExcludedScanlators(chosen: Set<String>) {
+        val shown = (state.value as? NovelDetailsState.Loaded)?.scanlators?.excluded ?: return
+        val targets = mergeGroup.state.value.viewedIds(novelId)
+        appScope.launchIO {
+            saveScanlatorFilter(
+                targets,
+                shown,
+                chosen,
+                chapterRepo::getExcludedScanlators,
+                chapterRepo::setExcludedScanlators,
+            )
+        }
+    }
+
     fun setReadFilter(read: Long) = changeChapterSettings { setNovelChapterFlags.awaitSetReadFilter(it, read) }
 
     fun setBookmarkedFilter(bookmarked: Long) =
@@ -1321,6 +1376,9 @@ class NovelDetailsViewModel(
 
     fun setHideChapterTitles(hide: Boolean) =
         changeChapterSettings { setNovelChapterFlags.awaitSetHideTitles(it, hide) }
+
+    fun setChapterThumbnail(show: Boolean) =
+        changeChapterSettings { setNovelChapterFlags.awaitSetChapterThumbnail(it, show) }
 
     /**
      * Write the current view as the global chapter-settings default and drop this novel's overrides, and
@@ -1388,7 +1446,7 @@ class NovelDetailsViewModel(
         appScope.launchIO {
             updateNovelFetchInterval(
                 novel.copy(fetchInterval = -days),
-                { chapterRepo.getByNovelId(novel.id) },
+                { chapterRepo.getByNovelId(novel.id, applyScanlatorFilter = true) },
                 novelRepo,
             )
         }
@@ -1469,7 +1527,7 @@ class NovelDetailsViewModel(
         if (rows.isEmpty()) return
         val owners = members
         mergeGroup.changeHidden(appScope, hiddenChaptersPref, hides) { group ->
-            expandForDelete(group, rows)
+            expandForDelete(group, rows, applyScanlatorFilter = false)
                 .mapNotNullTo(HashSet()) { copy -> (owners[copy.novelId] ?: anchor)?.let(copy::hiddenKey) }
         }
     }
@@ -1534,8 +1592,9 @@ class NovelDetailsViewModel(
     private suspend fun shownAcrossPages(loaded: NovelDetailsState.Loaded): List<NovelChapter> {
         val viewNovel = loaded.displayNovel
         val group = mergeGroup.state.value
-        val chapters = chapterRepo.getByNovelId(viewNovel.id)
-        val siblings = group.ids.filter { it != viewNovel.id }.flatMap { chapterRepo.getByNovelId(it) }
+        val chapters = chapterRepo.getByNovelId(viewNovel.id, applyScanlatorFilter = true)
+        val siblings = group.ids.filter { it != viewNovel.id }
+            .flatMap { chapterRepo.getByNovelId(it, applyScanlatorFilter = true) }
         val flags = group.novelRowFlags(chapters + siblings, chapters, mergedChapterProvider.stitchOf(viewNovel.id))
         val isHidden = hiddenAmong(MergeScope.Source, chapters)
         return shownRows(loaded.novel, chapters, isHidden, flags.downloadedIds, flags.marks).view.visible
@@ -1577,15 +1636,22 @@ class NovelDetailsViewModel(
     suspend fun copiesOf(chapters: List<NovelChapter>, duplicates: Map<Long, List<Long>>): List<NovelChapter> =
         mergeGroup.copiesOf(chapters, { it.id }, ::groupStitch, ::groupChaptersIn, duplicates)
 
-    private suspend fun expandForDelete(group: EntryMergeGroupHost.GroupState, chapters: List<NovelChapter>) =
-        mergeGroup.expandForDelete(group, chapters, { it.id }, ::groupStitch) { groupChaptersIn(it, group.ids) }
+    private suspend fun expandForDelete(
+        group: EntryMergeGroupHost.GroupState,
+        chapters: List<NovelChapter>,
+        applyScanlatorFilter: Boolean = true,
+    ) = mergeGroup.expandForDelete(group, chapters, { it.id }, ::groupStitch) {
+        groupChaptersIn(it, group.ids, applyScanlatorFilter)
+    }
 
     private suspend fun groupStitch() = mergedChapterProvider.stitchOf(mergeGroup.relatedIds.first())
 
     private suspend fun groupChaptersIn(
         ids: Set<Long>,
         members: LongArray = mergeGroup.relatedIds,
-    ): List<NovelChapter> = members.flatMap { chapterRepo.getByNovelId(it) }.filter { it.id in ids }
+        applyScanlatorFilter: Boolean = false,
+    ): List<NovelChapter> = members.flatMap { chapterRepo.getByNovelId(it, applyScanlatorFilter) }
+        .filter { it.id in ids }
 
     /**
      * Marks [chapters] read or unread across the merge group, then pushes a read to bound trackers, through
@@ -1607,12 +1673,13 @@ class NovelDetailsViewModel(
         writeRead = { chapters, read ->
             setNovelReadStatus.await(read, chapters) !is SetNovelReadStatus.Result.InternalError
         },
+        ownerOf = NovelChapter::novelId,
+        trackedWith = { getNovelTracks.groupIds(it) },
         trackedNumbers = { trackedChapterNumber.ofNovels(it) },
         refresh = { refreshNovelTracks.await(it) },
-        lastReadPerTracker = { id ->
-            getNovelTracks.awaitGroup(id).map { track -> track.trackerId to track.lastChapterRead }
+        pushProgress = { id, chapterNumber, read, confirm ->
+            trackNovelChapter.await(context, id, chapterNumber, read, confirm = confirm)
         },
-        pushProgress = { id, chapterNumber, read -> trackNovelChapter.await(context, id, chapterNumber, read) },
     )
 
     /** Row swipe, dispatched by the configured [LibraryPreferences.ChapterSwipeAction]. Twin of the manga
@@ -1682,7 +1749,11 @@ class NovelDetailsViewModel(
      * page, so its own stored rows stand in for every page; an unpaged view already holds them all.
      */
     private suspend fun storedViewRows(loaded: NovelDetailsState.Loaded): List<NovelChapter> {
-        val rows = if (loaded.pages.isEmpty()) loaded.storedRows else chapterRepo.getByNovelId(loaded.displayNovel.id)
+        val rows = if (loaded.pages.isEmpty()) {
+            loaded.storedRows
+        } else {
+            chapterRepo.getByNovelId(loaded.displayNovel.id, applyScanlatorFilter = true)
+        }
         val ascending = rows.sortedWith(readingOrderComparator(loaded.novel, novelPreferences))
         return if (loaded.sortDescending) ascending.asReversed() else ascending
     }
@@ -1728,7 +1799,7 @@ class NovelDetailsViewModel(
     /** [chapters] as the copies a download fetches: a row whose plugin is gone takes an installed one's copy. */
     private suspend fun downloadCopiesOf(chapters: List<NovelChapter>): List<NovelChapter> {
         val targets = (state.value as? NovelDetailsState.Loaded)?.downloadTargets ?: DownloadTargets.OWN
-        return targets.of(chapters, { it.id }, ::groupChaptersIn)
+        return targets.of(chapters, { it.id }) { ids -> groupChaptersIn(ids, applyScanlatorFilter = true) }
     }
 
     /** Confirm before bulk-deleting the selected downloads (parity with manga); confirm calls
@@ -2099,12 +2170,14 @@ sealed interface NovelDetailsState {
         // Resolved (per-novel or global-default) chapter view settings.
         val sorting: Long = NovelChapterFlags.SORTING_SOURCE,
         val sortDescending: Boolean = true,
+        val scanlators: ScanlatorFilterView = ScanlatorFilterView(emptySet(), emptySet()),
         val readFilter: Long = 0L,
         val bookmarkedFilter: Long = 0L,
         val downloadedFilter: Long = 0L,
         /** The global Downloaded only switch is on, which forces the downloaded filter and locks it. */
         val downloadedFilterLocked: Boolean = false,
         val hideChapterTitles: Boolean = false,
+        val showChapterThumbnail: Boolean = false,
         /** Source-switcher chips for a merged group (empty/single = not merged, chips hidden). */
         val mergeSources: List<EntryMergeSource> = emptyList(),
         /** The selected source chip's novelId; null = the unified ("All") view. */
@@ -2115,6 +2188,8 @@ sealed interface NovelDetailsState {
         val storedRows: List<NovelChapter> = emptyList(),
         /** [storedRows] with hidden ones dropped unless they are shown, before the filters and sort. */
         val unfilteredRows: List<NovelChapter> = emptyList(),
+        /** All stored chapters of the selected sources, including excluded groups and other pages. */
+        val duplicateEvidence: List<NovelChapter> = storedRows,
     ) : NovelDetailsState {
         /** Whose update interval the page shows and sets: the All view's served member, else the anchor. */
         val intervalNovel: Novel get() = servedNovel ?: novel

@@ -79,8 +79,13 @@ import reikai.data.coil.NovelCoverFactory
 import reikai.data.coil.NovelCoverKeyer
 import reikai.data.coil.NovelImageFetcher
 import reikai.data.coil.NovelImageKeyer
-import reikai.data.work.RenamedWorkers
+import reikai.data.recovery.DatabaseRecovery
+import reikai.data.recovery.RecoveryMigrations
+import reikai.data.recovery.RecoveryStartup
+import reikai.data.recovery.scheduleRecoveryExpiry
+import reikai.data.work.RecoveryWorkers
 import reikai.data.work.WorkerStartFailures
+import reikai.domain.chapter.ChapterReview
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.util.dumpHeapOnFatalOom
 import tachiyomi.core.common.i18n.stringResource
@@ -107,7 +112,7 @@ class App :
         createGraphFactory<AppGraph.Factory>().create(context = this, isDebugBuild = isDebugBuildType)
     }
 
-    // RK: preferenceStore and migrations are read off the graph in initializeMigrator
+    // RK: migrations are resolved only after the main process has selected a database.
 
     @Inject private lateinit var privacyPreferences: PrivacyPreferences
 
@@ -117,11 +122,12 @@ class App :
 
     // RK: the image loader's dependencies are read off the graph in newImageLoader
 
-    @Inject private lateinit var widgetManager: WidgetManager
+    // RK: defer repository bindings until startup admits this process to the selected database.
+    @Inject private lateinit var widgetManager: Lazy<WidgetManager>
 
-    @Inject private lateinit var unifiedUpdatesWidgetManager: UnifiedUpdatesWidgetManager // RK
+    @Inject private lateinit var unifiedUpdatesWidgetManager: Lazy<UnifiedUpdatesWidgetManager> // RK
 
-    @Inject private lateinit var basePreferences: BasePreferences // RK: below the widget managers
+    @Inject private lateinit var basePreferences: BasePreferences // RK
 
     @Inject @AppCoroutineScope
     private lateinit var scope: CoroutineScope
@@ -139,7 +145,7 @@ class App :
     // RenamedWorkers still runs work an older build queued under a retired *Job class name.
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(RenamedWorkers)
+            .setWorkerFactory(RecoveryWorkers { RecoveryStartup.awaitWorker() })
             .setWorkerInitializationExceptionHandler(
                 WorkerStartFailures { tag, workerName ->
                     val notice = notificationBuilder(Notifications.CHANNEL_COMMON) {
@@ -213,6 +219,25 @@ class App :
         // so this method runs a second time there: the migrator would stamp a version for migrations
         // it never ran, and the warm-up and widget drivers would race their main-process twins.
         if (!isMainProcess) return
+        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+        setupNotificationChannels()
+
+        val recovery = DatabaseRecovery.get(this)
+        var checked = false
+        RecoveryStartup.start(
+            scope = scope,
+            check = !recovery.admitOriginal(),
+            prepare = {
+                checked = recovery.needsCheck()
+                if (checked) recovery.prepare(versionMarker()) else null
+            },
+            onReady = { startMainProcess(recovery, checked) },
+        )
+    }
+
+    private fun startMainProcess(recovery: DatabaseRecovery, checked: Boolean) {
+        val rebuildingIndex = initializeMigrator(recovery, checked)
+        scheduleRecoveryExpiry(this, recovery)
         // RK <--
 
         // RK --> warm the expensive singletons off the critical path, as the old app module did. Posted,
@@ -225,20 +250,20 @@ class App :
         }
         // RK <--
 
-        setupNotificationChannels()
-
         // RK --> read aloud's notification left up by a killed process, whose service ran in this one. A live
         // service's is safe: an app cannot cancel the notification of its own foreground service.
         scope.launchIO { cancelNotification(Notifications.ID_NOVEL_TTS) }
         // RK <--
 
         // RK: a local move's stored translations a kill left behind its rows' move
-        scope.launchIO { graph.localChapterMoves.replayCarries() }
+        scope.launchIO {
+            graph.localChapterMoves.replayCarries()
+            graph.chapterReview.maintain()
+            graph.translationLinks.resume()
+        }
 
         // RK: restore persisted cover colors for cover-based theming
         val _ = graph.mangaCoverMetadata.load()
-
-        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         // Show notification to disable Incognito Mode when it's enabled
         basePreferences.incognitoMode.changes()
@@ -281,17 +306,16 @@ class App :
 
         // RK: the theme mode is set above, before the main-process gate
         // Updates widget update
-        widgetManager.init(scope)
+        widgetManager.value.init(scope)
         // RK: unified manga + novel updates widget (own driver: WidgetManager can't see novel flows)
-        unifiedUpdatesWidgetManager.init(scope)
+        unifiedUpdatesWidgetManager.value.init(scope)
 
-        initializeMigrator()
         // RK: the upgrade's dedupe leaves download folders to merge by copy, done after migrations, off the main thread
         scope.launchIO {
             val _ = Migrator.await()
             graph.localFileJournalReplay.replay() // RK: every local listing waits for it, so it runs first
-            graph.mergedDuplicateCarryMigration.carryFolders()
-            graph.chapterNameFoldMigration.resumeBackfill() // RK: owed until it finishes, so a kill reruns it
+            if (!recovery.restored) graph.mergedDuplicateCarryMigration.carryFolders()
+            if (!rebuildingIndex) graph.chapterNameFoldMigration.resumeBackfill()
         }
     }
 
@@ -303,23 +327,45 @@ class App :
         activityManager?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
     }
 
-    private fun initializeMigrator() {
-        // RK: read off the graph rather than injected fields, which :error_handler would also build
-        val migrations = graph.migrations
-        val preference = graph.preferenceStore.getInt(Preference.appStateKey("last_version_code"), 0)
+    // RK -->
+    private val versionKey = Preference.appStateKey("last_version_code")
+
+    private fun versionMarker() = PreferenceManager.getDefaultSharedPreferences(this).getInt(versionKey, 0)
+
+    private fun initializeMigrator(recovery: DatabaseRecovery, checked: Boolean): Boolean {
+        val current = versionMarker()
+        val all = graph.migrations
+        val replay = if (recovery.restored) {
+            RecoveryMigrations(current, recovery.migrationFromVersion(current), BuildConfig.VERSION_CODE, all)
+        } else {
+            null
+        }
+        val old = replay?.old ?: current
+        val migrations = replay?.migrations ?: all.toList()
         logcat {
-            "Migration from ${preference.get()} to ${BuildConfig.VERSION_CODE} with ${migrations.size} migration(s)"
+            "Migration from $old to ${BuildConfig.VERSION_CODE} with ${migrations.size} migration(s)"
+        }
+        fun persistVersion() {
+            scope.launchIO {
+                // A kill before the version is durable must leave the selected generation's marker available.
+                val preferences = PreferenceManager.getDefaultSharedPreferences(this@App)
+                if (preferences.edit().putInt(versionKey, BuildConfig.VERSION_CODE).commit()) {
+                    replay?.rebuild?.rebuildIndex()
+                    recovery.markerApplied()
+                }
+            }
         }
         Migrator.initialize(
-            old = preference.get(),
+            old = old,
             new = BuildConfig.VERSION_CODE,
-            migrations = migrations.toList(),
-            onMigrationComplete = {
-                logcat { "Updating last version to ${BuildConfig.VERSION_CODE}" }
-                preference.set(BuildConfig.VERSION_CODE)
-            },
+            migrations = migrations,
+            onMigrationComplete = ::persistVersion,
         )
+        // The no-op migration strategy never invokes the completion listener.
+        if (checked && old == BuildConfig.VERSION_CODE) persistVersion()
+        return replay?.rebuild != null
     }
+    // RK <--
 
     override fun newImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(this).apply {

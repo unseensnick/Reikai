@@ -12,12 +12,17 @@ import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import reikai.domain.download.DownloadIndexRules
+import reikai.domain.download.openDownloadGuard
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
@@ -29,6 +34,8 @@ import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.domain.download.service.DownloadPreferences
+import java.io.File
 import kotlin.time.Instant
 
 /**
@@ -51,7 +58,7 @@ class NovelDownloadManagerEnqueueTest {
     private val io = StandardTestDispatcher()
 
     private val cache = mockk<NovelDownloadCache> {
-        every { downloadedChapterIds(novel, any()) } answers {
+        coEvery { indexedChapterIds(novel, any()) } answers {
             secondArg<List<NovelChapter>>().filter { it == onDisk }.mapTo(HashSet()) { it.id }
         }
         every { removeNovel(novel) } just runs
@@ -90,6 +97,45 @@ class NovelDownloadManagerEnqueueTest {
     fun tearDown() {
         unmockkObject(NovelDownloadWorker.Companion)
         resetIoDispatcher()
+    }
+
+    @Test
+    fun `a saved manual index avoids a second fetch while badge reservations are pending`(
+        @TempDir directory: File,
+    ) = runTest(io) {
+        every { context.cacheDir } returns directory
+        val guard = openDownloadGuard()
+        every { guard.reservations(any()) } returns emptyFlow()
+        val provider = mockk<NovelDownloadProvider> {
+            every { dropFolderMap() } just runs
+            every { sourceFolderKey(novel.source) } returns novel.source
+            every { novelDirName(novel) } returns novel.title
+            every { novelDirName(novel.title) } returns novel.title
+            every { chapterFileName(onDisk) } returns "chapter.html"
+            every { validChapterFileNames(onDisk.name, onDisk.url) } returns listOf("chapter.html")
+        }
+        fun index() = NovelDownloadCache(
+            testAppScope(io),
+            context,
+            mockk {
+                every { changes } returns MutableSharedFlow()
+                every { getNovelDownloadsDirectory() } returns null
+            },
+            provider,
+            DownloadPreferences(InMemoryPreferenceStore()).apply {
+                downloadIndexRenewHours.set(DownloadIndexRules.MANUAL)
+            },
+            guard,
+        )
+        index().addChapter(novel, onDisk)
+        advanceUntilIdle()
+        val restored = index()
+        launchManager(restored)
+        manager.downloadChapters(listOf(onDisk))
+
+        restored.getDownloadCount(novel) shouldBe 1
+        restored.downloadedChapterIds(novel, listOf(onDisk)) shouldBe emptySet()
+        manager.queueState.value shouldBe emptyList()
     }
 
     @Test
@@ -184,12 +230,13 @@ class NovelDownloadManagerEnqueueTest {
         manager.queueState.value shouldBe emptyList()
     }
 
-    private fun launchManager() {
+    private fun launchManager(index: NovelDownloadCache = cache) {
         manager = NovelDownloadManager(
+            fileGuard = openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = mockk(relaxed = true),
-            cache = cache,
+            cache = index,
             chapterRepo = chapterRepo,
             novelRepo = novelRepository,
             sourceManager = mockk(),

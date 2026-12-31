@@ -1,5 +1,6 @@
 package reikai.domain.novel
 
+import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.ChapterGap
 import reikai.domain.merge.ChapterUnit
@@ -39,6 +40,8 @@ class NovelOrderInputs(
     val skipDuplicates: Boolean,
     val downloadedOnly: Boolean,
     val filters: ChapterListFilters?,
+    val excludedNumbers: List<Double> = emptyList(),
+    val evidence: List<NovelChapter> = reading.pooled.ifEmpty { reading.rows },
 )
 
 /**
@@ -74,19 +77,22 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
     val stitch = reading.stitch
     val copies = reading.copies.takeIf { scope == MergeScope.Group }
     val current = copies?.idOf(currentId) ?: currentId
-    val chapters = if (scope == MergeScope.Source) {
-        reading.rows
-    } else {
-        withOpenedChapter(
-            unified = reading.rows,
-            opened = opened,
-            stitch = stitch,
-            id = { it.id },
-            // A novel source lists its chapters oldest-first, so the merged list runs that way too.
-            byNumber = compareBy { it.chapterNumber },
-            restamp = { chapter, order -> chapter.copy(sourceOrder = order) },
-        )
-    }
+    // History can open an excluded chapter in either scope. Keep that chapter in place for both directions.
+    val chapters = withOpenedChapter(
+        unified = copies?.continuingParts(
+            reading.rows,
+            current,
+            coverage = { it.match.coverage },
+            identity = { ChapterIdentity(it.name, it.chapterNumber, it.match) },
+            edition = { it.novelId to it.scanlators },
+            started = { it.read || it.lastTextProgress > 0 },
+        ) { copy, row -> copy.copy(sourceOrder = row.sourceOrder) } ?: reading.rows,
+        opened = opened,
+        stitch = scope.copiesIn(stitch),
+        id = { it.id },
+        byNumber = compareBy { it.chapterNumber },
+        restamp = { chapter, order -> chapter.copy(sourceOrder = order) },
+    )
     val sorted = chapters.sortedWith(readingOrder)
     val members = pooled.ifEmpty { sorted }
     val flags = GroupChapterFlags(scope, members, sorted, stitch, { it.id }, { it.read }, { it.bookmark }) {
@@ -117,6 +123,8 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
             originOf = { it.scanlator },
             ownerOf = { it.novelId },
             markOf = markOf,
+            matchOf = { it.match },
+            evidence = evidence,
         )
     }
     val shownCurrent = inOrder.find { it.id == current }
@@ -125,6 +133,9 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
     } else {
         inOrder
     }
+    // An excluded translation still accounts for its number. Keep its copy out of every navigable row.
+    val gapRows = if (scope == MergeScope.Group) members else sorted
+    val numbers = gapRows.asSequence().map { it.chapterNumber } + excludedNumbers
     NovelReadingOrder(
         scope = scope,
         currentId = current,
@@ -135,6 +146,6 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
         stitch = stitch,
         copiesToOpen = copies,
         downloadTargets = reading.downloadTargets,
-        gapPresent = (if (scope == MergeScope.Group) members else sorted).gapPresent(),
+        gapPresent = ChapterGap.Present.of(numbers.asIterable()) { it },
     )
 }

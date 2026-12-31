@@ -1,5 +1,6 @@
 package reikai.domain.manga
 
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.NamespaceSource
 import exh.source.MANGADEX_IDS
 import exh.source.getMainSource
@@ -15,5 +16,8 @@ object GallerySources {
      * There is no clean positive id-set for every gallery, since installed extensions vary.
      */
     suspend fun isGallerySource(sourceId: Long, sourceManager: SourceManager): Boolean =
-        sourceId !in MANGADEX_IDS && sourceManager.get(sourceId)?.getMainSource<NamespaceSource>() != null
+        isGallerySource(sourceId) { sourceManager.get(sourceId) }
+
+    internal inline fun isGallerySource(sourceId: Long, source: () -> Source?): Boolean =
+        sourceId !in MANGADEX_IDS && source()?.getMainSource<NamespaceSource>() != null
 }

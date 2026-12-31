@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenu
@@ -31,11 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -399,15 +404,25 @@ fun TriStateItem(
 }
 
 @Composable
-fun TextItem(label: String, value: String, onChange: (String) -> Unit) {
+fun TextItem(label: String, initialValue: String, onChange: (String) -> Unit) {
+    val state = rememberTextFieldState(initialValue)
+    val currentOnChange by rememberUpdatedState(onChange)
+    LaunchedEffect(state) {
+        // RK: from the value given, as the text restored after a rotation is not one the caller knows
+        var reported = initialValue
+        snapshotFlow { state.text.toString() }.collect {
+            if (it != reported) currentOnChange(it)
+            reported = it
+        }
+    }
+
     OutlinedTextField(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsItemsPaddings.Horizontal, vertical = 4.dp),
         label = { Text(text = label) },
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
+        state = state,
+        lineLimits = TextFieldLineLimits.SingleLine,
     )
 }
 

@@ -28,21 +28,17 @@ internal class DownloadPageLoader(
 
     override var isLocal: Boolean = true
 
-    override suspend fun getPages(): List<ReaderPage> {
+    // RK --> recheck when the file is opened, and never fall through to another release's folder
+    override suspend fun getPages(): List<ReaderPage> = downloadManager.withReaderFiles(manga) {
+        val access = downloadManager.readerAccess(manga, chapter)
         val dbChapter = chapter.chapter
-        val chapterPath = downloadProvider.findChapterDir(
-            dbChapter.name,
-            dbChapter.scanlator,
-            dbChapter.url,
-            manga.title,
-            source,
+        check(access.readable(dbChapter.id))
+        val chapterPath = access.copies[dbChapter.id] ?: checkNotNull(
+            downloadProvider.findChapterDir(dbChapter.name, dbChapter.scanlator, dbChapter.url, manga.title, source),
         )
-        return if (chapterPath?.isFile == true) {
-            getPagesFromArchive(chapterPath)
-        } else {
-            getPagesFromDirectory()
-        }
+        if (chapterPath.isFile) getPagesFromArchive(chapterPath) else getPagesFromDirectory(chapterPath)
     }
+    // RK <--
 
     override fun recycle() {
         super.recycle()
@@ -54,8 +50,10 @@ internal class DownloadPageLoader(
         return loader.getPages()
     }
 
-    private suspend fun getPagesFromDirectory(): List<ReaderPage> {
-        val pages = downloadManager.buildPageList(source, manga, chapter.chapter)
+    // RK --> use the folder verified above
+    private suspend fun getPagesFromDirectory(folder: UniFile): List<ReaderPage> {
+        val pages = downloadManager.buildPageList(folder)
+        // RK <--
         return pages.map { page ->
             ReaderPage(page.index, page.url, page.imageUrl) {
                 context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)!!

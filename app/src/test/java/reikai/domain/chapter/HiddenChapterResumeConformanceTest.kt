@@ -169,7 +169,9 @@ class HiddenChapterResumeConformanceTest {
                     ),
                 ),
             )
-            val chapterRepository = mockk<NovelChapterRepository> { coEvery { getByNovelId(1L) } returns novelChapters }
+            val chapterRepository = mockk<NovelChapterRepository> {
+                coEvery { getByNovelId(1L, true) } returns novelChapters
+            }
             val novelRepository = mockk<NovelRepository> {
                 byIdsFromById()
                 coEvery { getById(1L) } returns novel(bookmarkedOnly)

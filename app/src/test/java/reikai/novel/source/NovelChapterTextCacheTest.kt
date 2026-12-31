@@ -9,12 +9,15 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.local.LocalNovelSource
+import reikai.util.messagesLogged
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
+import java.io.File
 import kotlin.time.Instant
 
 class NovelChapterTextCacheTest {
@@ -25,6 +28,28 @@ class NovelChapterTextCacheTest {
 
     private val chapterCache = testChapterCache()
     private val cache = testChapterTextCache(chapterCache)
+
+    @Test
+    fun `broken cache entries do not log the JSON input`(@TempDir dir: File) {
+        val marker = "https://example.test/private-chapter"
+        val log = messagesLogged {
+            runTest {
+                val store = testChapterCache(root = dir, scope = backgroundScope)
+                val manga = Chapter.create().copy(mangaId = 1L, url = "/book")
+                store.putPageList(manga, listOf(Page(0, marker)))
+                val file = dir.resolve("chapter_cache/pages").walk().single { it.isFile && marker in it.readText() }
+                file.writeText(file.readText().substringBeforeLast(marker) + marker)
+                store.getPageList(manga) shouldBe null
+
+                val novel = chapter(novelId = 1L)
+                store.putText("${novel.novelId}/${novel.id}/${novel.url}", """{"text":"$marker""")
+                testChapterTextCache(store).get(novel) shouldBe null
+            }
+        }
+        log.any { "Failed to read page list" in it } shouldBe true
+        log.any { "Failed to read cached novel" in it } shouldBe true
+        log.any { marker in it } shouldBe false
+    }
 
     private fun loader(sourceId: String = "s"): NovelChapterTextLoader {
         val source = mockk<NovelSource> {
@@ -42,8 +67,18 @@ class NovelChapterTextCacheTest {
             installer = mockk(relaxed = true),
             preferences = NovelPreferences(InMemoryPreferenceStore()),
             textCache = cache,
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
+    }
+
+    @Test
+    fun `a new chapter at the link of one read before is fetched`() = runTest {
+        val old = chapter(novelId = 1L)
+        val _ = loader().load(own = null, chapter = old)
+        answer = "<p>the next chapter</p>"
+
+        val (html, _) = loader().load(own = null, chapter = old.copy(id = old.id + 1))
+        html shouldBe answer
     }
 
     /** A new loader, as a new reading session builds, so only the disk cache can carry the text over. */

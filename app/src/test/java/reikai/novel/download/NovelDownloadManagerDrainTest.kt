@@ -33,6 +33,8 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
@@ -134,6 +136,7 @@ class NovelDownloadManagerDrainTest {
         coEvery { getById(2L) } returns otherNovel
     }
     private val downloadPreferences = DownloadPreferences(EmittingPreferenceStore())
+    private val guard = reikai.domain.download.openDownloadGuard()
 
     private lateinit var manager: NovelDownloadManager
 
@@ -150,10 +153,11 @@ class NovelDownloadManagerDrainTest {
     private fun newManager(sourceLimit: Int): NovelDownloadManager {
         downloadPreferences.parallelSourceLimit.set(sourceLimit)
         return NovelDownloadManager(
+            fileGuard = guard,
             scope = testAppScope(),
             context = context,
             provider = provider,
-            cache = mockk(relaxed = true) { every { downloadedChapterIds(any(), any()) } returns emptySet() },
+            cache = mockk(relaxed = true) { coEvery { indexedChapterIds(any(), any()) } returns emptySet() },
             chapterRepo = chapterRepo,
             novelRepo = novelRepo,
             sourceManager = sourceManager,
@@ -300,6 +304,27 @@ class NovelDownloadManagerDrainTest {
     }
 
     @Test
+    fun `a response for a previous address never reaches the new chapter file`() = runTest(io) {
+        whileFirstFetchHeld(chapters.take(1)) {
+            coEvery { chapterRepo.getById(10L) } returns chapters[0].copy(url = "/changed")
+        }
+
+        written shouldBe emptyList()
+        manager.queueState.value.single().state shouldBe NovelDownload.State.ERROR
+        savedChapterIds() shouldBe emptyList()
+    }
+
+    @Test
+    fun `a vanished row is not replaced by a stale snapshot at write time`() = runTest(io) {
+        whileFirstFetchHeld(chapters.take(1)) {
+            coEvery { chapterRepo.getById(10L) } returns null
+        }
+
+        written shouldBe emptyList()
+        manager.queueState.value.single().state shouldBe NovelDownload.State.ERROR
+    }
+
+    @Test
     fun `a chapter renamed while its fetch runs is saved under its new name`() = runTest(io) {
         whileFirstFetchHeld(chapters.take(1)) {
             coEvery { chapterRepo.getById(10L) } returns chapters[0].copy(name = "New")
@@ -441,6 +466,29 @@ class NovelDownloadManagerDrainTest {
         advanceUntilIdle()
 
         state shouldBe NovelDownload.State.DOWNLOADING
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `retrying a failed novel download follows only a verified link`(verified: Boolean) = runTest(io) {
+        val old = chapters.last()
+        val next = old.copy(url = "/moved")
+        coEvery { source.parseChapter(old.url) } throws IOException("gone")
+        manager.downloadChapters(listOf(old))
+        val drain = launch { manager.runQueue(onProgress = {}, onError = { _, _, _, _ -> }) }
+        advanceUntilIdle()
+        drain.cancel()
+        manager.queueState.value.single().state shouldBe NovelDownload.State.ERROR
+        coEvery { chapterRepo.getById(old.id) } returns next
+        coEvery { guard.verifiedMove(any(), any(), old.id, old.url, next.url) } returns verified
+        val fetched = mutableListOf<String>()
+        coEvery { source.parseChapter(capture(fetched)) } returns "text"
+        manager.reorderQueue(manager.queueState.value)
+        val retry = launch { manager.runQueue(onProgress = {}, onError = { _, _, _, _ -> }) }
+        advanceUntilIdle()
+        retry.cancel()
+        fetched shouldBe if (verified) listOf(next.url) else emptyList()
+        written shouldBe if (verified) listOf(old.id) else emptyList()
     }
 
     /** Manga's reorder is upstream's updateQueue, which queues every chapter it orders, a failed one included. */

@@ -40,12 +40,13 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -53,10 +54,13 @@ import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.SelectAll
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelRepository
+import reikai.domain.recovery.RecoveryPurge
 import reikai.domain.source.isInstalled
 import reikai.domain.source.sourceVisualName
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.browse.components.NovelSourceIcon
+import reikai.presentation.components.RecoveryPurgeWarning
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.domain.history.repository.HistoryRepository
@@ -68,6 +72,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LazyColumnWithAction
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -95,6 +100,8 @@ fun ClearDatabaseScreen() {
                             verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                         ) {
                             Text(text = stringResource(MR.strings.clear_database_text))
+                            Text(text = stringResource(MR.strings.recovery_database_hint)) // RK
+                            RecoveryPurgeWarning(viewModel.hasRecoveryCopy()) // RK
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
@@ -123,10 +130,28 @@ fun ClearDatabaseScreen() {
                         TextButton(
                             onClick = {
                                 scope.launchUI {
-                                    viewModel.removeMangaBySourceId(keepReadManga)
-                                    viewModel.clearSelection()
-                                    viewModel.hideConfirmation()
-                                    context.toast(MR.strings.clear_database_completed)
+                                    // RK -->
+                                    val result = viewModel.removeMangaBySourceId(keepReadManga)
+                                    when (result) {
+                                        ClearDatabaseViewModel.ClearResult.Cleared,
+                                        ClearDatabaseViewModel.ClearResult.KeptEntries,
+                                        -> {
+                                            viewModel.clearSelection()
+                                            viewModel.hideConfirmation()
+                                            context.toast(
+                                                if (result == ClearDatabaseViewModel.ClearResult.KeptEntries) {
+                                                    MR.strings.recovery_database_kept
+                                                } else {
+                                                    MR.strings.clear_database_completed
+                                                },
+                                            )
+                                        }
+                                        ClearDatabaseViewModel.ClearResult.RecoveryBlocked ->
+                                            context.toast(MR.strings.recovery_purge_failed)
+                                        ClearDatabaseViewModel.ClearResult.Failed ->
+                                            context.toast(MR.strings.internal_error)
+                                    }
+                                    // RK <--
                                 }
                             },
                         ) {
@@ -257,7 +282,7 @@ private fun ClearDatabaseItem(
                 text = name, // RK
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(text = stringResource(MR.strings.clear_database_source_item_count, count))
+            Text(text = pluralStringResource(MR.plurals.clear_database_source_item_count, count.toInt(), count))
         }
         Checkbox(
             checked = isSelected,
@@ -290,6 +315,7 @@ class ClearDatabaseViewModel(
     private val novelRepository: NovelRepository,
     private val novelHistoryRepository: NovelHistoryRepository,
     private val novelSourceManager: NovelSourceManager,
+    private val recoveryPurge: RecoveryPurge,
     // RK <--
 ) : ViewModel() {
 
@@ -331,25 +357,37 @@ class ClearDatabaseViewModel(
         }
     }
 
-    suspend fun removeMangaBySourceId(keepReadManga: Boolean) {
-        val state = state.value as? State.Ready ?: return
-        // Finishes even if the screen is left while it runs
-        appScope.launch {
-            // RK --> guarded: a novel-only selection reaches here with no manga selected, and SQLDelight
-            // renders an empty collection as `IN ()`, which SQLite rejects, crashing the whole clear.
-            if (state.selection.isNotEmpty()) {
-                mangaRepository.deleteNonLibraryManga(state.selection, keepReadManga)
-            }
-            // RK <--
-            historyRepository.deleteResetHistory()
-            // RK --> novel side of the clear; the keep-read toggle covers both content types
-            if (state.novelSelection.isNotEmpty()) {
-                novelRepository.deleteNonLibraryNovels(state.novelSelection, keepReadManga)
-            }
-            novelHistoryRepository.deleteResetNovelHistory()
-            // RK <--
-        }.join()
+    // RK -->
+    fun hasRecoveryCopy(): Boolean = recoveryPurge.hasCopy()
+
+    enum class ClearResult { Cleared, KeptEntries, RecoveryBlocked, Failed }
+
+    suspend fun removeMangaBySourceId(keepReadManga: Boolean): ClearResult {
+        val state = state.value as? State.Ready ?: return ClearResult.Failed
+        // The write survives leaving the screen. Await the result so a failure cannot announce success.
+        return appScope.async {
+            if (!recoveryPurge.purge()) return@async ClearResult.RecoveryBlocked
+            runCatchingCancellable {
+                if (state.selection.isNotEmpty()) {
+                    mangaRepository.deleteNonLibraryManga(state.selection, keepReadManga)
+                }
+                historyRepository.deleteResetHistory()
+                if (state.novelSelection.isNotEmpty()) {
+                    novelRepository.deleteNonLibraryNovels(state.novelSelection, keepReadManga)
+                }
+                novelHistoryRepository.deleteResetNovelHistory()
+                // The screen's collector can still hold the counts from before the deletes.
+                val keptManga = state.selection.isNotEmpty() &&
+                    getSourcesWithNonLibraryManga.subscribe().first().any { it.id in state.selection }
+                val keptNovels = state.novelSelection.isNotEmpty() &&
+                    novelRepository.getSourcesWithNonLibraryNovelAsFlow().first().any {
+                        it.first in state.novelSelection
+                    }
+                if (keptManga || keptNovels) ClearResult.KeptEntries else ClearResult.Cleared
+            }.getOrDefault(ClearResult.Failed)
+        }.await()
     }
+    // RK <--
 
     // RK --> one membership toggle for the manga and the novel selection
     private fun <T> List<T>.toggled(item: T): List<T> = if (item in this) this - item else this + item

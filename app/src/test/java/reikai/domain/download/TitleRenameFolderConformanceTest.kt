@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -34,6 +35,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
 
@@ -51,6 +53,28 @@ class TitleRenameFolderConformanceTest {
 
     @AfterEach
     fun restoreStatics() = unstubUniFileStatics()
+
+    @Test
+    fun `a vetoed source rename keeps both titles readable through the live source`() = runTest {
+        val old = StubSource(1L, "en", "Old")
+        val next = old.copy(name = "New")
+        val provider = DownloadProvider(
+            mockk(),
+            mockk { every { getDownloadsDirectory() } returns UniFile.fromFile(root) },
+            LibraryPreferences(InMemoryPreferenceStore()),
+        )
+        val folder = provider.getSourceDirName(old)
+        File(root, "$folder/One/Chapter 1").mkdirs()
+        File(root, "$folder/Two/Chapter 2").mkdirs()
+        provider.useSourceFolder(old)
+        provider.moveSourceFolder(old, next) { _, _ -> false } shouldBe false
+
+        provider.findMangaDir("One", next)?.findFile("Chapter 1")?.isDirectory shouldBe true
+        provider.findMangaDir("Two", next)?.findFile("Chapter 2")?.isDirectory shouldBe true
+        provider.moveSourceFolder(old, next) { _, _ -> true } shouldBe true
+        provider.findMangaDir("Two", next)?.findFile("Chapter 2")?.isDirectory shouldBe true
+        File(root, folder).exists() shouldBe false
+    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
@@ -113,6 +137,7 @@ class MangaTitleRenameHalf : TitleRenameHalf {
         val manga = Manga.create().copy(id = 1L, source = 1L, title = "Old")
         val sourceFolder = downloads.findFile("src")!!
         val manager = DownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             context = mockk(relaxed = true),
             provider = mockk {
                 coEvery { findMangaDir("Old", any()) } answers { sourceFolder.findFile("Old") }
@@ -149,6 +174,7 @@ class NovelTitleRenameHalf : TitleRenameHalf {
         val novel = Novel.create().copy(id = 1L, source = "src", url = "/n", title = "Old")
         val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
         val manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = mockk(relaxed = true) {
                 every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()

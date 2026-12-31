@@ -86,11 +86,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.data.cache.ChapterCache
 import reikai.data.coil.keptSeedColor
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.download.MangaChapterDownloadActions
@@ -131,6 +131,7 @@ import reikai.domain.reader.isForwardEligible
 import reikai.domain.reader.navigableChapters
 import reikai.domain.reader.neighbourChapters
 import reikai.domain.reader.readerChapterFilters
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.source.SourceKey // RK
 import reikai.domain.source.isInstalled
@@ -163,6 +164,8 @@ import reikai.translate.TranslationRun
 import reikai.translate.TranslationTaps
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
+import reikai.util.endsCaller // RK
+import reikai.util.logFailure // RK
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchUI
@@ -261,6 +264,23 @@ class ReaderViewModel(
     private val askedChapters =
         AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationTaps)
 
+    // Don't start paid work while the activity is still requesting a device.
+    @Volatile
+    private var gpuActive: Boolean? = null
+
+    internal fun rendererInstalled(gpu: Boolean) {
+        val previous = gpuActive
+        if (previous == gpu) return
+        gpuActive = gpu
+        if (previous != null) pageTranslation.reset()
+        followPages(state.value)
+    }
+
+    internal fun onGpuFallback() {
+        state.value.viewerChapters?.currChapter?.let { it.requestedPage = it.pageOnScreen() }
+        rendererInstalled(false)
+    }
+
     val pageTranslation = MangaReaderPages(
         viewModelScope,
         appScope,
@@ -270,6 +290,7 @@ class ReaderViewModel(
         askedChapters,
         chapterTranslation::isSettled,
         devicePages,
+        { gpuActive == true },
         { basePreferences.highQualityRenderer.get() },
     )
 
@@ -293,12 +314,12 @@ class ReaderViewModel(
                 viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
                 withSeriesViewerFlags(getManga.await(manga.id))
             }
-            // A new manga in state builds a new viewer, which gets its chapters only from the event below
+            // An unchanged manga would never trigger followPages to rebuild the plans cleared below.
+            if (state.value.manga == updated) return@launch
             val currChapters = state.value.viewerChapters ?: return@launch
             currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
             pageTranslation.reset()
             mutableState.update { it.copy(manga = updated) }
-            eventChannel.send(Event.ReloadViewerChapters)
         }
     }
 
@@ -382,6 +403,7 @@ class ReaderViewModel(
 
     // Followed while translation is off too, so the switch coming on replans them; an Off plan builds no engine
     private fun followPages(now: State) {
+        if (gpuActive == null) return
         val manga = now.manga ?: return
         val chapters = now.viewerChapters ?: return
         val on = listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter)
@@ -391,9 +413,13 @@ class ReaderViewModel(
         }
     }
 
+    internal val viewerChanges = state.distinctUntilChanged { a, b ->
+        a.manga == b.manga && a.viewerChapters == b.viewerChapters
+    }
+
     init {
         // The chapters on hand, each followed once: its plan, and its pages as they load
-        state.distinctUntilChanged { a, b -> a.manga == b.manga && a.viewerChapters == b.viewerChapters }
+        viewerChanges
             .onEach(::followPages)
             .launchIn(viewModelScope)
     }
@@ -545,6 +571,8 @@ class ReaderViewModel(
             originOf = { it.scanlator },
             ownerOf = { it.mangaId },
             markOf = markOf(),
+            matchOf = { it.match },
+            evidence = unfilteredChapterList ?: chapters,
         )
     }
 
@@ -607,7 +635,7 @@ class ReaderViewModel(
     }
 
     // RK: when the chapter was started reading, on the clock novels share (reikai.domain.reader)
-    private val chapterReadSession = ReadSessionClock()
+    private val chapterReadSession = ReadSessionClock(upsertHistory.activity)
 
     // RK: serializes the progress writes, which outlive the reader, through the rule the novel reader shares
     private val progressWrites = ReaderProgressWrites(appScope)
@@ -630,7 +658,7 @@ class ReaderViewModel(
     // RK --> which overlapping chapter switch may land, and the pick or step Cancel can withdraw. Main thread only.
     private val chapterSwitches = ChapterSwitches()
 
-    private class ExplicitLoad(val ticket: Long, val chapterId: Long)
+    private class ExplicitLoad(val ticket: Long, val chapterId: Long, val period: ReadingActivity.Period)
 
     private var explicitLoad: ExplicitLoad? = null
 
@@ -648,9 +676,9 @@ class ReaderViewModel(
 
     // RK: every chapter of the whole merge group as stored now, so the duplicate-read pass reaches the
     // stitch's copies on sibling sources too; for an unmerged manga this is just its own chapters.
-    private suspend fun groupChapters(): List<Chapter> =
+    private suspend fun groupChapters(applyScanlatorFilter: Boolean = false): List<Chapter> =
         (mergedGroup?.mangaById?.keys ?: setOf(manga!!.id))
-            .flatMap { getChaptersByMangaId.await(it, applyScanlatorFilter = false) }
+            .flatMap { getChaptersByMangaId.await(it, applyScanlatorFilter) }
 
     /**
      * Chapter list for the active manga. Loaded by [init].
@@ -676,9 +704,19 @@ class ReaderViewModel(
     suspend fun awaitChapterLists() = chapterListsLoaded.await()
 
     // RK: the group's merged list with each chapter as the copy an open reads, the list paging walks.
-    private fun groupAsOpened(group: MergedChapterProvider.Group): List<Chapter> =
-        copiesToOpen?.inPlaceOf(group.chapters) { copy, row -> copy.copy(sourceOrder = row.sourceOrder) }
-            ?: group.chapters
+    private fun groupAsOpened(group: MergedChapterProvider.Group): List<Chapter> {
+        val copies = copiesToOpen ?: return group.chapters
+        val keepPlace = { copy: Chapter, row: Chapter -> copy.copy(sourceOrder = row.sourceOrder) }
+        return copies.continuingParts(
+            copies.inPlaceOf(group.chapters, keepPlace),
+            chapterId,
+            coverage = { it.match.coverage },
+            identity = { ChapterIdentity(it.name, it.chapterNumber, it.match) },
+            edition = { it.mangaId to it.scanlators },
+            started = { it.read || it.lastPageRead > 0 },
+            keepPlace = keepPlace,
+        )
+    }
 
     private suspend fun buildChapterList(applyReadFilter: Boolean): List<ReaderChapter> {
         val manga = manga!!
@@ -711,7 +749,9 @@ class ReaderViewModel(
             ?: error("Requested chapter of id $chapterId not found in chapter list")
         // RK: before the skip filters and the hidden pass, which drop chapters the series still has, and off every
         // source's, since a copy joined to another's row is no missing number
-        val gapPresent = (if (sourceScoped) chapters else mergedGroup?.pooledChapters ?: chapters).gapPresent()
+        val gapPresent = getUnfilteredChapterList()
+            .filter { !sourceScoped || it.mangaId == manga.id }
+            .gapPresent()
 
         // RK: asked once, so the skip filters and the duplicate pass below keep the same copy of a chapter
         val isForwardEligible = forwardEligibility(chapters)
@@ -846,11 +886,17 @@ class ReaderViewModel(
                 downloadTargets = group.downloadTargets(mergeScope, pooled) { sourceManager.isInstalled(it.source) }
                 if (mergeScope.copiesIn(group.stitch).isNotEmpty()) {
                     val onDisk = downloadManager.downloadedChapterIds(pooled) { group.mangaById.getValue(it.mangaId) }
-                    val copies = CopyToOpen(mergeScope, pooled, group.stitch, { it.id }, onDisk, downloadTargets)
+                    val copies = CopyToOpen(
+                        mergeScope,
+                        pooled,
+                        group.stitch,
+                        { it.id },
+                        onDisk,
+                        downloadTargets,
+                        pinnedId = chapterId.takeIf { launchPageIndex != null || restorePending },
+                    )
                     copiesToOpen = copies
-                    // A launch page or a restored one indexes the chapter it names, which another source
-                    // pages differently
-                    if (launchPageIndex == null && !restorePending) chapterId = copies.idOf(chapterId)
+                    chapterId = copies.idOf(chapterId)
                 }
                 loader = MergedChapterLoader(
                     context,
@@ -890,7 +936,7 @@ class ReaderViewModel(
                 //     are resolved there too) rather than mixing it with the skip-filtered set.
                 loadChapter(loader!!, fullChapterList.first { chapterId == it.chapter.id })
             } catch (e: Throwable) {
-                if (e is CancellationException) {
+                if (e.endsCaller()) { // RK
                     throw e
                 }
                 mutableState.update { it.copy(initError = e) }
@@ -909,7 +955,7 @@ class ReaderViewModel(
         // RK: the token of the page switch this load serves, or null for a pick, a step or the first open.
         pageSwitch: Long? = null,
         // RK: the ticket of the pick or step this load serves, which lands only while it is the latest
-        explicit: Long? = null,
+        explicit: ExplicitLoad? = null,
     ): ViewerChapters? { // RK: null when the load did not land
         loader.loadChapter(chapter)
 
@@ -936,7 +982,7 @@ class ReaderViewModel(
             // neighbour of the live set. The references run out here, once, since update re-runs its
             // block whenever a background write lands first.
             if (pageSwitch != null && !chapterSwitches.isLatest(pageSwitch)) return@withUIContext null
-            if (explicit != null && !chapterSwitches.isLatestExplicit(explicit)) {
+            if (explicit != null && !chapterSwitches.isLatestExplicit(explicit.ticket)) {
                 keepWithdrawnFetch(chapter)
                 return@withUIContext null
             }
@@ -944,7 +990,8 @@ class ReaderViewModel(
             // history and the read clock alone
             val departed = if (explicit != null) getCurrentChapter() else null
             if (departed != null) flushProgress()
-            val history = departed?.let(::takeReadTime)
+            val period = explicit?.period ?: upsertHistory.activity.current
+            val history = departed?.let { takeReadTime(it, period) }
             // Past the check, so an overtaken switch can't cancel the live chapter's preload for its own
             preloadNextChapterAfter(newChapters)
             // Add new references first to avoid unnecessary recycling
@@ -963,29 +1010,34 @@ class ReaderViewModel(
                 applyReadHold()
             }
             chapterToDownload = cancelQueuedDownloads(newChapters.currChapter)
-            Landed(history)
+            Landed(history, period)
         } ?: return null
-        departedHistory.history?.let { writeHistory(it) }
+        departedHistory.history?.let { writeHistory(it, departedHistory.period) }
         return newChapters
         // RK <--
     }
 
     // RK --> a landed load and the history row of the chapter it left, if it left one
-    private class Landed(val history: Pair<Long, HistoryUpdate>?)
+    private class Landed(val history: Pair<Long, HistoryUpdate>?, val period: ReadingActivity.Period)
 
     // The history row of [readerChapter] with its time read, taken from the clock as a step lands, without
     // suspending; whether incognito keeps it out is asked once the landing is decided
-    private fun takeReadTime(readerChapter: ReaderChapter): Pair<Long, HistoryUpdate> {
+    private fun takeReadTime(
+        readerChapter: ReaderChapter,
+        period: ReadingActivity.Period,
+    ): Pair<Long, HistoryUpdate> {
         val endTime = Clock.System.now()
-        val update = HistoryUpdate(readerChapter.chapter.id, endTime, chapterReadSession.take(endTime))
+        val update = HistoryUpdate(readerChapter.chapter.id, endTime, chapterReadSession.take(period))
         return readerChapter.chapter.mangaId to update
     }
 
-    private suspend fun writeHistory(departed: Pair<Long, HistoryUpdate>) {
+    private suspend fun writeHistory(departed: Pair<Long, HistoryUpdate>, period: ReadingActivity.Period) {
         val (mangaId, update) = departed
         if (incognito.of(mangaId)) return
-        upsertHistory.await(update)
-        readingLog.record(ContentType.MANGA, update.chapterId, update.readAt, update.sessionReadDuration)
+        period.write {
+            upsertHistory.await(update)
+            readingLog.record(ContentType.MANGA, update.chapterId, update.readAt, update.sessionReadDuration)
+        }
     }
 
     // A withdrawn pick or step fetched its chapter anyway. A neighbour of the chapter on screen is handed
@@ -1030,20 +1082,21 @@ class ReaderViewModel(
      */
     private fun loadNewChapter(chapter: ReaderChapter, pageSwitch: Long) { // RK: ChapterSwitches token
         val loader = loader ?: return chapterSwitches.finish(pageSwitch)
+        val period = upsertHistory.activity.current // RK
 
         viewModelScope.launchIO {
-            logcat { "Loading ${chapter.chapter.url}" }
+            logcat { "Loading ${chapter.chapter.id}" }
 
-            updateHistory()
+            updateHistory(period) // RK
             restartReadTimer()
 
             try {
                 loadChapter(loader, chapter, pageSwitch) // RK: ChapterSwitches token
             } catch (e: Throwable) {
-                if (e is CancellationException) {
+                if (e.endsCaller()) { // RK
                     throw e
                 }
-                logcat(LogPriority.ERROR, e)
+                logFailure(e) { "Chapter load failed" } // RK
             }
             // RK: ended either way, so a failed switch is asked for again by the next page in that chapter.
             withUIContext { chapterSwitches.finish(pageSwitch) }
@@ -1053,23 +1106,27 @@ class ReaderViewModel(
     /**
      * Called when the user is going to load the prev/next chapter through the toolbar buttons.
      */
-    private suspend fun loadAdjacent(chapter: ReaderChapter): Boolean { // RK: whether it landed
+    // RK: capture the history period before a slow load can outlive a clear.
+    private suspend fun loadAdjacent(
+        chapter: ReaderChapter,
+        period: ReadingActivity.Period = upsertHistory.activity.current,
+    ): Boolean {
         val loader = loader ?: return false // RK
 
-        logcat { "Loading adjacent ${chapter.chapter.url}" }
+        logcat { "Loading adjacent ${chapter.chapter.id}" }
 
         // RK -->
         // A pick or a step outranks any switch a page asked for before it, see ChapterSwitches. The read
         // clock holds while it fetches; the chapter left is stamped into history only when it lands.
-        val ticket = withUIContext {
-            chapterSwitches.beginExplicit().also {
-                explicitLoad = ExplicitLoad(it, chapter.chapter.id)
+        val request = withUIContext {
+            ExplicitLoad(chapterSwitches.beginExplicit(), chapter.chapter.id, period).also {
+                explicitLoad = it
                 loadHeld = true
                 applyReadHold()
             }
         }
         var landed = false
-        reportExplicitLoad(ticket, chapter.chapter.id, fromSource = false, isReload = false) {
+        reportExplicitLoad(request.ticket, chapter.chapter.id, fromSource = false, isReload = false) {
             // A finished chapter opens at its start, the gate ChapterLoader applies when it loads one.
             // Reset because the same instance serves the whole session, so the field still holds the
             // page it was last on. Only here: paging back into it must keep the page on screen. Before the
@@ -1078,7 +1135,7 @@ class ReaderViewModel(
             if (!ReaderResume.keepsPosition(chapter.chapter.read, readerPreferences.preserveReadingPosition.get())) {
                 chapter.requestedPage = 0
             }
-            landed = withIOContext { loadChapter(loader, chapter, explicit = ticket) } != null
+            landed = withIOContext { loadChapter(loader, chapter, explicit = request) } != null
         }
         return landed
         // RK <--
@@ -1109,10 +1166,10 @@ class ReaderViewModel(
         try {
             load()
         } catch (e: Throwable) {
-            if (e is CancellationException) {
+            if (e.endsCaller()) { // RK
                 throw e
             }
-            logcat(LogPriority.ERROR, e)
+            logFailure(e) { "Adjacent chapter load failed" } // RK
             val failure = AdjacentLoadFailure(
                 chapterId,
                 describeFailure(e),
@@ -1212,10 +1269,10 @@ class ReaderViewModel(
         // RK <--
         val loader = loader ?: return
         try {
-            logcat { "Preloading ${chapter.chapter.url}" }
+            logcat { "Preloading ${chapter.chapter.id}" }
             loader.loadChapter(chapter)
         } catch (e: Throwable) {
-            if (e is CancellationException) {
+            if (e.endsCaller()) { // RK
                 throw e
             }
             preloadFailures.record(chapterId, SystemClock.elapsedRealtime(), e.message) // RK
@@ -1266,7 +1323,7 @@ class ReaderViewModel(
 
         // RK: compared with a switch still loading too, not only the active chapter, see ChapterSwitches.
         chapterSwitches.requestFromPage(selectedChapter.chapter.id, getCurrentChapter()?.chapter?.id)?.let {
-            logcat { "Setting ${selectedChapter.chapter.url} as active" }
+            logcat { "Setting ${selectedChapter.chapter.id} as active" }
             loadNewChapter(selectedChapter, it)
         }
 
@@ -1315,7 +1372,7 @@ class ReaderViewModel(
                 ?.takeIf { chapters -> chapters.any { c -> c.id == nextChapter.id } }
             // RK: read answered from the group as stored now, as the novel reader does: the chapters loaded
             // at open miss what this session marked read since, which would be queued again.
-            val readNow = mergedGroup?.takeIf { it.isMerged }?.let { groupChapters() }
+            val readNow = mergedGroup?.takeIf { it.isMerged }?.let { groupChapters(applyScanlatorFilter = true) }
             val chaptersToDownload = if (opened != null) {
                 // Sorted the way the reader itself pages, not by stitch position: a group sorted by
                 // upload date or by name otherwise queues chapters the reader never steps into next.
@@ -1499,7 +1556,7 @@ class ReaderViewModel(
     // RK <--
 
     fun restartReadTimer() {
-        chapterReadSession.start(Clock.System.now()) // RK
+        chapterReadSession.start() // RK
     }
 
     // RK --> time with the menu open is not reading
@@ -1508,7 +1565,7 @@ class ReaderViewModel(
         applyReadHold()
     }
 
-    private fun applyReadHold() = chapterReadSession.hold(menuHeld || loadHeld, Clock.System.now())
+    private fun applyReadHold() = chapterReadSession.hold(menuHeld || loadHeld)
     // RK <--
 
     // RK: the host calls this on pause, so a kill cannot drop the page the reader settled on
@@ -1519,25 +1576,19 @@ class ReaderViewModel(
      */
     fun saveHistory() {
         // Immediate so the read time is taken when the reader pauses
-        appScope.launch(Dispatchers.Main.immediate) { updateHistory() }
+        val period = upsertHistory.activity.current // RK
+        appScope.launch(Dispatchers.Main.immediate) { updateHistory(period) } // RK
     }
 
     /**
      * Saves the chapter last read history if incognito mode isn't on.
      */
-    private suspend fun updateHistory() {
-        getCurrentChapter()?.let { readerChapter ->
-            if (incognito.of(readerChapter.chapter.mangaId)) return@let // RK
-
-            val chapterId = readerChapter.chapter.id
-            val endTime = Clock.System.now()
-            // RK: read and cleared in one step before the save awaits (mihon 553762fae)
-            val sessionReadDuration = chapterReadSession.take(endTime)
-
-            upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
-            readingLog.record(ContentType.MANGA, chapterId, endTime, sessionReadDuration) // RK
-        }
+    // RK -->
+    private suspend fun updateHistory(period: ReadingActivity.Period) {
+        val chapter = getCurrentChapter() ?: return
+        writeHistory(takeReadTime(chapter, period), period)
     }
+    // RK <--
 
     /**
      * Called from the activity to load and set the next chapter as active.
@@ -1591,7 +1642,7 @@ class ReaderViewModel(
         return try {
             source.getChapterUrl(chapter.toSChapter())
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
+            logFailure(e) { "Chapter link lookup failed" } // RK
             null
         }
     }
@@ -1712,17 +1763,11 @@ class ReaderViewModel(
             val updatedManga = withSeriesViewerFlags(getManga.await(manga.id)) // RK
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
-                // RK: the update below re-emits this same ViewerChapters instance, which the
-                // distinctUntilChanged in front of both the stamping collector above and the
-                // activity's viewerChapters collector swallows. So the event sent afterwards is the
-                // only thing that reaches the viewer, and the page has to be stamped by hand here
-                // because the collector that normally does it never runs.
-                // Save current page
+                // RK: replacing the viewer reuses the chapter, so stamp the page before publishing the mode.
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.pageOnScreen() // RK
 
                 mutableState.update { it.copy(manga = updatedManga) }
-                eventChannel.send(Event.ReloadViewerChapters)
             }
         }
     }
@@ -1755,14 +1800,12 @@ class ReaderViewModel(
             val updatedManga = withSeriesViewerFlags(getManga.await(manga.id)) // RK
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
-                // RK: same re-emit and hand-stamp as setMangaReadingMode, for the same reason.
-                // Save current page
+                // RK: preserve the page on replacement as in setMangaReadingMode.
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.pageOnScreen() // RK
 
                 mutableState.update { it.copy(manga = updatedManga) }
                 eventChannel.send(Event.SetOrientation(getMangaOrientation()))
-                eventChannel.send(Event.ReloadViewerChapters)
             }
         }
     }
@@ -1839,6 +1882,7 @@ class ReaderViewModel(
     fun loadNewChapterFromDialog(chapter: Chapter) {
         // RK: on Main, as a step is: loadAdjacent takes its ticket and resets requestedPage, both main-thread
         // state, and moves its own load to IO
+        val period = upsertHistory.activity.current // RK
         viewModelScope.launch {
             // RK: resolve against the sheet's list, so tapping an already-read chapter actually opens it
             // instead of silently doing nothing when skip-read has removed it from the navigation list.
@@ -1847,7 +1891,7 @@ class ReaderViewModel(
                     val failure = AdjacentLoadFailure(chapter.id, null, false)
                     it.copy(adjacentLoadFailure = failure)
                 }
-            val _ = loadAdjacent(newChapter)
+            val _ = loadAdjacent(newChapter, period) // RK
         }
     }
 
@@ -1887,10 +1931,12 @@ class ReaderViewModel(
         }
     }
 
-    /** Whether any source's copy of [chapterId] is bookmarked, read fresh: the copies the reader does
-     *  not list live only in the database. */
+    /** Read the bookmark fresh, counting siblings only from the group's filtered pool. */
     private suspend fun isBookmarkedInGroup(chapterId: Long): Boolean =
-        groupCopyIds(setOf(chapterId)).any { getChapter.await(it)?.bookmark == true }
+        groupCopyIds(setOf(chapterId)).any { id ->
+            getChapter.await(id)?.bookmark == true &&
+                (id == chapterId || mergedGroup?.pooledChapters?.any { it.id == id } == true)
+        }
 
     /**
      * The group's read, bookmarked and on-disk answer for the chapter sheet's [rows]. The group's
@@ -1898,14 +1944,8 @@ class ReaderViewModel(
      * marked since, and a copy the sheet does not list is only in the database.
      */
     suspend fun sheetFlags(rows: List<Chapter>): GroupChapterFlags<Chapter> {
-        val members = mergedGroup?.takeIf { it.isMerged }?.mangaById?.keys
-            ?: return groupFlags(rows, pooled = rows)
-        return groupFlags(
-            rows,
-            pooled = members.flatMap {
-                getChaptersByMangaId.await(it, applyScanlatorFilter = true)
-            },
-        )
+        val pooled = if (mergedGroup?.isMerged == true) groupChapters(applyScanlatorFilter = true) else rows
+        return groupFlags(rows, pooled = pooled)
     }
 
     // RK --> each sheet row's stored page count, read fresh because the chapters the reader holds carry the
@@ -1956,10 +1996,9 @@ class ReaderViewModel(
         appScope.launch {
             val chapters = rowDownloadChapters(action, picked, downloadCopiesOf(picked)) { it.id }
             chapterDownloadActions.run(action, chapters) {
-                // The copies this session's rows count as downloaded: every source's in group scope,
-                // the chapters' own in source scope.
-                val copies = mergeScope.copiesOf(picked.mapTo(HashSet()) { it.id }, mergedGroup?.stitch.orEmpty())
-                getUnfilteredChapterList().filter { it.id in copies }.ifEmpty { picked }
+                mergeScope.withCopiesOf(picked, { it.id }, mergedGroup?.stitch.orEmpty()) { wanted ->
+                    groupChapters(applyScanlatorFilter = true).filter { it.id in wanted }
+                }
             }
         }
     }
@@ -2040,7 +2079,7 @@ class ReaderViewModel(
                 eventChannel.send(if (copyToClipboard) Event.CopyImage(uri) else Event.ShareImage(uri, page))
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.ERROR, e)
+                logFailure(e) { "Page share failed" } // RK
             }
         }
     }
@@ -2148,6 +2187,7 @@ class ReaderViewModel(
             originOf = { it.scanlator },
             ownerOf = { it.mangaId },
             markOf = markOf(),
+            matchOf = { it.match },
         )
     // RK <--
 

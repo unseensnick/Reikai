@@ -46,6 +46,9 @@ object NovelChapterFlags {
     const val DISPLAY_NUMBER = 0x00100000L
     const val DISPLAY_MASK = 0x00100000L
 
+    // Chapter thumbnails (bit 21), on manga's bit. It follows DISPLAY_LOCAL as the title display does.
+    const val THUMBNAIL_MASK = 0x00200000L
+
     // Local-override bits: when set, the novel uses its own sort, filter or title display instead of the
     // global default. Each setting has its own, so changing one leaves the others following the default.
     const val SORT_LOCAL = 0x01000000L
@@ -64,6 +67,8 @@ val Novel.bookmarkedFilter: Long get() = chapterFlags and NovelChapterFlags.BOOK
 val Novel.downloadedFilter: Long get() = chapterFlags and NovelChapterFlags.DOWNLOADED_MASK
 val Novel.hideChapterTitles: Boolean
     get() = chapterFlags and NovelChapterFlags.DISPLAY_MASK == NovelChapterFlags.DISPLAY_NUMBER
+val Novel.showChapterThumbnail: Boolean
+    get() = chapterFlags and NovelChapterFlags.THUMBNAIL_MASK != 0L
 val Novel.usesLocalSort: Boolean
     get() = chapterFlags and NovelChapterFlags.SORT_LOCAL_MASK == NovelChapterFlags.SORT_LOCAL
 val Novel.usesLocalFilter: Boolean
@@ -85,6 +90,8 @@ fun Novel.effectiveDownloadedFilter(prefs: NovelPreferences): Long =
 
 fun Novel.effectiveHideChapterTitles(prefs: NovelPreferences): Boolean =
     if (usesLocalDisplay) hideChapterTitles else prefs.defaultChapterHideTitles().get()
+fun Novel.effectiveShowChapterThumbnail(prefs: NovelPreferences): Boolean =
+    if (usesLocalDisplay) showChapterThumbnail else prefs.defaultChapterThumbnail().get()
 
 /**
  * [flags] written before [NovelChapterFlags.DISPLAY_LOCAL] existed, when the sort's local bit also chose

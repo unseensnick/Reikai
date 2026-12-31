@@ -23,14 +23,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
@@ -139,6 +136,7 @@ class ExtensionsViewModel(
             extension.kind.novelSourceId(source.id)?.let(SourceKey::Novel) ?: SourceKey.Manga(source.id)
         },
         install = { onStep ->
+            removeDownloadState(extension)
             extensionManager.updateExtension(extension).onEach(onStep).firstOrNull { it.isCompleted() }
                 ?: InstallStep.Idle
         },
@@ -168,12 +166,17 @@ class ExtensionsViewModel(
         currentDownloads.update { it - extension.pkgName }
     }
 
-    private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) =
-        this
-            .onEach { installStep -> addDownloadState(extension, installStep) }
-            .takeWhile { installStep -> installStep != InstallStep.Installed }
-            .onCompletion { removeDownloadState(extension) }
-            .collect()
+    // RK --> the installer reports a terminal value without closing its StateFlow.
+    private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) {
+        var end: InstallStep? = null
+        try {
+            end = onEach { addDownloadState(extension, it) }.firstOrNull { it.isCompleted() }
+        } finally {
+            // Retry needs the message, but it must be able to start a new job for this package.
+            if (end !is InstallStep.Error) removeDownloadState(extension)
+        }
+    }
+    // RK <--
 
     fun uninstallExtension(extension: Extension.Installed) {
         extensionManager.uninstallExtension(extension)

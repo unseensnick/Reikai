@@ -66,6 +66,7 @@ class GroupTrackSubscriptionConformanceTest {
                 every { subscribe(SIBLING) } returns flowOf(listOf(mangaTrack()))
             },
             MangaMergeManager(repository(type.contentType), preferences, onMerged = {}) {},
+            { null },
         ).subscribe(OPEN).map { it.map(Track::trackerId) }
         Type.NOVEL -> GetNovelTracks(
             mockk<NovelTrackRepository> {

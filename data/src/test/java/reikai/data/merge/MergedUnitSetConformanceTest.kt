@@ -5,7 +5,6 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -19,7 +18,7 @@ import tachiyomi.data.DatabaseBindings
 
 /**
  * Every reader of a merged group's counted copies must leave out the same ones: a copy on a member
- * outside the library, and on manga one an excluded scanlator hides. The group counts, the recents
+ * outside the library, and one an excluded scanlator hides. The group counts, the recents
  * unread filter, the download units and a chapter's copies are asked about one fixture, so a reader
  * that drifts from the shared definition fails here. Entries 1 and 2 are in the library, entry 3 is
  * not; chapter 10 is entry 1's copy of the group's one merged chapter, and the other copy is the
@@ -71,9 +70,8 @@ class MergedUnitSetConformanceTest {
     @ParameterizedTest
     @EnumSource(names = ["MANGA", "NOVELS"])
     fun `a copy an excluded scanlator hides is counted by no reader`(type: ContentType) = runTest {
-        assumeTrue(type == ContentType.MANGA, "novels have no scanlators to exclude")
         val group = stitchedGroup(type, otherCopy = 20L, otherOwner = 2L)
-        driver.execute(null, "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (2, 'hidden')", 0).await()
+        excludeSecondCopy(type)
 
         answers(type, group) shouldBe Answers(1, setOf(1L, 2L), setOf(1L), setOf(10L))
     }
@@ -99,9 +97,8 @@ class MergedUnitSetConformanceTest {
     @ParameterizedTest
     @EnumSource(names = ["MANGA", "NOVELS"])
     fun `both download reads leave out a copy an excluded scanlator hides`(type: ContentType) = runTest {
-        assumeTrue(type == ContentType.MANGA, "novels have no scanlators to exclude")
         stitchedGroup(type, otherCopy = 20L, otherOwner = 2L)
-        driver.execute(null, "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (2, 'hidden')", 0).await()
+        excludeSecondCopy(type)
 
         downloadOwnersByPath(type, setOf(1L, 2L)) shouldBe listOf(setOf(1L), setOf(1L))
     }
@@ -138,6 +135,14 @@ class MergedUnitSetConformanceTest {
         )
     }
 
+    private suspend fun excludeSecondCopy(type: ContentType) {
+        val sql = when (type) {
+            ContentType.NOVELS -> "INSERT INTO novel_excluded_scanlator(novel_id, scanlator) VALUES (2, 'hidden')"
+            else -> "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (2, 'hidden')"
+        }
+        driver.execute(null, sql, 0).await()
+    }
+
     /** Entries 1, 2 and 3 grouped, with chapter 10 and [otherCopy] stitched as one merged chapter. */
     private suspend fun stitchedGroup(type: ContentType, otherCopy: Long, otherOwner: Long): Long {
         val novels = type == ContentType.NOVELS
@@ -155,12 +160,12 @@ class MergedUnitSetConformanceTest {
             driver.execute(null, entry, 0).await()
         }
         listOf(Triple(10L, 1L, 0), Triple(otherCopy, otherOwner, 1)).forEach { (chapter, owner, read) ->
+            val scanlator = if (chapter == 10L) "NULL" else "'hidden'"
             val row = if (novels) {
                 "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
-                    "chapter_number, source_order, date_fetch, date_upload) VALUES " +
-                    "($chapter, $owner, 'u$chapter', 'c$chapter', $read, 0, 0, 1.0, 0, 0, 0)"
+                    "chapter_number, source_order, date_fetch, date_upload, scanlator) VALUES " +
+                    "($chapter, $owner, 'u$chapter', 'c$chapter', $read, 0, 0, 1.0, 0, 0, 0, $scanlator)"
             } else {
-                val scanlator = if (chapter == 10L) "NULL" else "'hidden'"
                 "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
                     "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
                     "remote_date_upload, remote_memo) VALUES ($chapter, $owner, 'u$chapter', 'c$chapter', " +

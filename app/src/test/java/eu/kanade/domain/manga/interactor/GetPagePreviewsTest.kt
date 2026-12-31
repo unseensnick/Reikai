@@ -5,11 +5,14 @@ import eu.kanade.tachiyomi.data.cache.PagePreviewCache
 import eu.kanade.tachiyomi.source.PagePreviewInfo
 import eu.kanade.tachiyomi.source.PagePreviewPage
 import eu.kanade.tachiyomi.source.PagePreviewSource
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -100,6 +103,28 @@ class GetPagePreviewsTest {
         runCurrent()
 
         results.links() shouldBe listOf(listOf("A"))
+    }
+
+    @Test
+    fun `a missing extension class fails the list without caching the failure`() = runTest {
+        val previews = getPagePreviews(cache())
+        val missing = NoClassDefFoundError("missing extension class")
+        val broken = mockk<PagePreviewSource> {
+            coEvery { getPagePreviewList(any(), any(), 1) } throws missing
+        }
+
+        previews.subscribe(manga, broken, 1).first() shouldBe GetPagePreviews.Result.Error(missing)
+        val retry = previews.subscribe(manga, source("A"), 1).first()
+        (retry as GetPagePreviews.Result.Success).pagePreviews.single().imageUrl shouldBe "A"
+    }
+
+    @Test
+    fun `cancelling a preview request stops the load`() = runTest {
+        val cancelled = mockk<PagePreviewSource> {
+            coEvery { getPagePreviewList(any(), any(), 1) } throws CancellationException("stopped")
+        }
+
+        shouldThrow<CancellationException> { getPagePreviews(cache()).subscribe(manga, cancelled, 1).first() }
     }
 
     private companion object {

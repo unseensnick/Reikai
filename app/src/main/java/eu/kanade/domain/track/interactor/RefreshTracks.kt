@@ -44,6 +44,7 @@ class RefreshTracks(
                                 reread = { getTracks.awaitOne(it)?.toDbTrack() },
                             ) { row ->
                                 val title = row.titleKey
+                                val previous = row.last_chapter_read
                                 val refreshed = service!!.refresh(row)
                                 val updatedTrack = refreshed.toDomainTrack()!!
                                 delayedTrackingStore.settled {
@@ -52,7 +53,12 @@ class RefreshTracks(
                                 }
                                 // the row's own manga, since a group row may sit on a sibling source and a
                                 // server's chapter numbers belong to the source it serves
-                                syncChapterProgressWithTrack.await(updatedTrack.mangaId, updatedTrack, service)
+                                syncChapterProgressWithTrack.await(
+                                    updatedTrack.mangaId,
+                                    updatedTrack,
+                                    service,
+                                    previous,
+                                )
                             }
                             // RK <--
                             null

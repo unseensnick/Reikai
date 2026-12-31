@@ -15,6 +15,8 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.sourcePreferences
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -28,7 +30,10 @@ class Kavita(
     private val json: Json,
     private val sourceManager: Lazy<SourceManager>,
 ) : BaseTracker(8L, "Kavita", dependencies),
-    EnhancedTracker {
+    EnhancedTracker,
+    ChapterReporting { // RK
+
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.DECIMAL // RK
 
     companion object {
         const val UNREAD = 1L
@@ -100,7 +105,11 @@ class Kavita(
         saveCredentials("user", "pass")
     }
 
-    override fun getAcceptedSources() = listOf("eu.kanade.tachiyomi.extension.all.kavita.Kavita")
+    override fun getAcceptedSources() = listOf(
+        7266875667263635239L, // Kavita (1)
+        3764816291200082561L, // Kavita (2)
+        778637366235559582L, // Kavita (3)
+    )
 
     override suspend fun match(manga: Manga): TrackSearch? =
         try {
@@ -119,8 +128,8 @@ class Kavita(
             null
         }
 
-    fun loadOAuth() {
-        val oauth = OAuth()
+    fun loadOAuth(apiUrl: String) {
+        val oauth = authentications ?: OAuth()
         for (id in 1..3) {
             val authentication = oauth.authentications[id - 1]
             val sourceId by lazy {
@@ -142,6 +151,7 @@ class Kavita(
                 // Source not configured. Skip
                 continue
             }
+            if (prefApiUrl != apiUrl) continue
 
             val token = api.getNewToken(apiUrl = prefApiUrl, apiKey = prefApiKey)
             if (token.isNullOrEmpty()) {
@@ -149,8 +159,8 @@ class Kavita(
                 continue
             }
 
-            authentication.apiUrl = prefApiUrl
             authentication.jwtToken = token
+            authentication.apiUrl = prefApiUrl
         }
         authentications = oauth
     }

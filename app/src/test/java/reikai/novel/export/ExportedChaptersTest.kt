@@ -41,8 +41,8 @@ class ExportedChaptersTest {
         val opened = mutableListOf<String>()
         val rows = chapters.split(",").mapIndexed { i, name -> chapter(i.toLong(), name) }
         val texts = mockk<NovelDownloadedTexts> {
-            coEvery { storedText(any(), any()) } answers {
-                when (val name = firstArg<NovelChapter>().name) {
+            every { reader(any(), any()) } returns { chapter ->
+                when (val name = chapter.name) {
                     "gone" -> null
                     "unreadable" -> throw IOException()
                     else -> name

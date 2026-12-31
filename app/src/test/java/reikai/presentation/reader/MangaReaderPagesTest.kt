@@ -267,6 +267,7 @@ class MangaReaderPagesTest {
 
     // Whether the high quality renderer draws the pages
     private var highQuality = true
+    private var rendererOn = false
 
     // An engine that started charging after its chapter was planned, as a key typed meanwhile makes it
     private var chargingNow = false
@@ -443,6 +444,7 @@ class MangaReaderPagesTest {
             { recordedWhole },
             devicePages,
             { highQuality },
+            { rendererOn },
             StandardTestDispatcher(testScheduler),
         )
     }
@@ -1379,6 +1381,34 @@ class MangaReaderPagesTest {
     }
 
     @Test
+    fun `switching to classic cancels pending translation and replans the open chapter`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator()
+        val gate = CompletableDeferred<Unit>()
+        var waiting = false
+        var delivered = false
+        coEvery { translator.part(any(), any(), any(), any(), any()) } coAnswers {
+            waiting = true
+            gate.await()
+            delivered = true
+            MangaPart(secondArg(), "page", "k", "r", 1000, 1400, read = arg(3))
+        }
+        val translation = pages(translator, scope)
+        val open = listOf(chapter(pages = 2))
+        translation.follow(open) { Manga.create() }
+        advanceUntilIdle()
+        waiting shouldBe true
+        highQuality = false
+        translation.reset()
+        translation.follow(open) { Manga.create() }
+        gate.complete(Unit)
+        advanceUntilIdle()
+        delivered shouldBe false
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER)
+        scope.cancel()
+    }
+
+    @Test
     fun `on the classic renderer a chapter reads no page and says the high quality renderer shows them`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         highQuality = false
@@ -1389,6 +1419,20 @@ class MangaReaderPagesTest {
 
         (translation.statusOf(7).first() to partsMade) shouldBe
             (TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER) to emptyList<Int>())
+        scope.cancel()
+    }
+
+    @Test
+    fun `a high quality renderer that is on but not working is not named as one to turn on`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        highQuality = false
+        rendererOn = true
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.RENDERER_FAILED)
         scope.cancel()
     }
 

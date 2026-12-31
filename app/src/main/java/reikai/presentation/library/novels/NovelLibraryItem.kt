@@ -45,6 +45,8 @@ fun LibraryNovel.toLibraryItem(
         notes = n.notes,
         nextUpdate = n.nextUpdate,
         fetchInterval = n.fetchInterval,
+        // The other titles the source gives, which search reads
+        details = n.details,
     )
     val libraryManga = LibraryManga(
         manga = synthetic,

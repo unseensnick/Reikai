@@ -129,7 +129,12 @@ private fun Extension.toRow(
         needsAttention = this is Extension.Loaded && isObsolete,
         searchTerms = searchTerms(),
         searchIds = searchIds(),
-        payload = ExtensionUiModel.Item(this, downloads[pkgName] ?: InstallStep.Idle),
+        payload = ExtensionUiModel.Item(
+            this,
+            downloads[pkgName]?.takeUnless {
+                section == ExtensionSection.Installed && it is InstallStep.Error
+            } ?: InstallStep.Idle,
+        ),
         listing = (this as? Extension.Available)?.store?.indexUrl,
     )
 

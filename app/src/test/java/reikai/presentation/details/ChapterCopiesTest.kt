@@ -1,6 +1,8 @@
 package reikai.presentation.details
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -16,10 +19,14 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.StoredType
@@ -27,6 +34,8 @@ import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.source.SourceKey
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.DownloadProgress
+import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 
 /** What a merged series' page offers when its sources were matched wrongly, as the reader reaches it. */
@@ -107,6 +116,31 @@ class ChapterCopiesTest {
         compose.onAllNodesWithText("Open")[1].performClick()
 
         opened shouldBe (2L to 11L)
+    }
+
+    @Test
+    fun `a combined release changes only the chosen copy and keeps its manual group`() = runTest {
+        mockIoDispatcher(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val prior = repository.coverage(StoredType.MANGA, 2L, 11L, "/2/11")
+            val mark = CopyMark.Group(50L)
+            repository.set(StoredType.MANGA, listOf(ChapterCopyMark(2L, "/2/11", mark)))
+            show(selected = setOf(1L))
+            chooseInMenu("Show copies")
+            compose.onAllNodesWithText("Parts and ranges")[1].performClick()
+            compose.onNodeWithText("Combined chapters").performClick()
+            compose.onAllNodes(hasSetTextAction())[0].performTextInput("45")
+            compose.onNodeWithText("Save").assertIsNotEnabled()
+            compose.onAllNodes(hasSetTextAction())[1].performTextInput("46")
+            compose.onNodeWithText("Save").performClick()
+            compose.waitForIdle()
+
+            repository.coverage(prior.type, prior.ownerId, prior.chapterId, prior.url).coverage shouldBe
+                ChapterCoverage(45, 46, 1, 1)
+            marks shouldBe mapOf(2L to mapOf("/2/11" to mark))
+        } finally {
+            resetIoDispatcher()
+        }
     }
 
     @Test

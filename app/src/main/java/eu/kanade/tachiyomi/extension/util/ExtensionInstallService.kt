@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstaller.Companion.EXTRA_DOW
 import eu.kanade.tachiyomi.util.system.getSerializableExtraCompat
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import logcat.LogPriority
+import reikai.data.recovery.RecoveryStartup
 import reikai.util.notificationIcon
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -51,7 +52,8 @@ class ExtensionInstallService : Service() {
         val uri = intent?.data
         val id = intent?.getLongExtra(EXTRA_DOWNLOAD_ID, -1)?.takeIf { it != -1L }
         val installerUsed = intent?.getSerializableExtraCompat<BasePreferences.ExtensionInstaller>(EXTRA_INSTALLER)
-        if (uri == null || id == null || installerUsed == null) {
+        // RK: resolving the installer also starts the extension store's database subscription.
+        if (!RecoveryStartup.isReady || uri == null || id == null || installerUsed == null) {
             stopSelf()
             return START_NOT_STICKY
         }

@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -61,7 +62,7 @@ class EntryUpdateTwinsConformanceTest {
 
     /** Each type's favourite write, as (whether it sets the join date, the date it sets). */
     enum class Kind(
-        val expectedNextUpdate: (Instant?) -> Instant?,
+        val expectedNextUpdate: (LocalDate?) -> LocalDate?,
         val writeFavorite: suspend (Boolean, SourceTrackerDispatcher) -> Pair<Boolean, Instant?>,
     ) {
         MANGA(
@@ -124,6 +125,6 @@ class EntryUpdateTwinsConformanceTest {
         private const val COLOR = 0x123456
         private const val BROWSE_BASE = 10_000L
         private const val ID = 7L
-        private val NEXT_UPDATE = Instant.fromEpochMilliseconds(1_000_000L)
+        private val NEXT_UPDATE = LocalDate(2026, 3, 9)
     }
 }

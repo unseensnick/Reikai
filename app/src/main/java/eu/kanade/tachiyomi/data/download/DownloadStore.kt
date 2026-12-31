@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import mihon.core.migration.Migrator
+import reikai.data.recovery.DatabaseRecovery
 import reikai.domain.download.QueuedChapter
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.manga.interactor.GetManga
@@ -33,7 +34,10 @@ class DownloadStore(
     /**
      * Preference file where active downloads are stored.
      */
-    private val preferences by lazy { context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE) }
+    // RK: chapter ids from an earlier database cannot authorize a download or deletion.
+    private val preferences by lazy {
+        context.getSharedPreferences(DatabaseRecovery.queueStore("active_downloads"), Context.MODE_PRIVATE)
+    }
 
     /**
      * Counter used to keep the queue order.
@@ -135,6 +139,24 @@ class DownloadStore(
         return downloads.filter { getKey(it) in unchanged }
         // RK <--
     }
+
+    // RK --> A refresh can rename the series, or rename or move a failed download.
+    // The caller verifies any address change.
+    internal suspend fun retitled(download: Download): Download? {
+        val old = download.chapter
+        val current = getChapter.await(old.id) ?: return null
+        val manga = getManga.await(download.manga.id)?.takeIf { it.source == download.manga.source } ?: return null
+        if (current.mangaId != manga.id ||
+            (
+                manga.title == download.manga.title && current.url == old.url && current.name == old.name &&
+                    current.scanlator == old.scanlator
+                )
+        ) {
+            return null
+        }
+        return download.copy(manga = manga, chapter = current).also { it.status = Download.State.QUEUE }
+    }
+    // RK <--
 
     // RK --> the saved rows as they are, for MergedDuplicateDownloads to re-point after the upgrade's dedupe
     fun persisted(): List<QueuedChapter> = preferences.all.values

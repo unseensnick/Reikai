@@ -268,7 +268,7 @@ class NovelImageGetter(
         val picture = try {
             decodeInline(source)
         } catch (e: Exception) {
-            logcat(LogPriority.DEBUG, e) { "Failed to decode an inline chapter image" }
+            logcat(LogPriority.DEBUG) { "Failed to decode an inline chapter image: ${e.javaClass.simpleName}" }
             null
         }
         val box = picture?.let { pictureBox(it.sourceWidth, it.sourceHeight, contentWidth, density, maxPictureHeight) }
@@ -450,7 +450,9 @@ class NovelImageGetter(
             .precision(Precision.INEXACT)
             .build()
         context.imageLoader.execute(request).image?.asDrawable(context.resources)
-    }.onFailure { logcat(LogPriority.DEBUG, it) { "Failed to load a chapter image" } }.getOrNull()
+    }.onFailure {
+        logcat(LogPriority.DEBUG) { "Failed to load a chapter image: ${it.javaClass.simpleName}" }
+    }.getOrNull()
 
     /**
      * In the picture's place, as the page draws one (reader.js), with no Retry: only called during the parse,

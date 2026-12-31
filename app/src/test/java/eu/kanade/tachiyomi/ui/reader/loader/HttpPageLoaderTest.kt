@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -19,6 +20,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import mihon.data.cache.ChapterCache
 import okhttp3.Response
 import org.junit.jupiter.api.AfterEach
@@ -83,6 +85,23 @@ class HttpPageLoaderTest {
             advanceUntilIdle()
 
             fetches.get() shouldBe 1
+        } finally {
+            loader.recycle()
+        }
+    }
+
+    /** Left in the queue, no later pass picked it up and the page loaded for good. */
+    @Test
+    fun `a page whose source times out shows the failure`() = runTest {
+        val page = ReaderPage(index = 0, imageUrl = "https://example.com/page.jpg")
+        coEvery { source.getImage(page) } coAnswers { withTimeout(1) { awaitCancellation() } }
+        val loader = loader(mockk<ReaderChapter>(relaxed = true), canLoadAhead = true)
+
+        try {
+            loader.retryPage(page)
+            advanceUntilIdle()
+
+            page.status.shouldBeInstanceOf<Page.State.Error>()
         } finally {
             loader.recycle()
         }

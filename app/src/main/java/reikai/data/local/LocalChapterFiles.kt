@@ -5,6 +5,7 @@ import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import reikai.domain.library.StoredType
 import reikai.domain.local.VolumeOwner
+import reikai.domain.local.isChildName
 import reikai.domain.local.localVolumeContainer
 import reikai.novel.local.LocalNovelSource
 import reikai.source.local.isLocalVolumeExtras
@@ -75,7 +76,7 @@ class LocalChapterFiles(
     private fun place(type: StoredType, url: String): Pair<List<String>, String>? = when (type) {
         StoredType.NOVELS -> {
             val (series, volume) = LocalNovelSource.parseChapterPath(url) ?: return null
-            if (!LocalNovelSource.isChildName(series) || !LocalNovelSource.isChildName(volume)) return null
+            if (!isChildName(series) || !isChildName(volume)) return null
             localVolumeContainer(type, series, volume) to volume
         }
         else -> {

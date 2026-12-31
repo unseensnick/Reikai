@@ -75,6 +75,8 @@ class EntryMigrationConfigViewModelTest {
         override suspend fun resolve(candidate: MigrationCandidate): ResolvedTarget? = null
         override suspend fun peekCounts(candidate: MigrationCandidate): MigrationCandidate? = null
         override suspend fun storedCandidate(id: Long): MigrationCandidate? = null
+        override suspend fun previewChapters(pairs: List<Pair<MigrationEntry, MigrationCandidate>>) =
+            error("Configuration never previews chapters")
         override fun savedFlags(): Set<MigrationDataFlag> = emptySet()
         override fun persistFlags(flags: Set<MigrationDataFlag>) = Unit
         override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> = emptySet()

@@ -6,6 +6,7 @@ import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import reikai.domain.chapter.distinctChapters
 import reikai.domain.chapter.recognizeChapterNumbers
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.model.Chapter
@@ -16,8 +17,15 @@ import tachiyomi.domain.manga.model.Manga
  * hook, names without the series title in front, numbers recognized from the whole list. Anything
  * counting a source's list outside a sync counts this, so its numbers match what a commit stores.
  */
-fun List<SChapter>.toSourceChapters(manga: Manga, source: Source): List<Chapter> =
-    distinctBy { it.url }
+fun List<SChapter>.toSourceChapters(
+    manga: Manga,
+    source: Source,
+    conflicts: MutableSet<String>? = mutableSetOf(),
+    stored: (String) -> Boolean = { true },
+): List<Chapter> =
+    distinctChapters({ it.url }, { it.chapter_number.toDouble() }, conflicts, stored) {
+        with(ChapterSanitizer) { it.name.sanitize(manga.title) }
+    }
         .mapIndexed { i, sChapter ->
             Chapter.create()
                 .copyFromSChapter(sChapter)
@@ -26,7 +34,7 @@ fun List<SChapter>.toSourceChapters(manga: Manga, source: Source): List<Chapter>
                 .prepared(manga, source)
         }
         // The hook may rewrite a url onto another chapter's; the first one listed keeps it.
-        .distinctBy { it.url }
+        .distinctChapters({ it.url }, { it.chapterNumber }, conflicts, stored) { it.name }
         .let { chapters ->
             recognizeChapterNumbers(manga.title, chapters, { it.name }, { it.chapterNumber }) { chapter, number ->
                 chapter.copy(chapterNumber = number)

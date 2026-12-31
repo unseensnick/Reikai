@@ -20,7 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import kotlin.time.Clock
@@ -34,7 +34,7 @@ fun CalendarDay(
     onDayClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+    val today = remember { Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date }
 
     Box(
         modifier = modifier

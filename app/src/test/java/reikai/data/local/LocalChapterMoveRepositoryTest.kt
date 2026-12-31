@@ -2,6 +2,7 @@ package reikai.data.local
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -10,7 +11,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
+import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.MovedChapterFiles
@@ -157,6 +160,147 @@ class LocalChapterMoveRepositoryTest {
                 listOf(listOf("1|B/c1"), "1", listOf("1|7.0"))
         }
 
+    @ParameterizedTest
+    @CsvSource(
+        "MANGA,false,false,true",
+        "MANGA,true,false,true",
+        "MANGA,false,true,true",
+        "MANGA,true,true,true",
+        "NOVEL,false,false,true",
+        "NOVEL,true,false,true",
+        "NOVEL,false,true,true",
+        "NOVEL,true,true,true",
+        "MANGA,false,true,false",
+        "MANGA,true,true,false",
+        "NOVEL,false,true,false",
+        "NOVEL,true,true,false",
+    )
+    fun `a move keeps the destination reset even when the arriving chapter has more edits`(
+        type: Type,
+        sourceMissing: Boolean,
+        destinationMissing: Boolean,
+        destinationKeyed: Boolean,
+    ) = runTest {
+        val _ = exec("PRAGMA foreign_keys = ON")
+        type.seed.forEach { val _ = exec(it) }
+        val url = "B/c1"
+        val _ = exec(type.unreadChapter(20, 1, url))
+        val stored = type.storedType
+        val marks = ChapterCopyMarkRepositoryImpl(database, backgroundScope)
+        val tombstones = ChapterTombstoneRepositoryImpl(database)
+        suspend fun edit(owner: Long, id: Long, part: Int?) {
+            val prior = checkNotNull(marks.coverage(stored, owner, id, url))
+            checkNotNull(marks.setCoverage(prior, part?.let { ChapterCoverage(5, 5, it, 3) }))
+        }
+        suspend fun remove(owner: Long, id: Long) {
+            val _ = tombstones.capturing(stored, owner, listOf(id), emptyList()) {
+                when (type) {
+                    Type.MANGA -> database.local_moveQueries.deleteMangaChapter(id)
+                    Type.NOVEL -> database.local_moveQueries.deleteNovelChapter(id)
+                }
+            }
+        }
+        val prefix = if (type == Type.MANGA) "manga" else "novel"
+        val _ = exec("INSERT INTO ${prefix}_release_reference VALUES (10, 'arriving')")
+        if (destinationKeyed) {
+            val _ = exec("INSERT INTO ${prefix}_release_reference VALUES (20, 'destination')")
+        }
+        suspend fun setFlags(id: Long, value: Int) {
+            val _ = exec(
+                when (type) {
+                    Type.MANGA -> "UPDATE chapter SET user_read = $value, user_bookmark = $value WHERE id = $id"
+                    Type.NOVEL -> "UPDATE novel_chapters SET read = $value, bookmark = $value WHERE _id = $id"
+                },
+            )
+        }
+        for (value in listOf(0, 1, 0, 1)) setFlags(10, value)
+        for (value in listOf(1, 0)) setFlags(20, value)
+        for (part in 1..3) edit(2, 10, part)
+        edit(1, 20, 1)
+        edit(1, 20, null)
+        val reset = checkNotNull(marks.coverage(stored, 1, 20, url))
+        reset.revision shouldBe 2L
+        if (sourceMissing) remove(2, 10)
+        if (!destinationKeyed) {
+            // Opening the coverage editor assigns a key. Model the older record that predates key capture.
+            val _ = exec("DELETE FROM ${prefix}_release_reference WHERE chapter_id = 20")
+        }
+        if (destinationMissing) {
+            remove(1, 20)
+            // Current capture assigns a key even before the first export. A legacy tombstone has none.
+            if (!destinationKeyed) {
+                val _ = exec("DELETE FROM ${prefix}_chapter_tombstone_key WHERE ${prefix}_id = 1 AND url = '$url'")
+            }
+        }
+
+        regroup(stored)
+
+        val landed = when {
+            !destinationMissing -> 20L
+            !sourceMissing -> 10L
+            else -> {
+                val _ = exec(type.unreadChapter(30, 1, url))
+                tombstones.settle(stored, 1, listOf(url))
+                30L
+            }
+        }
+        // Opening the coverage editor assigns a fresh key to a legacy chapter.
+        val keys = rows("SELECT release_key FROM ${prefix}_release_reference WHERE chapter_id = $landed")
+        keys shouldBe if (destinationKeyed) listOf("destination") else emptyList()
+        val kept = checkNotNull(marks.coverage(stored, 1, landed, url))
+        kept.origin shouldBe reset.origin
+        kept.revision shouldBe 2L
+        kept.coverage shouldBe null
+        val state = when (type) {
+            Type.MANGA -> "SELECT user_read || user_bookmark FROM chapter WHERE id = $landed"
+            Type.NOVEL -> "SELECT read || bookmark FROM novel_chapters WHERE _id = $landed"
+        }
+        one(state) shouldBe "00"
+        rows(
+            "SELECT field || ':' || value || ':' || revision FROM ${prefix}_release_decision " +
+                "WHERE chapter_id = $landed AND field IN ('read', 'bookmark') ORDER BY field",
+        ) shouldBe listOf("bookmark:0:2", "read:0:2")
+        rows(type.tombstoneUrls) shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an arriving bookmark does not prevent a missing destination from retaining its read identity`(type: Type) =
+        runTest {
+            val _ = exec("PRAGMA foreign_keys = ON")
+            type.seed.forEach { val _ = exec(it) }
+            val _ = exec(type.unreadChapter(20, 1, "B/c1"))
+            val prefix = if (type == Type.MANGA) "manga" else "novel"
+            val _ = exec("INSERT INTO ${prefix}_release_reference VALUES (10, 'arriving'), (20, 'destination')")
+            val _ = exec(
+                when (type) {
+                    Type.MANGA -> "UPDATE chapter SET user_bookmark = 1 WHERE id = 10"
+                    Type.NOVEL -> "UPDATE novel_chapters SET bookmark = 1 WHERE _id = 10"
+                },
+            )
+            val _ = exec(
+                "INSERT INTO ${prefix}_release_decision VALUES (20, 'read', 0, '0', 'device', 2)",
+            )
+            val _ = ChapterTombstoneRepositoryImpl(database).capturing(type.storedType, 1, listOf(20L), emptyList()) {
+                when (type) {
+                    Type.MANGA -> database.local_moveQueries.deleteMangaChapter(20)
+                    Type.NOVEL -> database.local_moveQueries.deleteNovelChapter(20)
+                }
+            }
+
+            regroup(type.storedType)
+
+            one("SELECT release_key FROM ${prefix}_release_reference WHERE chapter_id = 10") shouldBe "destination"
+            rows(
+                "SELECT field || ':' || value FROM ${prefix}_release_decision WHERE chapter_id = 10 ORDER BY field",
+            ) shouldBe listOf("bookmark:1", "read:0")
+            val state = when (type) {
+                Type.MANGA -> "SELECT user_read || user_bookmark FROM chapter WHERE id = 10"
+                Type.NOVEL -> "SELECT read || bookmark FROM novel_chapters WHERE _id = 10"
+            }
+            one(state) shouldBe "01"
+        }
+
     @Test
     fun `a moved manga chapter's history follows it`() = runTest {
         Type.MANGA.seed.forEach { val _ = exec(it) }
@@ -165,6 +309,38 @@ class LocalChapterMoveRepositoryTest {
         regroup(StoredType.MANGA)
 
         one("SELECT manga_id FROM history WHERE chapter_id = 10") shouldBe "1"
+    }
+
+    /** Such as a better copy of a volume whose old file is gone. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an organized file landing on a removed chapter's name takes its kept progress`(type: Type) = runTest {
+        // Never read, rather than marked unread, which would win over the kept progress
+        type.seed.forEach {
+            val _ = exec(it.replace("'C', NULL, 1,", "'C', NULL, 0,").replace("'C', 1, 0,", "'C', 0, 0,"))
+        }
+        val _ = exec(type.tombstone(2, "Bee/c1", read = 1))
+        var movedFiles = false
+
+        repository().organize(type.storedType, RENAME, emptyList(), emptyList(), { movedFiles = true }, ::toBee)
+
+        movedFiles shouldBe true
+        one(type.chapterQuery) shouldBe "2|Bee/c1|1"
+        rows(type.tombstoneUrls) shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an organized file cannot land on another chapter's name`(type: Type) = runTest {
+        type.seed.forEach { val _ = exec(it) }
+        val _ = exec(type.unreadChapter(20, 2, "Bee/c1"))
+        var movedFiles = false
+        shouldThrow<IllegalStateException> {
+            repository().organize(type.storedType, RENAME, emptyList(), emptyList(), { movedFiles = true }, ::toBee)
+        }
+        movedFiles shouldBe false
+        one(type.seriesQuery) shouldBe "B"
+        rows(type.chapterUrls).sorted() shouldBe listOf("B/c1", "Bee/c1")
     }
 
     /** The default keeps no row, so the setting a gone series left at the new name must not pass to this one. */

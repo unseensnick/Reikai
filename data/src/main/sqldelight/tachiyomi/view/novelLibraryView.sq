@@ -4,7 +4,7 @@
 -- chapters and categories of a novel outside the library. The download count is not here: downloaded
 -- state now comes from NovelDownloadCache (disk), filled in the model. lastRead is derived from
 -- novel_history exactly as libraryView derives it from history, so clearing a novel's history drops it
--- in the Last read sort. No excluded_scanlator join: novels offer no scanlator filter.
+-- in the Last read sort.
 CREATE VIEW novelLibraryView AS
 SELECT
     N.*,
@@ -12,16 +12,7 @@ SELECT
     coalesce(C.readCount, 0) AS readCount,
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
-    -- Read per novel rather than joined to every chapter, as libraryView does; novel_history has no
-    -- novel id, so the subquery reaches it through the novel's chapters. NULL with no reading history,
-    -- as libraryView's
-    (
-        SELECT max(novel_history.last_read)
-        FROM novel_chapters
-        JOIN novel_history
-        ON novel_history.chapter_id = novel_chapters._id
-        WHERE novel_chapters.novel_id = N._id
-    ) AS lastRead,
+    C.lastRead AS lastRead,
     coalesce(C.bookmarkCount, 0) AS bookmarkCount,
     coalesce(NC.categories, '0') AS categories
 FROM novels N
@@ -29,12 +20,19 @@ LEFT JOIN (
     SELECT
         novel_chapters.novel_id,
         count(*) AS total,
+        max(novel_history.last_read) AS lastRead,
         sum(read) AS readCount,
         max(novel_chapters.date_upload) AS latestUpload,
         max(novel_chapters.date_fetch) AS fetchedAt,
         sum(novel_chapters.bookmark) AS bookmarkCount
     FROM novel_chapters
-    WHERE novel_chapters.novel_id IN (SELECT _id FROM novels WHERE favorite_at IS NOT NULL)
+    LEFT JOIN novel_history ON novel_history.chapter_id = novel_chapters._id
+    WHERE novel_chapters.unavailable_at IS NULL
+    AND novel_chapters.novel_id IN (SELECT _id FROM novels WHERE favorite_at IS NOT NULL)
+    AND (
+        novel_chapters.novel_id NOT IN (SELECT novel_id FROM novel_excluded_scanlator)
+        OR NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = novel_chapters._id)
+    )
     GROUP BY novel_chapters.novel_id
 ) AS C
 ON N._id = C.novel_id

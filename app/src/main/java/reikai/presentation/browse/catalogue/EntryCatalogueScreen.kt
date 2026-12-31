@@ -270,6 +270,7 @@ private fun NovelCatalogue(
                     onApply = adapter::applyFilters,
                     onReset = viewModel::resetFilters,
                     onDismiss = onDismiss,
+                    resets = modelState.filterResets,
                     suggestions = suggestions,
                     onSuggestionQuery = viewModel::askFilterSuggestions.takeIf { filters?.suggestions != null },
                 )

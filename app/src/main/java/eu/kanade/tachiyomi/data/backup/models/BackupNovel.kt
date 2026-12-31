@@ -3,9 +3,12 @@
 package eu.kanade.tachiyomi.data.backup.models
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.backup.ReleaseActivity
 import reikai.domain.novel.model.Novel
 import tachiyomi.domain.manga.model.Manga
 
@@ -34,18 +37,21 @@ class BackupNovel(
     // (author, artist, description, genres, status). Edits ride in the custom fields below since.
     @ProtoNumber(18) var legacyEditedFlags: Long = 0,
     @ProtoNumber(19) var favorite: Boolean = true,
-    @ProtoNumber(20) var chapters: List<BackupNovelChapter> = emptyList(),
+    @ProtoNumber(20) override var chapters: List<BackupNovelChapter> = emptyList(),
     @ProtoNumber(21) var categories: List<Long> = emptyList(),
     @ProtoNumber(22) var tracking: List<BackupNovelTracking> = emptyList(),
-    @ProtoNumber(23) var history: List<BackupNovelHistory> = emptyList(),
+    @ProtoNumber(23) override var history: List<BackupNovelHistory> = emptyList(),
     @ProtoNumber(24) var notes: String = "",
     @ProtoNumber(25) var viewerFlags: Long = 0,
     // @ProtoNumber(26) var version: Long, dropped with the manga edit count (mihon c67a33f3d)
-    @ProtoNumber(27) var nextUpdate: Long = 0,
-    @ProtoNumber(28) var readingSessions: List<BackupReadingSession> = emptyList(),
+    // Read for an older backup, where it is the midnight of the day below
+    @ProtoNumber(27) var nextUpdateTime: Long = 0,
+    @ProtoNumber(30) var nextUpdate: LocalDate? = null,
+    @ProtoNumber(28) override var readingSessions: List<BackupReadingSession> = emptyList(),
     // A local novel's language as its files name it (local_novel_language), which a local manga keeps in
     // its memo. Null for an online novel, and in a backup made before it was carried.
     @ProtoNumber(29) var language: String? = null,
+    @ProtoNumber(108) var excludedScanlators: List<String> = emptyList(),
     // The entry's places in Manual library orders, on the number BackupManga uses (BackupManualOrderFields).
     @ProtoNumber(702) override var manualOrder: List<BackupManualPosition> = emptyList(),
     // A local series' volume order and names, on the number BackupManga uses (BackupLocalVolume).
@@ -63,6 +69,9 @@ class BackupNovel(
     // The series' translation glossary and its own translation settings (BackupTranslation).
     @ProtoNumber(710) override var glossary: List<BackupGlossaryTerm> = emptyList(),
     @ProtoNumber(711) override var translationSettings: BackupTranslationSettings? = null,
+    // Older readers can only match a unique active URL. Keep the other releases out of their lists.
+    @ProtoNumber(712) override var separateChapters: List<BackupNovelChapter> = emptyList(),
+    @ProtoNumber(713) override var releaseActivity: List<ReleaseActivity> = emptyList(),
     // The user's custom info, on the same numbers BackupManga uses (see BackupCustomInfoFields).
     @ProtoNumber(602) override var customStatus: Int = 0,
     @ProtoNumber(603) override var customThumbnailUrl: String? = null,
@@ -72,7 +81,9 @@ class BackupNovel(
     @ProtoNumber(804) override var customDescription: String? = null,
     @ProtoNumber(805) override var customGenre: List<String>? = null,
     @ProtoNumber(806) override var customAltTitles: List<String> = emptyList(),
-) : BackupCustomInfoFields,
+) : BackupSourceDetailsFields(),
+    BackupCustomInfoFields,
+    BackupReleaseFields<BackupNovelChapter, BackupNovelHistory>,
     BackupManualOrderFields,
     BackupLocalVolumeFields,
     BackupCharacterFields,
@@ -102,7 +113,8 @@ class BackupNovel(
             totalPages = Novel.heldPages(this@BackupNovel.totalPages),
             notes = this@BackupNovel.notes,
             viewerFlags = this@BackupNovel.viewerFlags,
-            nextUpdate = this@BackupNovel.nextUpdate.toInstantOrNull(),
+            nextUpdate = this@BackupNovel.nextUpdate ?: nextUpdateTime.toInstantOrNull()?.toLocalDate(),
+            details = sourceDetails(),
         )
     }
 }

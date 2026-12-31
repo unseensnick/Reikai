@@ -7,6 +7,6 @@ import tachiyomi.domain.chapter.model.Chapter
 
 /** A [TrackedChapterNumber] answering every chapter with its own number, as for an unmerged series. */
 fun ownChapterNumbers(): TrackedChapterNumber = mockk {
-    coEvery { ofManga(any()) } answers { firstArg<List<Chapter>>().map { it.chapterNumber } }
-    coEvery { ofNovels(any()) } answers { firstArg<List<NovelChapter>>().map { it.chapterNumber } }
+    coEvery { ofManga(any(), any()) } answers { firstArg<List<Chapter>>().map { it.chapterNumber } }
+    coEvery { ofNovels(any(), any()) } answers { firstArg<List<NovelChapter>>().map { it.chapterNumber } }
 }

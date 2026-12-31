@@ -40,7 +40,7 @@ class NovelFontRestoreTest {
     private val order = mutableListOf<String>()
     private val preferences = mockk<PreferenceRestorer> {
         // Slower than the font read, which shares the one virtual clock through the IO dispatcher.
-        coEvery { restoreApp(any(), any(), any()) } coAnswers {
+        coEvery { restoreApp(any(), any(), any(), any()) } coAnswers {
             delay(200)
             order += "settings"
             emptyList()
@@ -83,10 +83,14 @@ class NovelFontRestoreTest {
             ),
             RestoreOptions(categories = false, appSettings = true, sourceSettings = false),
             mangaRestorer = mockk<MangaRestorer>(relaxed = true) {
-                coEvery { restore(any(), any(), any()) } answers { order += "entry" }
+                coEvery { restore(any(), any(), any(), reportConflicts = any(), chapterLinks = any()) } answers {
+                    order += "entry"
+                }
             },
             novelRestorer = mockk<NovelRestorer>(relaxed = true) {
-                coEvery { restore(any(), any(), any(), any()) } answers { order += "entry" }
+                coEvery { restore(any(), any(), any(), any(), reportConflicts = any(), chapterLinks = any()) } answers {
+                    order += "entry"
+                }
             },
             novelFonts = fonts,
             preferenceRestorer = preferences,

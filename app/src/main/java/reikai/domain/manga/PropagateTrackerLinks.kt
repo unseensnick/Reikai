@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.track.ServerTracks
 import reikai.domain.track.handOutGroupTrackers
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.track.interactor.GetTracks
@@ -21,14 +22,15 @@ class PropagateTrackerLinks(
     private val getManga: GetManga,
     private val getTracks: GetTracks,
     private val upsertTrack: UpsertTrack,
+    private val serverTracks: ServerTracks,
 ) {
 
-    /** Ensure every favorited member of [groupIds] carries each tracker bound anywhere in the group. */
+    /** Ensure every favorited member of [groupIds] carries each tracker bound anywhere in the group but a server's. */
     suspend fun distribute(groupIds: List<Long>) = handOutGroupTrackers(
         enabled = preferences.syncTrackerLinksGrouped.get(),
         groupIds = groupIds,
         isFavorite = { getManga.await(it)?.favorite == true },
-        tracksOf = { getTracks.await(it) },
+        tracksOf = { getTracks.await(it).filter { track -> serverTracks.isOnItsSource(track) == null } },
         trackerId = Track::trackerId,
         remoteId = Track::remoteId,
         lastChapterRead = Track::lastChapterRead,

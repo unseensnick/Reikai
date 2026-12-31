@@ -19,7 +19,8 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
 import mihon.app.di.AppGraph
@@ -174,8 +175,9 @@ class NovelUpdateWorker(
 
         // Smart-update restrictions apply to a manual update of one category too, matching manga.
         val trackErrors = reikaiLibraryPreferences.trackNovelUpdateErrors.get()
-        val timeZone = TimeZone.currentSystemDefault()
-        val fetchWindow = ReleaseInterval.window(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val updateDetails = libraryPreferences.autoUpdateMetadata.get()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
+        val fetchWindow = ReleaseInterval.window(Clock.System.now().toLocalDateTime(timeZone).date)
         val restrictions = preferences.novelUpdateRestrictions().get()
         val include = preferences.novelUpdateCategories().get().mapTo(mutableSetOf()) { it.toLong() }
         val exclude = preferences.novelUpdateCategoriesExclude().get().mapTo(mutableSetOf()) { it.toLong() }
@@ -210,7 +212,12 @@ class NovelUpdateWorker(
                     ?: throw installer.failures.value.unreachable(novel.source, context)
                 // As stored now: a detail the source leaves out keeps the stored one, and this row is from the start
                 // of the run
-                val newChapters = checkNovel(novelRepo.getById(novel.id) ?: novel, source, fetchWindow)
+                val newChapters = checkNovel(
+                    novelRepo.getById(novel.id) ?: novel,
+                    source,
+                    updateDetails,
+                    fetchWindow,
+                )
                 if (newChapters.isNotEmpty()) {
                     // Queued after the run rather than here, so a merge group's sources cannot each
                     // fetch the same chapter.
@@ -235,7 +242,8 @@ class NovelUpdateWorker(
     private suspend fun checkNovel(
         novel: Novel,
         source: NovelSource,
-        fetchWindow: ClosedRange<Instant>,
+        updateDetails: Boolean,
+        fetchWindow: ClosedRange<LocalDate>,
     ): List<NovelChapter> = refreshNovelFromSource(
         novel,
         source,
@@ -246,6 +254,7 @@ class NovelUpdateWorker(
         coverCache,
         novelDownloadManager = downloadManager,
         fetchWindow = fetchWindow,
+        updateDetails = updateDetails,
     ).newChapters
 
     companion object {

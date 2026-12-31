@@ -14,8 +14,5 @@ class BackupReadingSession(
     @ProtoNumber(3) var duration: Long,
 )
 
-fun UrlReadingSession.toBackupReadingSession() =
-    BackupReadingSession(url = chapterUrl, endedAt = endedAt.toEpochMilliseconds(), duration = duration)
-
 fun BackupReadingSession.toUrlReadingSession() =
     UrlReadingSession(chapterUrl = url, endedAt = Instant.fromEpochMilliseconds(endedAt), duration = duration)

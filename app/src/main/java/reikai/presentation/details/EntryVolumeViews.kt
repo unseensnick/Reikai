@@ -52,6 +52,7 @@ import reikai.data.local.LocalFileNames
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.entry.EntryId
 import reikai.presentation.components.NameDialog
+import reikai.presentation.components.RecoveryPurgeWarning
 import reikai.presentation.components.rememberSettledReorder
 import sh.calvin.reorderable.ReorderableItem
 import tachiyomi.i18n.MR
@@ -190,6 +191,7 @@ private fun DuplicateVolumesNotice(
  */
 @Composable
 internal fun DeleteVolumesDialog(
+    hasRecoveryCopy: Boolean,
     volumes: List<EntryChapterListItem.Volume>,
     // Every volume the series shows, a loose one that cannot be offered included: ticking them all empties it.
     // Null where no pick can empty it.
@@ -204,13 +206,16 @@ internal fun DeleteVolumesDialog(
             onDismissRequest = { confirming = false },
             title = { Text(stringResource(MR.strings.action_delete_volumes)) },
             text = {
-                Text(
-                    if (seriesVolumes != null && picked.containsAll(seriesVolumes)) {
-                        stringResource(MR.strings.delete_volumes_all)
-                    } else {
-                        pluralStringResource(MR.plurals.delete_volumes_confirm, picked.size, picked.size)
-                    },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (seriesVolumes != null && picked.containsAll(seriesVolumes)) {
+                            stringResource(MR.strings.delete_volumes_all)
+                        } else {
+                            pluralStringResource(MR.plurals.delete_volumes_confirm, picked.size, picked.size)
+                        },
+                    )
+                    RecoveryPurgeWarning(hasRecoveryCopy)
+                }
             },
             confirmButton = {
                 TextButton(onClick = { onConfirm(volumes.map { it.key }.filter { it in picked }) }) {

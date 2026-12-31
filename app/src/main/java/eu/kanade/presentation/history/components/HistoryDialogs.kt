@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import reikai.domain.library.ContentType
+import reikai.domain.library.labelRes
+import reikai.presentation.components.RecoveryPurgeWarning
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.padding
@@ -61,20 +64,32 @@ fun HistoryDeleteDialog(
 
 @Composable
 fun HistoryDeleteAllDialog(
+    chip: ContentType, // RK
+    hasRecoveryCopy: Boolean, // RK
     onDismissRequest: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (ContentType) -> Unit, // RK
 ) {
     AlertDialog(
         title = {
-            Text(text = stringResource(MR.strings.action_remove_everything))
+            Text(text = stringResource(MR.strings.pref_clear_history)) // RK
         },
         text = {
-            Text(text = stringResource(MR.strings.clear_history_confirmation))
+            // RK -->
+            val message = if (chip == ContentType.ALL) {
+                stringResource(MR.strings.clear_history_confirmation)
+            } else {
+                stringResource(MR.strings.clear_history_confirmation_for, stringResource(chip.labelRes))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                Text(text = message)
+                RecoveryPurgeWarning(hasRecoveryCopy)
+            }
+            // RK <--
         },
         onDismissRequest = onDismissRequest,
         confirmButton = {
             TextButton(onClick = {
-                onDelete()
+                onDelete(chip) // RK
                 onDismissRequest()
             }) {
                 Text(text = stringResource(MR.strings.action_ok))

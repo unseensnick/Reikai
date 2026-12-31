@@ -45,6 +45,12 @@ Grouped and Feed leave out series with nothing unread. Turn on **Show caught-up 
 
 Search works in every mode. **Update library** and **Upcoming Updates** are in the overflow in the modes that show updates (**Upcoming Updates** not on the **Novels** chip), and **Clear history** in the modes that show history. Pull down to update the library in the same modes that show updates.
 
+**Clear history** applies to the selected format, or to manga and novels under **All**. It also clears reading and listening activity for missing local files. Your bookmarks, read marks and place in each chapter stay. If one format fails, the screen names it so you can retry just that format.
+
+If you keep reading or listening, only activity after the clear counts. You can leave Read aloud playing.
+
+If Reikai has a **Database recovery** copy, clearing even one format deletes the whole copy first so a restore can't bring that history back. If Reikai can't delete the copy, it leaves your history alone. Your regular backup files stay as they are.
+
 The unread count from **Show unread count on Updates icon** in <nav to="library"> sits on the Recents icon. Opening a mode that shows updates clears it; History mode leaves it alone.
 
 Tapping the Recents icon again while you are on it opens your most recently read chapter, or the download queue in Updates mode.
@@ -54,7 +60,7 @@ Tapping the Recents icon again while you are on it opens your most recently read
 Tap **Filter** in the toolbar. The icon is highlighted while a filter is on. The sheet has three tabs:
 
 * **General**: tick **Categories** and tap **Edit** to pick the categories to include or exclude. Unticking it keeps your picks but ignores them. The row is hidden if you have no categories. **Show caught-up series** is here too, and only changes Recents' Grouped and Feed modes.
-* **Chapters**: **Downloaded**, **Unread**, **Started** and **Bookmarked**, each of which can include or exclude, plus **Filter excluded scanlators** for manga. These apply to Grouped, Feed and Updates, not to History.
+* **Chapters**: **Downloaded**, **Unread**, **Started** and **Bookmarked**, each of which can include or exclude, plus **Filter excluded scanlators** for manga and novels. These apply to Grouped, Feed and Updates, not to History.
 * **Updates**: **Group by series** folds a series' new chapters from the same day into one row you can expand.
 
 Updates, History and Recents each keep their own category selection, so filtering History does not change Updates. The **All** / **Manga** / **Novels** chip in the **Edit** dialog only narrows which categories it lists.

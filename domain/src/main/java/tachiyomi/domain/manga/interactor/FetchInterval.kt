@@ -27,12 +27,12 @@ class FetchInterval(
         manga: Manga,
         dateTime: LocalDateTime,
         timeZone: TimeZone,
-        window: ClosedRange<Instant>?,
+        window: ClosedRange<LocalDate>?,
         foundRelease: Boolean = false,
     ): MangaUpdate {
         // RK --> the prediction lives in reikai.domain.library.ReleaseInterval, which novels call too
         val currentWindow =
-            ReleaseInterval.windowOrToday(window, Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+            ReleaseInterval.windowOrToday(window, Clock.System.now().toLocalDateTime(timeZone).date)
         val (interval, nextUpdate) = ReleaseInterval.predict(
             manga.fetchInterval,
             manga.nextUpdate,
@@ -54,8 +54,7 @@ class FetchInterval(
     }
 
     // RK --> the date math lives in reikai.domain.library.ReleaseInterval, which novels call too
-    fun getWindow(localDateTime: LocalDate, timeZone: TimeZone): ClosedRange<Instant> =
-        ReleaseInterval.window(localDateTime, timeZone)
+    fun getWindow(today: LocalDate): ClosedRange<LocalDate> = ReleaseInterval.window(today)
     // RK <--
 
     companion object {

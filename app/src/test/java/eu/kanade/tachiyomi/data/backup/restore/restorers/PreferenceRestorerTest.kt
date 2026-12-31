@@ -7,13 +7,23 @@ import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.core.security.PrivacyPreferences
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.core.security.SecurityPreferences.SecureScreenMode
+import eu.kanade.tachiyomi.data.backup.MangaRestoreHarness
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateWorker
+import eu.kanade.tachiyomi.data.backup.mangaRestorer
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.PreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
+import eu.kanade.tachiyomi.data.backup.novelBackupRestorer
+import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.restoreEncoded
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.NetworkPreferences
@@ -21,6 +31,7 @@ import eu.kanade.tachiyomi.network.interceptor.FLARESOLVERR_URL_KEY
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
 import exh.eh.EHentaiUpdateWorker
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -28,6 +39,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.protobuf.ProtoBuf
 import mihon.domain.extension.model.ContentWarning
 import mihon.domain.migration.models.MigrationFlag
 import org.junit.jupiter.api.AfterEach
@@ -38,11 +50,20 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.backup.AppPreferenceCarry
+import reikai.data.backup.IncomingHiddenMarks
+import reikai.data.backup.ReleaseBackupStore
+import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.recommendation.taste.TrackerLibraryRefreshWorker
+import reikai.domain.backup.ReleaseActivity
+import reikai.domain.backup.ReleaseInfo
 import reikai.domain.category.CategoryIdPreferences
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.DEAD_READER_AUTO_SCROLL_KEY
 import reikai.domain.novel.DEAD_READER_PADDING_KEY
 import reikai.domain.novel.DEAD_READER_TAP_TO_SCROLL_KEY
@@ -87,7 +108,12 @@ class PreferenceRestorerTest {
 
     private val pluginHost = mockk<LnPluginHost>(relaxed = true)
 
-    private val restorer = PreferenceRestorer(
+    private val releases = mockk<ReleaseBackupStore>(relaxed = true)
+    private val restorer = preferences(releases)
+
+    private fun preferences(releases: ReleaseBackupStore) = PreferenceRestorer(
+        hidden = HiddenChapterCarry(MangaPreferences(store), NovelPreferences(store)),
+        releases = releases,
         lnPluginHost = { pluginHost },
         context = context,
         getCategories = mockk<GetCategories>(),
@@ -144,6 +170,196 @@ class PreferenceRestorerTest {
         val _ = restorer.restoreApp(emptyList(), backupCategories = null)
 
         check(context)
+    }
+
+    @Test
+    fun `restoring the library brings back hidden marks only for sole unavailable owners`() = runTest {
+        MangaRestoreHarness.create().use { device ->
+            val manga = MangaPreferences(store).hiddenChapters()
+            val novel = novelPreferences.hiddenChapters()
+            val gone = ReleaseInfo("gone", unavailableAt = 12L, unsafe = true)
+            val old = gone.copy(key = "old")
+            val live = ReleaseInfo("new", unsafe = true)
+            val history = listOf(ReleaseActivity("gone", "c", 300L, 50L, unsafe = true))
+            val book = BackupManga(
+                7L,
+                "book",
+                separateChapters = listOf(
+                    BackupChapter("c", "One", release = gone),
+                    BackupChapter("d", "Two", release = old),
+                    BackupChapter("d", "Other", release = live),
+                ),
+                releaseActivity = history,
+            )
+            val text = BackupNovel(
+                "7",
+                "book",
+                separateChapters = listOf(
+                    BackupNovelChapter("c", "One", release = gone),
+                    BackupNovelChapter("d", "Two", release = old),
+                    BackupNovelChapter("d", "Other", release = live),
+                ),
+                releaseActivity = history,
+            )
+            val value = StringSetPreferenceValue(setOf("7|c", "at:1|7|c", "7|d", "at:2|7|d"))
+            val prefs = listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value))
+            val marks = ChapterCopyMarkRepositoryImpl(device.database, backgroundScope)
+            repeat(2) {
+                restoreEncoded(
+                    Backup(listOf(book), backupPreferences = prefs, backupNovels = listOf(text)),
+                    RestoreOptions(
+                        libraryEntries = true,
+                        categories = false,
+                        appSettings = true,
+                        sourceSettings = false,
+                    ),
+                    mangaRestorer = mangaRestorer(device.database, copyMarks = marks),
+                    novelRestorer = novelBackupRestorer(device.database, marks),
+                    preferenceRestorer = preferences(ReleaseBackupStore(device.database)),
+                )
+                manga.get() shouldBe setOf("7|c", "at:1|7|c")
+                novel.get() shouldBe manga.get()
+            }
+        }
+    }
+
+    /** The series was added again after its site changed links, so the settings alone name a link it no longer has. */
+    @ParameterizedTest(name = "another series still at the old link: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a hidden chapter stays hidden, and dated, when the library has it under another link`(shared: Boolean) =
+        runTest {
+            MangaRestoreHarness.create().use { device ->
+                val manga = MangaPreferences(store).hiddenChapters()
+                val novel = novelPreferences.hiddenChapters()
+                val marks = ChapterCopyMarkRepositoryImpl(device.database, backgroundScope)
+                suspend fun restore(link: String, prefs: List<BackupPreference>) {
+                    val books = listOfNotNull("book" to link, ("other" to "/a").takeIf { shared })
+                    restoreEncoded(
+                        Backup(
+                            books.map { (book, at) ->
+                                BackupManga(
+                                    7L,
+                                    book,
+                                    title = book,
+                                    chapters = listOf(
+                                        BackupChapter("$at/5", "Chapter 5: Rain", chapterNumber = 5f),
+                                        BackupChapter("$at/6", "Chapter 6: Snow", chapterNumber = 6f),
+                                    ),
+                                )
+                            },
+                            backupPreferences = prefs,
+                            backupNovels = books.map { (book, at) ->
+                                BackupNovel(
+                                    "7",
+                                    book,
+                                    title = book,
+                                    chapters = listOf(
+                                        BackupNovelChapter("$at/5", "Chapter 5: Rain", chapterNumber = 5.0),
+                                        BackupNovelChapter("$at/6", "Chapter 6: Snow", chapterNumber = 6.0),
+                                    ),
+                                )
+                            },
+                        ),
+                        RestoreOptions(
+                            libraryEntries = true,
+                            categories = false,
+                            appSettings = true,
+                            sourceSettings = false,
+                        ),
+                        mangaRestorer = mangaRestorer(device.database, copyMarks = marks),
+                        novelRestorer = novelBackupRestorer(device.database, marks),
+                        preferenceRestorer = preferences(ReleaseBackupStore(device.database)),
+                    )
+                }
+                restore("/b", emptyList())
+                val value = StringSetPreferenceValue(setOf("7|/a/5", "at:1|7|/a/5", "7|away"))
+                restore("/a", listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value)))
+
+                val moved = setOf("7|/b/5", "at:1|7|/b/5", "7|away")
+                manga.get() shouldBe if (shared) moved + setOf("7|/a/5", "at:1|7|/a/5") else moved
+                novel.get() shouldBe manga.get()
+            }
+        }
+
+    @Test
+    fun `settings cannot hide a new occupant or erase an existing mark at a reserved address`() = runTest {
+        val pref = novelPreferences.hiddenChapters()
+        pref.set(setOf("s|old", "at:7|s|old"))
+        coEvery { releases.reservedAddresses(StoredType.NOVELS) } returns listOf("s" to "old", "s" to "moved")
+        val incoming = StringSetPreferenceValue(setOf("s|moved", "at:3|s|moved", "s|free"))
+        val _ = restorer.restoreApp(listOf(BackupPreference(pref.key(), incoming)), backupCategories = null)
+        pref.get() shouldBe setOf("s|old", "at:7|s|old", "s|free")
+    }
+
+    @Test
+    fun `addresses disputed only in the incoming file keep the device marks and times per type`() = runTest {
+        val manga = MangaPreferences(store).hiddenChapters()
+        val novel = novelPreferences.hiddenChapters()
+        manga.set(setOf("7|kept", "at:8|7|kept"))
+        novel.set(setOf("7|novel", "at:9|7|novel"))
+        coEvery { releases.reservedAddresses(any()) } returns emptyList()
+        val moved = ReleaseInfo("moved", aliases = listOf("old", "kept"), unsafe = true)
+        val gone = ReleaseInfo("gone", unavailableAt = 12L, unsafe = true)
+        val book = BackupManga(
+            7L,
+            "book",
+            separateChapters = listOf(BackupChapter("new", "Chapter", release = moved)),
+            releaseActivity = listOf(ReleaseActivity("history", "past", unsafe = true)),
+        )
+        val text = BackupNovel(
+            "7",
+            "book",
+            separateChapters = listOf(BackupNovelChapter("novel", "Chapter", release = gone)),
+            releaseActivity = listOf(ReleaseActivity("history", "other", unsafe = true)),
+        )
+        val value = StringSetPreferenceValue(
+            setOf("7|old", "at:1|7|old", "7|new", "7|past", "7|other", "8|old"),
+        )
+        val preferences = listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value))
+        restoreEncoded(
+            Backup(listOf(book), backupPreferences = preferences, backupNovels = listOf(text)),
+            RestoreOptions(libraryEntries = false, categories = false, appSettings = true, sourceSettings = false),
+            preferenceRestorer = restorer,
+        )
+
+        manga.get() shouldBe setOf("7|kept", "at:8|7|kept", "7|other", "8|old")
+        novel.get() shouldBe setOf("7|novel", "at:9|7|novel", "7|old", "at:1|7|old", "7|new", "7|past", "8|old")
+    }
+
+    @Test
+    fun `ordinary chapters reserve former addresses but restore the repaired chapter mark and time`() = runTest {
+        val manga = MangaPreferences(store).hiddenChapters()
+        val novel = novelPreferences.hiddenChapters()
+        coEvery { releases.reservedAddresses(any()) } returns emptyList()
+        val moved = ReleaseInfo("moved", aliases = listOf("old"))
+        val book = BackupManga(7L, "book", chapters = listOf(BackupChapter("new", "Chapter", release = moved)))
+        val text = BackupNovel("7", "book", chapters = listOf(BackupNovelChapter("new", "Chapter", release = moved)))
+        val value = StringSetPreferenceValue(setOf("7|old", "at:1|7|old", "7|new", "at:2|7|new"))
+        val preferences = listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value))
+        restoreEncoded(
+            Backup(listOf(book), backupPreferences = preferences, backupNovels = listOf(text)),
+            RestoreOptions(libraryEntries = false, categories = false, appSettings = true, sourceSettings = false),
+            preferenceRestorer = restorer,
+        )
+
+        manga.get() shouldBe setOf("7|new", "at:2|7|new")
+        novel.get() shouldBe manga.get()
+    }
+
+    @Test
+    fun `an unreadable release scan skips and reports just the affected hidden setting`() = runTest {
+        val manga = MangaPreferences(store).hiddenChapters()
+        val novel = novelPreferences.hiddenChapters()
+        manga.set(setOf("7|kept"))
+        coEvery { releases.reservedAddresses(any()) } returns emptyList()
+        val incoming = IncomingHiddenMarks()
+        incoming.read(StoredType.MANGA, ProtoBuf, byteArrayOf(0x08))
+        val value = StringSetPreferenceValue(setOf("7|new"))
+        val preferences = listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value))
+
+        restorer.restoreApp(preferences, backupCategories = null, incoming = incoming) shouldBe listOf(manga.key())
+        manga.get() shouldBe setOf("7|kept")
+        novel.get() shouldBe setOf("7|new")
     }
 
     private fun margins() = with(novelPreferences) {

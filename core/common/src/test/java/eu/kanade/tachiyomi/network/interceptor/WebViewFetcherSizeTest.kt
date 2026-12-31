@@ -2,12 +2,15 @@ package eu.kanade.tachiyomi.network.interceptor
 
 import android.os.Handler
 import android.os.Looper
+import android.webkit.WebView
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import okhttp3.Interceptor
 import okhttp3.Request
 import org.junit.jupiter.api.AfterEach
@@ -41,11 +44,36 @@ class WebViewFetcherSizeTest {
         }
     }
 
-    private fun collect(request: Request, inbox: LinkedBlockingQueue<String>): Any? {
+    /** A provider being updated throws on the main thread, which closes the app rather than failing the request. */
+    @Test
+    fun `a WebView that cannot be opened fails the redirect lookup instead of the app`() {
+        mockkConstructor(Handler::class)
+        every { anyConstructed<Handler>().post(any()) } answers {
+            firstArg<Runnable>().run()
+            true
+        }
+        val fetcher = fetcher()
+        mockkConstructor(WebView::class)
+        every { anyConstructed<WebView>().settings } throws NoClassDefFoundError("provider")
+        every { anyConstructed<WebView>().stopLoading() } throws IllegalStateException("closing")
+        every { anyConstructed<WebView>().destroy() } returns Unit
+
+        val lookup = WebViewFetcher::class.java.getDeclaredMethod("redirectTarget", Request::class.java)
+            .apply { isAccessible = true }
+        lookup.invoke(fetcher, Request.Builder().url("https://site.example/a").build()) shouldBe null
+
+        verify(exactly = 1) { anyConstructed<WebView>().destroy() }
+    }
+
+    private fun fetcher(): WebViewFetcher {
         mockkStatic(Looper::class)
         every { Looper.getMainLooper() } returns mockk()
+        return WebViewFetcher(mockk(relaxed = true)) { false }
+    }
+
+    private fun collect(request: Request, inbox: LinkedBlockingQueue<String>): Any? {
         mockkConstructor(Handler::class)
-        val fetcher = WebViewFetcher(mockk(relaxed = true)) { false }
+        val fetcher = fetcher()
         val chain = mockk<Interceptor.Chain> { every { call().isCanceled() } returns false }
         val collect = WebViewFetcher::class.java.getDeclaredMethod(
             "collect",

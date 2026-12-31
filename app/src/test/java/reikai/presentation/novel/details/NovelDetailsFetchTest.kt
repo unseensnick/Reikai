@@ -341,6 +341,26 @@ class NovelDetailsFetchTest {
     }
 
     @Test
+    fun `a stored page entirely hidden by translation group is not fetched again`() = runTest {
+        val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val source = harness.source("alpha")
+            val novel = harness.novel(source, totalPages = 2)
+            harness.chapter(novel, 1.0, page = "1")
+            harness.chapter(novel, 2.0, page = "2", scanlator = "Team")
+            val model = harness.openDetails(novel)
+            val _ = model.awaitLoaded { "Team" in it.scanlators.available && it.sourceName == "alpha" }
+            model.setExcludedScanlators(setOf("Team"))
+            val _ = model.awaitLoaded { "Team" in it.scanlators.excluded }
+            model.selectPage(1)
+            val _ = model.awaitLoaded { it.pageIndex == 1 && it.chapters.isEmpty() }
+            passRefetchWindow()
+            source.pagesAsked.toList()
+        }
+
+        asked.shouldBeEmpty()
+    }
+
+    @Test
     fun `an empty page under a chapter filter is not asked of the source`() = runTest {
         val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             harness.novelPreferences.defaultChapterFilterUnread().set(NovelChapterFlags.SHOW_UNREAD)

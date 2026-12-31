@@ -1,9 +1,17 @@
 package tachiyomi.data.manga
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
+import reikai.data.entry.mapSourceDetails
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.manga.model.ContentRating
+import tachiyomi.domain.manga.model.ExternalLink
+import tachiyomi.domain.manga.model.ExtraInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaRating
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaTracker
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import kotlin.time.Instant
 
@@ -26,10 +34,21 @@ object MangaMapper {
         userReaderFlags: Long,
         userChapterFlags: Long,
         stateChapterLastUpdate: Instant?,
-        stateChapterNextUpdate: Instant?,
+        stateChapterNextUpdate: LocalDate?,
         stateChapterFetchInterval: Long,
         stateCoverLastModified: Instant?,
         stateInitialized: Boolean,
+        remoteAltTitles: List<String>,
+        remoteBanner: String?,
+        remoteLanguage: String?,
+        remoteOriginalLanguage: String?,
+        remoteContentRating: ContentRating?,
+        remoteRating: MangaRating?,
+        remoteReadingMode: Long?,
+        remoteExternalLinks: List<ExternalLink>,
+        remoteExtraInfo: List<ExtraInfo>,
+        remoteTrackers: Map<MangaTracker, String>,
+        remoteStats: MangaStats,
     ): Manga = Manga(
         id = id,
         source = sourceId,
@@ -52,6 +71,19 @@ object MangaMapper {
         initialized = stateInitialized,
         notes = userNotes,
         memo = remoteMemo,
+        details = mapSourceDetails(
+            remoteAltTitles,
+            remoteBanner,
+            remoteLanguage,
+            remoteOriginalLanguage,
+            remoteContentRating,
+            remoteRating,
+            remoteReadingMode,
+            remoteExternalLinks,
+            remoteExtraInfo,
+            remoteTrackers,
+            remoteStats,
+        ), // RK
     )
 
     fun mapLibraryManga(
@@ -72,10 +104,21 @@ object MangaMapper {
         userReaderFlags: Long,
         userChapterFlags: Long,
         stateChapterLastUpdate: Instant?,
-        stateChapterNextUpdate: Instant?,
+        stateChapterNextUpdate: LocalDate?,
         stateChapterFetchInterval: Long,
         stateCoverLastModified: Instant?,
         stateInitialized: Boolean,
+        remoteAltTitles: List<String>,
+        remoteBanner: String?,
+        remoteLanguage: String?,
+        remoteOriginalLanguage: String?,
+        remoteContentRating: ContentRating?,
+        remoteRating: MangaRating?,
+        remoteReadingMode: Long?,
+        remoteExternalLinks: List<ExternalLink>,
+        remoteExtraInfo: List<ExtraInfo>,
+        remoteTrackers: Map<MangaTracker, String>,
+        remoteStats: MangaStats,
         totalCount: Long,
         readCount: Double,
         latestUpload: Instant?,
@@ -106,6 +149,17 @@ object MangaMapper {
             stateChapterFetchInterval = stateChapterFetchInterval,
             stateCoverLastModified = stateCoverLastModified,
             stateInitialized = stateInitialized,
+            remoteAltTitles = remoteAltTitles,
+            remoteBanner = remoteBanner,
+            remoteLanguage = remoteLanguage,
+            remoteOriginalLanguage = remoteOriginalLanguage,
+            remoteContentRating = remoteContentRating,
+            remoteRating = remoteRating,
+            remoteReadingMode = remoteReadingMode,
+            remoteExternalLinks = remoteExternalLinks,
+            remoteExtraInfo = remoteExtraInfo,
+            remoteTrackers = remoteTrackers,
+            remoteStats = remoteStats,
         ),
         categories = categories.split(",").map { it.toLong() },
         totalChapters = totalCount,
@@ -134,10 +188,21 @@ object MangaMapper {
         userReaderFlags: Long,
         userChapterFlags: Long,
         stateChapterLastUpdate: Instant?,
-        stateChapterNextUpdate: Instant?,
+        stateChapterNextUpdate: LocalDate?,
         stateChapterFetchInterval: Long,
         stateCoverLastModified: Instant?,
         stateInitialized: Boolean,
+        remoteAltTitles: List<String>,
+        remoteBanner: String?,
+        remoteLanguage: String?,
+        remoteOriginalLanguage: String?,
+        remoteContentRating: ContentRating?,
+        remoteRating: MangaRating?,
+        remoteReadingMode: Long?,
+        remoteExternalLinks: List<ExternalLink>,
+        remoteExtraInfo: List<ExtraInfo>,
+        remoteTrackers: Map<MangaTracker, String>,
+        remoteStats: MangaStats,
         chapterCount: Long,
     ): MangaWithChapterCount = MangaWithChapterCount(
         manga = mapManga(
@@ -162,6 +227,17 @@ object MangaMapper {
             stateChapterFetchInterval = stateChapterFetchInterval,
             stateCoverLastModified = stateCoverLastModified,
             stateInitialized = stateInitialized,
+            remoteAltTitles = remoteAltTitles,
+            remoteBanner = remoteBanner,
+            remoteLanguage = remoteLanguage,
+            remoteOriginalLanguage = remoteOriginalLanguage,
+            remoteContentRating = remoteContentRating,
+            remoteRating = remoteRating,
+            remoteReadingMode = remoteReadingMode,
+            remoteExternalLinks = remoteExternalLinks,
+            remoteExtraInfo = remoteExtraInfo,
+            remoteTrackers = remoteTrackers,
+            remoteStats = remoteStats,
         ),
         chapterCount = chapterCount,
     )

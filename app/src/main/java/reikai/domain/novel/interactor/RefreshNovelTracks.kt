@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import reikai.domain.novel.track.NovelDelayedTrackingStore
+import reikai.domain.novel.track.signedInNovels
 import reikai.domain.novel.track.toDbTrack
 import reikai.domain.novel.track.toNovelTrack
 import reikai.domain.track.TrackRowLock
@@ -30,9 +31,7 @@ class RefreshNovelTracks(
 
     suspend fun await(novelId: Long): List<Pair<Tracker?, Throwable>> {
         return supervisorScope {
-            getNovelTracks.awaitGroup(novelId)
-                .map { it to trackerManager.get(it.trackerId) }
-                .filter { (_, service) -> service?.isLoggedIn == true }
+            trackerManager.signedInNovels(getNovelTracks.awaitGroup(novelId))
                 .map { (track, service) ->
                     async {
                         return@async try {
@@ -41,7 +40,7 @@ class RefreshNovelTracks(
                                 reread = { getNovelTracks.awaitOne(it)?.toDbTrack() },
                             ) { row ->
                                 val title = row.titleKey
-                                val refreshed = service!!.refresh(row)
+                                val refreshed = service.refresh(row)
                                 delayedTrackingStore.settled {
                                     val _ = upsertNovelTrack.await(refreshed.toNovelTrack()!!)
                                     delayedTrackingStore.retitle(track.id, title, refreshed.titleKey)

@@ -45,6 +45,7 @@ class NovelReadingOrderTest {
         skipRead: Boolean = false,
         skipDuplicates: Boolean = false,
         downloadedOnly: Boolean = false,
+        excludedNumbers: List<Double> = emptyList(),
         filters: ChapterListFilters? = novelChapterListFilters(0L, 0L, 0L, downloadedOnly = false),
     ) = novelReadingOrder(
         NovelOrderInputs(
@@ -62,6 +63,7 @@ class NovelReadingOrderTest {
             skipDuplicates = skipDuplicates,
             downloadedOnly = downloadedOnly,
             filters = filters,
+            excludedNumbers = excludedNumbers,
         ),
     )
 
@@ -84,6 +86,15 @@ class NovelReadingOrderTest {
 
         order(listOf(chapter(1), chapter(3)), current = 1L, scope = MergeScope.Group, pooled = pooled, stitch = stitch)
             .gapPresent.absentBetween(1, 3) shouldBe 0
+    }
+
+    @Test
+    fun `excluded numbers fill only their own gaps and never enter the reading or download order`() {
+        val order = order(listOf(chapter(1), chapter(3), chapter(5)), current = 1L, excludedNumbers = listOf(2.0))
+        order.gapPresent.absentBetween(1, 3) shouldBe 0
+        order.gapPresent.absentBetween(3, 5) shouldBe 1
+        order.orderedIds shouldBe listOf(1L, 3L, 5L)
+        order.aheadIds shouldBe order.orderedIds
     }
 
     @Test
@@ -137,6 +148,12 @@ class NovelReadingOrderTest {
             onDisk = setOf(1L, 3L),
             downloadedOnly = true,
         ).aheadIds shouldBe listOf(1L, 2L, 3L)
+    }
+
+    @Test
+    fun `opening an excluded chapter from history keeps its place among the source's visible chapters`() {
+        order(listOf(chapter(1), chapter(3)), current = 2L, opened = chapter(2))
+            .orderedIds shouldBe listOf(1L, 2L, 3L)
     }
 
     @Test

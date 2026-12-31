@@ -16,6 +16,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterIncognito
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadPendingDeleter
+import reikai.novel.download.deletionFingerprint
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -49,7 +50,8 @@ class DeleteNovelChaptersBehindReaderTest {
     private val queued = mutableListOf<NovelChapter>()
     private val pending = mockk<NovelDownloadPendingDeleter> {
         every { addChapters(any()) } answers { queued += firstArg<List<NovelChapter>>() }
-        every { takePendingChapterIds() } answers { queued.map { it.id }.also { queued.clear() } }
+        every { takePendingChapters() } answers
+            { queued.associate { it.id to it.deletionFingerprint() }.also { queued.clear() } }
     }
     private val manager = mockk<NovelDownloadManager>(relaxed = true)
     private var managerBuilt = false
@@ -138,6 +140,18 @@ class DeleteNovelChaptersBehindReaderTest {
         interactor.deletePending()
 
         coVerify { manager.deleteChapters(listOf(chapter(3L))) }
+    }
+
+    @Test
+    fun `a replacement address cannot inherit a queued delete`() = runTest {
+        val chapters = order.associateWith { chapter(it) }.toMutableMap()
+        val interactor = subject(chapters = chapters)
+        interactor.await(order, readChapterId = 4L, memberIds = listOf(7L), stitch = emptyList(), publicSource)
+        chapters[3L] = chapter(3L).copy(url = "/replacement")
+
+        interactor.deletePending()
+
+        managerBuilt shouldBe false
     }
 
     /** Judged by the row as stored when the reader closes, as manga's pending delete is (PendingDeleteTest). */

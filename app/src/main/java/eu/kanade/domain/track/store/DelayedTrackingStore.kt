@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import reikai.domain.track.titleKey
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.track.model.TrackDate
 
 // RK --> open over a named file, so the novel queue (NovelDelayedTrackingStore) is this store too
 @SingleIn(AppScope::class)
@@ -49,36 +50,50 @@ open class DelayedTrackingStore(context: Context, name: String) {
     fun mark(): Int = order
 
     /** Queues [lastChapterRead], or keeps a higher one waiting for [title]. What waits for another title goes. */
-    fun add(trackId: Long, lastChapterRead: Double, title: String) {
+    fun add(trackId: Long, lastChapterRead: Double, title: String, readDate: TrackDate? = null) {
         if (lastChapterRead <= 0) return
-        val previous = waiting(trackId)?.takeIf { it.isFor(title) } ?: return replace(trackId, lastChapterRead, title)
+        val previous = waiting(trackId)?.takeIf { it.isFor(title) }
+            ?: return replace(trackId, lastChapterRead, title, readDate)
         reads[trackId] = reads[trackId].orEmpty().filter { it.chapter > lastChapterRead } +
             Read(++order, lastChapterRead)
-        put(trackId, maxOf(previous.chapter, lastChapterRead), title)
+        put(
+            trackId,
+            Waiting(
+                chapter = maxOf(previous.chapter, lastChapterRead),
+                title = title,
+                firstRead = previous.firstRead ?: readDate,
+                lastRead = if (lastChapterRead > previous.chapter) readDate else previous.lastRead,
+            ),
+        )
     }
 
     /** Queues [lastChapterRead] even in place of a higher one. */
-    fun replace(trackId: Long, lastChapterRead: Double, title: String) {
+    fun replace(trackId: Long, lastChapterRead: Double, title: String, readDate: TrackDate? = null) {
         if (lastChapterRead <= 0) return
         logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last chapter read: $lastChapterRead" }
         reads[trackId] = listOf(Read(++order, lastChapterRead))
-        put(trackId, lastChapterRead, title)
+        val firstRead = waiting(trackId)?.takeIf { it.isFor(title) }?.firstRead ?: readDate
+        put(trackId, Waiting(lastChapterRead, title, firstRead, lastRead = readDate))
     }
 
     fun remove(trackId: Long) {
         reads.remove(trackId)
         preferences.edit {
             remove(trackId.toString())
+            remove(firstReadKey(trackId))
+            remove(lastReadKey(trackId))
         }
     }
 
     /** What waits for [trackId], whichever title it is for, or null when nothing does. */
     fun waiting(trackId: Long): Waiting? = when (val stored = preferences.all[trackId.toString()]) {
         // As queued before an entry named its title; by way of text, or 10.1 reads back a little above itself
-        is Float -> Waiting(stored.toString().toDouble(), title = null)
+        is Float -> Waiting(stored.toString().toDouble(), title = null, firstRead = null, lastRead = null)
         is String -> Waiting(
             stored.substringBefore(' ').toDouble(),
             stored.substringAfter(' ', "").ifEmpty { null },
+            firstRead = date(firstReadKey(trackId)),
+            lastRead = date(lastReadKey(trackId)),
         )
         else -> null
     }
@@ -88,7 +103,7 @@ open class DelayedTrackingStore(context: Context, name: String) {
      * row and two sources tracked apart keep one each, so what waits need not be on the row a series shows.
      * An older version's entry, which names no title, is found by its row alone.
      */
-    fun rowsWaitingFor(trackId: Long, title: String): List<Long> = preferences.all.keys.map { it.toLong() }
+    fun rowsWaitingFor(trackId: Long, title: String): List<Long> = preferences.all.keys.mapNotNull { it.toLongOrNull() }
         .filter { it == trackId || waiting(it)?.title == title }
 
     /** Drops what waits for [trackId] unless it is ahead of [chapter], in single precision, as some services count. */
@@ -101,8 +116,11 @@ open class DelayedTrackingStore(context: Context, name: String) {
         val waiting = waiting(trackId) ?: return
         if (to == null || to <= 0) return remove(trackId)
         reads[trackId] = reads[trackId].orEmpty().map { it.copy(chapter = minOf(it.chapter, to)) }
-        put(trackId, minOf(waiting.chapter, to), waiting.title)
+        put(trackId, waiting.copy(chapter = minOf(waiting.chapter, to)))
     }
+
+    /** A newer, lower read may still be valid if the edition changed during a push of a higher one. */
+    internal fun latestRead(trackId: Long): Double? = reads[trackId]?.lastOrNull()?.chapter
 
     /** Leaves for [trackId] only what was read after [mark], which can be lower than what waits. */
     fun keepSince(trackId: Long, mark: Int) {
@@ -113,19 +131,40 @@ open class DelayedTrackingStore(context: Context, name: String) {
     /** Keeps what waits for [trackId] with its title when the service gave that title another id. */
     fun retitle(trackId: Long, from: String, to: String) {
         val waiting = waiting(trackId) ?: return
-        if (from != to && waiting.title == from) put(trackId, waiting.chapter, to)
+        if (from != to && waiting.title == from) put(trackId, waiting.copy(title = to))
     }
 
-    private fun put(trackId: Long, chapter: Double, title: String?) {
-        preferences.edit { putString(trackId.toString(), listOfNotNull(chapter, title).joinToString(" ")) }
+    private fun put(trackId: Long, waiting: Waiting) {
+        preferences.edit {
+            putString(trackId.toString(), listOfNotNull(waiting.chapter, waiting.title).joinToString(" "))
+            // A null one is removed
+            putString(firstReadKey(trackId), waiting.firstRead?.toString())
+            putString(lastReadKey(trackId), waiting.lastRead?.toString())
+        }
     }
+
+    private fun date(key: String): TrackDate? = preferences.getString(key, null)?.let(TrackDate::parse)
+
+    private fun firstReadKey(trackId: Long) = "${trackId}_first_read"
+
+    private fun lastReadKey(trackId: Long) = "${trackId}_last_read"
 
     fun getItems(): List<DelayedTrackingItem> = preferences.all.keys.mapNotNull { key ->
-        waiting(key.toLong())?.let { DelayedTrackingItem(key.toLong(), it.chapter.toFloat()) }
+        val trackId = key.toLongOrNull() ?: return@mapNotNull null
+        waiting(trackId)?.let { DelayedTrackingItem(trackId, it.chapter.toFloat()) }
     }
 
-    /** A null [title] is an entry an older version queued, which goes to whatever the row is bound to. */
-    data class Waiting(val chapter: Double, val title: String?) {
+    /**
+     * A null [title] is an entry an older version queued, which goes to whatever the row is bound to. [firstRead]
+     * is when the first chapter waiting was read and [lastRead] when the highest was, which an unread that lowers
+     * [chapter] leaves; both are null from an older version.
+     */
+    data class Waiting(
+        val chapter: Double,
+        val title: String?,
+        val firstRead: TrackDate?,
+        val lastRead: TrackDate?,
+    ) {
         fun isFor(title: String) = this.title == null || this.title == title
     }
     // RK <--

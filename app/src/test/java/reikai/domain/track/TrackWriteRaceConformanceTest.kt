@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -64,6 +65,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.domain.track.repository.TrackRepository
 import java.io.IOException
 import kotlin.time.Instant
@@ -164,7 +166,7 @@ class TrackWriteRaceConformanceTest {
     /** MyAnimeList and Hikka count whole chapters, so the row they answer with is behind the chapter sent. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a waiting half chapter leaves the queue once a service of whole ones took it`(type: Type) = racing(type) {
+    fun `a half chapter cannot become a whole chapter on retry`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
         service.wholeChapters = true
         wait(LOW, 10.5)
@@ -172,7 +174,52 @@ class TrackWriteRaceConformanceTest {
         retry(LOW)
 
         waiting(LOW) shouldBe null
-        progress(LOW) shouldBe 10.0
+        service.updates shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a queued number no longer mapped to a completed chapter is never sent`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        wait(LOW, 12.0)
+        service.onRefreshed = { unmapped = 12.0 }
+
+        retry(LOW)
+
+        service.updates shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a stale queued 46 cannot swallow a fresh 45 while offline`(type: Type) = racing(type) {
+        put(LOW, progress = 44.0)
+        service.progress = 44.0
+        wait(LOW, 46.0)
+        unmapped = 46.0
+        service.offline = true
+
+        push(LOW, 45.0)
+        waiting(LOW) shouldBe 45f
+
+        service.offline = false
+        retry(LOW)
+        service.updates shouldBe listOf(45.0)
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a mapping changed during refresh leaves the newer valid read to send`(type: Type) = racing(type) {
+        put(LOW, progress = 44.0)
+        service.progress = 44.0
+        wait(LOW, 46.0)
+        service.onRefreshed = { unmapped = 46.0 }
+
+        push(LOW, 45.0)
+
+        service.updates shouldBe listOf(45.0)
+        waiting(LOW) shouldBe null
     }
 
     /** The service then shows the last chapter read, which is the one just pushed. */
@@ -373,7 +420,10 @@ class TrackWriteRaceConformanceTest {
         bind(LOW, picked(remoteId = 9L).apply { total_chapters = 5L })
 
         stored(LOW)?.status shouldBe COMPLETED
-        stored(LOW)?.started_reading_date shouldBe FIRST_READ_AT
+        // Both from the one read in its history, not the day it was bound
+        val readOn = tracker.toTrackDate(Instant.fromEpochMilliseconds(FIRST_READ_AT))
+        stored(LOW)?.started_reading_date shouldBe readOn
+        stored(LOW)?.finished_reading_date shouldBe readOn
     }
 
     @ParameterizedTest
@@ -1152,6 +1202,7 @@ class TrackWriteRaceConformanceTest {
         val updates = mutableListOf<Double>()
         var refreshes = 0
         var wholeChapters = false
+        var offline = false
         var refuses = false
         var deleted: Long? = null
         var movedTo: Long? = null
@@ -1166,6 +1217,7 @@ class TrackWriteRaceConformanceTest {
 
         suspend fun refresh(track: DbTrack): DbTrack {
             refreshes++
+            if (offline) throw IOException("offline")
             val read = progress
             refreshGate.also { refreshGate = null }?.await()
             onRefreshed()
@@ -1221,7 +1273,7 @@ class TrackWriteRaceConformanceTest {
     class ServerTracker(service: Service, dependencies: TrackerDependencies) :
         SlowTracker(service, dependencies),
         EnhancedTracker {
-        override fun getAcceptedSources() = emptyList<String>()
+        override fun getAcceptedSources() = emptyList<Long>()
         override fun loginNoop() = Unit
         override suspend fun match(manga: Manga) = null
         override fun isTrackFrom(track: Track, manga: Manga, source: Source?) = true
@@ -1289,10 +1341,13 @@ class TrackWriteRaceConformanceTest {
 
         /** How far this source's chapter numbers run ahead of the main source's, which pushes count by. */
         var countedAhead = 0.0
+        var unmapped: Double? = null
         protected val pushedNumbers = mockk<TrackedChapterNumber> {
-            coEvery { ofManga(any()) } answers
+            coEvery { staleManga(any(), any(), any()) } answers { secondArg<Double>() == unmapped }
+            coEvery { staleNovel(any(), any()) } answers { secondArg<Double>() == unmapped }
+            coEvery { ofManga(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.chapterNumber - countedAhead } }
-            coEvery { ofNovels(any()) } answers
+            coEvery { ofNovels(any(), any()) } answers
                 { firstArg<List<NovelChapter>>().map { it.chapterNumber - countedAhead } }
         }
         protected val trackerManager = mockk<TrackerManager> { every { this@mockk.get(any()) } answers { tracker } }
@@ -1335,7 +1390,11 @@ class TrackWriteRaceConformanceTest {
         suspend fun editChapter(entry: Long, chapter: Int) =
             writer.setRemoteLastChapterRead(tracker, row(entry)!!, chapter)
 
-        suspend fun editStartDate(entry: Long) = writer.setRemoteStartDate(tracker, row(entry)!!, 1_000L)
+        suspend fun editStartDate(entry: Long) = writer.setRemoteStartDate(
+            tracker,
+            row(entry)!!,
+            TrackDate.Day(LocalDate(1970, 1, 1)),
+        )
 
         /** The tracking sheet's removal, from this app alone unless [alsoFromService]. */
         fun remove(entry: Long, alsoFromService: Boolean = false) {
@@ -1384,6 +1443,7 @@ class TrackWriteRaceConformanceTest {
                 every { relatedIdsChanges() } returns flowOf(Unit)
                 coEvery { relatedIdsList(any()) } answers { if (merged) listOf(LOW, HIGH) else listOf(firstArg()) }
             },
+            serverTracks = { null },
         )
         private val trackChapter by lazy { TrackChapter(inGroup, trackerManager, upsertTrack, queue, dropUnread) }
         private val refreshTracks by lazy {
@@ -1404,7 +1464,7 @@ class TrackWriteRaceConformanceTest {
                         readChapters { chapters.filter { it.mangaId == firstArg<Long>() } }
                     }
                     coEvery { getChaptersByMangaIds(any()) } coAnswers
-                        { readChapters { chapters.groupBy { it.mangaId } } }
+                        { readChapters { chapters.groupBy { it.mangaId }.filterKeys { it in firstArg<List<Long>>() } } }
                 },
                 trackedChapterNumber = pushedNumbers,
                 trackerManager = trackerManager,
@@ -1507,7 +1567,8 @@ class TrackWriteRaceConformanceTest {
                     coEvery { getByNovelId(any()) } coAnswers {
                         readChapters { chapters.filter { it.novelId == firstArg<Long>() } }
                     }
-                    coEvery { getByNovelIds(any()) } coAnswers { readChapters { chapters.groupBy { it.novelId } } }
+                    coEvery { getByNovelIds(any()) } coAnswers
+                        { readChapters { chapters.groupBy { it.novelId }.filterKeys { it in firstArg<List<Long>>() } } }
                 },
                 novelRepository = mockk {
                     coEvery { getByIds(any()) } answers {

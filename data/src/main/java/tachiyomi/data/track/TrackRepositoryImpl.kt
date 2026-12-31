@@ -85,8 +85,8 @@ class TrackRepositoryImpl(
                     status = mangaTrack.status,
                     score = mangaTrack.score,
                     remoteUrl = mangaTrack.remoteUrl,
-                    startDate = mangaTrack.startDate,
-                    finishDate = mangaTrack.finishDate,
+                    startedOn = mangaTrack.startDate,
+                    finishedOn = mangaTrack.finishDate,
                     private = mangaTrack.private,
                 )
             }

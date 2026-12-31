@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import eu.kanade.presentation.manga.components.SearchMetadataChips
+import kotlinx.datetime.LocalDate
 import reikai.domain.library.LabelledTag
 import kotlin.time.Instant
 
@@ -18,7 +19,7 @@ data class EntryDetailsUiState(
     val trackingCount: Int,
     /** Decides where the Tracking button goes: the track sheet, or tracker settings to log in to one. */
     val hasLoggedInTrackers: Boolean,
-    val nextUpdate: Instant?,
+    val nextUpdate: LocalDate?,
     val isUserIntervalMode: Boolean,
     val description: String?,
     val tags: List<LabelledTag>?,
@@ -26,6 +27,8 @@ data class EntryDetailsUiState(
     val descriptionDefaultExpanded: Boolean,
     /** [description] translated, shown in its place; null where none is kept. */
     val translatedDescription: String? = null,
+    /** What the source tells beside its [description] ([factsMarkdown]), which ends with it. */
+    val sourceFacts: String? = null,
 )
 
 /**
@@ -94,7 +97,7 @@ fun LazyListScope.entryInfoItems(
             // Expansion is a layout input as well as a state one: the two-pane layout always opens
             // expanded, since the description has its own pane to fill and nothing to crowd.
             defaultExpandState = isTabletUi || state.descriptionDefaultExpanded,
-            description = state.translatedDescription ?: state.description,
+            description = state.shownDescription(),
             tagsProvider = { state.tags },
             notes = state.notes,
             onTagSearch = onTagSearch,

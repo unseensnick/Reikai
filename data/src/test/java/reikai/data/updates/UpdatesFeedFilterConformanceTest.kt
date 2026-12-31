@@ -19,9 +19,8 @@ import kotlin.time.Instant
 /**
  * The Updates feed filters answer alike for both types: getRecentUpdatesWithFilters (Mihon's) and
  * getRecentNovelUpdatesWithFilters (Reikai's) are two queries over two tables that must keep one rule.
- * Two differences are deliberate: novels cut off on the fetch date, since LN sources often leave the upload
- * date unknown, and only manga has an excluded-scanlator filter, which every case here leaves off. Category
- * filters alone are pinned to the kernel by RecentsCategoryFilterConformanceTest; here they only combine.
+ * Novels cut off on the fetch date, since LN sources often leave the upload date unknown.
+ * RecentsCategoryFilterConformanceTest pins category filters alone. Here they combine with other filters.
  */
 class UpdatesFeedFilterConformanceTest {
 
@@ -62,6 +61,19 @@ class UpdatesFeedFilterConformanceTest {
         type.seed(driver, type.statements + type.hideEntryThree)
 
         type.chapterIds(database, Case.NONE) shouldBe listOf(1L, 2L, 3L, 6L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter that cannot be read yet is marked locked`(type: Type) = runTest {
+        val (table, key) = if (type == Type.MANGA) "chapter" to "id" else "novel_chapters" to "_id"
+        fun access(id: Long, code: Int, unlockAt: Long?) =
+            "UPDATE $table SET remote_content_access = $code, remote_unlock_at = $unlockAt WHERE $key = $id"
+        // Locked, set to open in the past, set to open far ahead, bought
+        val told = listOf(access(1, 2, null), access(2, 3, 1_000), access(3, 3, 99_999_999_999_999), access(4, 1, null))
+        type.seed(driver, type.statements + told)
+
+        type.rows(database, Case.NONE).filter { it.second }.map { it.first }.sorted() shouldBe listOf(1L, 3L)
     }
 
     /** Entries 3 and 4 are one merged series and only entry 3 is hidden, so the library hides both while merging is on. */
@@ -150,9 +162,13 @@ class UpdatesFeedFilterConformanceTest {
         val started: Boolean? = null,
         val bookmarked: Boolean? = null,
         val included: List<Long> = emptyList(),
+        val hideExcluded: Boolean = false,
         val expected: List<Long>,
     ) {
         NONE(expected = listOf(1L, 2L, 3L, 4L, 5L, 6L)),
+
+        // 1 has the one old credit "A, B". Both groups on 2 are hidden, only A on 3. Entry 4 hides unknown.
+        GROUPS(hideExcluded = true, expected = listOf(1L, 3L, 4L, 5L)),
         UNREAD(unread = true, expected = listOf(2L, 3L, 4L, 6L)),
         READ(unread = false, expected = listOf(1L, 5L)),
         STARTED(started = true, expected = listOf(2L)),
@@ -194,6 +210,9 @@ class UpdatesFeedFilterConformanceTest {
                     "(4, 3, 'c4', 'n', NULL, 0, 0, 0, 1.0, 0, 2000, 2000, '{}'), " +
                     "(5, 3, 'c5', 'n', NULL, 1, 1, 0, 2.0, 1, 2000, 2000, '{}'), " +
                     "(6, 4, 'c6', 'n', NULL, 0, 0, 0, 1.0, 0, 2000, 2000, '{}')",
+                "UPDATE chapter SET remote_scanlator = 'A, B' WHERE id IN (1, 2, 3)",
+                "UPDATE chapter SET remote_scanlators = json_array('A', 'B') WHERE id IN (2, 3)",
+                "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, 'A'), (1, 'B'), (2, 'A'), (4, '')",
             ),
             "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
                 "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
@@ -220,21 +239,20 @@ class UpdatesFeedFilterConformanceTest {
             flood = mangaChapter(id = 100, mangaId = 1, at = 3000) +
                 (101L..699L).joinToString("") { ", " + mangaChapterValues(it, 1, 3000 + it) },
         ) {
-            // The excluded-scanlator filter is manga only, so it stays off to compare like with like.
-            override suspend fun query(database: Database, case: Case, seriesMerging: Boolean) =
+            override suspend fun rows(database: Database, case: Case, seriesMerging: Boolean) =
                 UpdatesRepositoryImpl(database)
                     .subscribeAll(
                         after = AFTER,
                         unread = case.unread,
                         started = case.started,
                         bookmarked = case.bookmarked,
-                        hideExcludedScanlators = false,
+                        hideExcludedScanlators = case.hideExcluded,
                         includedCategories = case.included,
                         excludedCategories = emptyList(),
                         seriesMerging = seriesMerging,
                     )
                     .first()
-                    .map { it.chapterId }
+                    .map { it.chapterId to it.locked }
 
             override suspend fun readStateFeed(database: Database, read: Boolean, seriesMerging: Boolean) =
                 UpdatesRepositoryImpl(database)
@@ -261,6 +279,10 @@ class UpdatesFeedFilterConformanceTest {
                     "(4, 3, 'c4', 'n', 0, 0, 0, 1.0, 0, 2000, 2000), " +
                     "(5, 3, 'c5', 'n', 1, 1, 0, 2.0, 1, 2000, 2000), " +
                     "(6, 4, 'c6', 'n', 0, 0, 0, 1.0, 0, 2000, 2000)",
+                "UPDATE novel_chapters SET scanlator = 'A, B' WHERE _id IN (1, 2, 3)",
+                "UPDATE novel_chapters SET scanlators = json_array('A', 'B') WHERE _id IN (2, 3)",
+                "INSERT INTO novel_excluded_scanlator(novel_id, scanlator) " +
+                    "VALUES (1, 'A'), (1, 'B'), (2, 'A'), (4, '')",
             ),
             "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
                 "chapter_number, source_order, date_fetch, date_upload) VALUES " +
@@ -284,31 +306,35 @@ class UpdatesFeedFilterConformanceTest {
             flood = novelChapter(id = 100, novelId = 1, at = 3000) +
                 (101L..699L).joinToString("") { ", " + novelChapterValues(it, 1, 3000 + it) },
         ) {
-            override suspend fun query(database: Database, case: Case, seriesMerging: Boolean) =
+            override suspend fun rows(database: Database, case: Case, seriesMerging: Boolean) =
                 NovelRepositoryImpl(database)
                     .getFilteredNovelUpdatesAsFlow(
                         after = AFTER,
                         unread = case.unread,
                         started = case.started,
                         bookmarked = case.bookmarked,
+                        hideExcludedScanlators = case.hideExcluded,
                         includedCategories = case.included,
                         excludedCategories = emptyList(),
                         seriesMerging = seriesMerging,
                     )
                     .first()
-                    .map { it.chapterId }
+                    .map { it.chapterId to it.locked }
 
             override suspend fun readStateFeed(database: Database, read: Boolean, seriesMerging: Boolean) =
                 query(database, if (read) Case.READ else Case.UNREAD, seriesMerging)
         },
         ;
 
-        /** In the order the feed returns them. */
-        abstract suspend fun query(
+        /** Each chapter and whether it reads as locked, in the order the feed returns them. */
+        abstract suspend fun rows(
             database: Database,
             case: Case,
             seriesMerging: Boolean = true,
-        ): List<Long>
+        ): List<Pair<Long, Boolean>>
+
+        suspend fun query(database: Database, case: Case, seriesMerging: Boolean = true) =
+            rows(database, case, seriesMerging).map { it.first }
 
         /** The feed by read state: Mihon's read-state queries on manga (the widgets read unread, unifiedWidgetUpdates),
          *  the read filter on novels. */

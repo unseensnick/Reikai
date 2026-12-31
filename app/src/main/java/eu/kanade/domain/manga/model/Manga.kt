@@ -4,14 +4,19 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
+import reikai.domain.chapter.WrittenLabel
+import reikai.domain.entry.putDetails
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.ComicInfoPublishingStatus
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.ContentRating
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.PreferredReadingMode
+import kotlin.math.roundToInt
 
 // TODO: move these into the domain model
 val Manga.readingMode: Long
@@ -41,12 +46,13 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.artist = artist
     it.author = author
     it.description = description
-    it.genre = genre.orEmpty().joinToString()
+    it.genres = genre.orEmpty()
     it.status = status.toInt()
     it.thumbnail_url = thumbnailUrl
     it.initialized = initialized
     it.update_strategy = updateStrategy // RK: a source that hands this copy back would reset it
     it.memo = memo
+    it.putDetails(details) // RK
 }
 
 fun Manga.hasCustomCover(coverCache: CoverCache): Boolean {
@@ -62,8 +68,9 @@ fun getComicInfo(
     urls: List<String>,
     categories: List<String>?,
     sourceName: String,
+    pageCount: Int? = null, // RK
 ): ComicInfo {
-    val date = chapter.dateUpload?.toLocalDateTime(TimeZone.currentSystemDefault())
+    val date = chapter.dateUpload?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
 
     return ComicInfo(
         title = ComicInfo.Title(chapter.name),
@@ -79,7 +86,7 @@ fun getComicInfo(
         summary = manga.description?.let { ComicInfo.Summary(it) },
         writer = manga.author?.let { ComicInfo.Writer(it) },
         penciller = manga.artist?.let { ComicInfo.Penciller(it) },
-        translator = chapter.scanlator?.let { ComicInfo.Translator(it) },
+        translator = chapter.scanlator?.takeIf { it.isNotEmpty() }?.let { ComicInfo.Translator(it) },
         genre = manga.genre?.let { ComicInfo.Genre(it.joinToString()) },
         publishingStatus = ComicInfo.PublishingStatusTachiyomi(
             ComicInfoPublishingStatus.toComicInfoValue(manga.status),
@@ -94,5 +101,27 @@ fun getComicInfo(
         year = date?.year?.let { ComicInfo.Year(it) },
         month = date?.month?.number?.let { ComicInfo.Month(it) },
         day = date?.day?.let { ComicInfo.Day(it) },
+        // RK --> what the source tells beyond the older fields (mihon 63a691cc9)
+        languageISO = (chapter.match.language ?: manga.details.language)?.let { ComicInfo.LanguageISO(it) },
+        notes = chapter.details.note?.let { ComicInfo.Notes(it) },
+        volume = (chapter.match.volume?.toDoubleOrNull() ?: WrittenLabel(chapter.name).volume)
+            ?.takeIf { it % 1 == 0.0 }?.let { ComicInfo.Volume(it.toInt().toString()) },
+        pageCount = pageCount?.let { ComicInfo.PageCount(it.toString()) },
+        manga = when (manga.details.preferredReadingMode) {
+            PreferredReadingMode.RightToLeft -> ComicInfo.Manga("YesAndRightToLeft")
+            PreferredReadingMode.LeftToRight -> ComicInfo.Manga("No")
+            else -> null
+        },
+        ageRating = when (manga.details.contentRating) {
+            ContentRating.Everyone -> "Everyone"
+            ContentRating.Teen -> "Teen"
+            ContentRating.Mature -> "Mature 17+"
+            ContentRating.Adults -> "Adults Only 18+"
+            null -> null
+        }?.let(ComicInfo::AgeRating),
+        // From 0.0 to 5.0 with one decimal
+        communityRating = manga.details.rating
+            ?.let { ComicInfo.CommunityRating(((it.score / 2.0).roundToInt() / 10.0).toString()) },
+        // RK <--
     )
 }

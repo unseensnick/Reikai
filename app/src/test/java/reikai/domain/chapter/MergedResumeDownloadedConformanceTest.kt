@@ -196,8 +196,8 @@ class MergedResumeDownloadedConformanceTest {
                 page = "",
             )
             val chapterRepository = mockk<NovelChapterRepository> {
-                coEvery { getByNovelId(1L) } returns listOf(chapter(1L, 1L, 1.0), chapter(2L, 1L, 2.0))
-                coEvery { getByNovelId(2L) } returns listOf(chapter(21L, 2L, 1.0))
+                coEvery { getByNovelId(1L, true) } returns listOf(chapter(1L, 1L, 1.0), chapter(2L, 1L, 2.0))
+                coEvery { getByNovelId(2L, true) } returns listOf(chapter(21L, 2L, 1.0))
             }
             val mergeManager = mockk<NovelMergeManager> {
                 coEvery { computeRelatedIds(any()) } returns

@@ -45,6 +45,6 @@ class PreparedChapters(
         installer = installer,
         preferences = novelPreferences,
         textCache = textCache,
-        readDownloaded = { novel, row -> downloads().getChapterText(novel, row) },
+        readDownloaded = { novel, row, fromSource -> downloads().getChapterText(novel, row, fromSource) },
     )
 }

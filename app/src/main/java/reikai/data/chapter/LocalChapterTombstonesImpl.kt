@@ -63,9 +63,9 @@ class LocalChapterTombstonesImpl(
         arriving: List<SyncedChapter>,
         write: suspend () -> T,
     ): Revived<T> {
-        if (!isLocal) return Revived(write(), emptySet())
+        if (!isLocal) return Revived(write(), emptyMap())
         val revivals = tombstoneRevivals(arriving, repository.byOwner(type, ownerId), removed)
         val result = repository.capturing(type, ownerId, removed.map { it.id }, revivals, write)
-        return Revived(result, revivals.mapTo(HashSet()) { it.url })
+        return Revived(result, revivals.associate { it.url to it.tombstoneUrl })
     }
 }

@@ -115,6 +115,24 @@ class PartitionExtensionsTest {
         extensions.available.map { it.lang } shouldBe listOf("en")
     }
 
+    @Test
+    fun `a source row always hands the installer its real package for every apk kind`() {
+        for (kind in Extension.Kind.entries) {
+            val apk = offered("test.extension", "1.6.2").copy(kind = kind)
+            val rows = partitionExtensions(
+                isShown = { true },
+                enabledContentWarnings = ContentWarning.entries.toSet(),
+                installed = emptyList(),
+                failed = emptyList(),
+                offered = listOf(apk.copy(sources = apk.sources + apk.sources.single().copy(id = 2))),
+                storeKeys = setOf(KEY),
+            ).available
+
+            rows.map { it.pkgName } shouldBe listOf(apk.pkgName, apk.pkgName)
+            rows.map { it.sources.single().id } shouldBe listOf(1L, 2L)
+        }
+    }
+
     private fun failed(pkg: String, hasUpdate: Boolean = false) = Extension.NotLoaded(
         name = pkg,
         pkgName = pkg,

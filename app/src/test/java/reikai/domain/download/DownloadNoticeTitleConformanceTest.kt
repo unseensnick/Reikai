@@ -170,10 +170,11 @@ class NovelNoticeTitleHalf : NoticeTitleHalf {
             every { any<Context>().activeNetworkState() } returns NetworkState(true, true, true)
             val securityPreferences = SecurityPreferences(InMemoryPreferenceStore())
             val manager = NovelDownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = testAppScope(),
                 context = context,
                 provider = mockk { every { availableSpace() } returns -1L },
-                cache = mockk { every { downloadedChapterIds(novel, any()) } returns emptySet() },
+                cache = mockk { coEvery { indexedChapterIds(novel, any()) } returns emptySet() },
                 chapterRepo = mockk { coEvery { getById(chapter.id) } returns chapter },
                 novelRepo = mockk<NovelRepository> {
                     byIdsFromById()

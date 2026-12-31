@@ -3,12 +3,23 @@ package reikai.presentation.migrate.flow
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import reikai.domain.chapter.ChapterLanguage
+import reikai.domain.entry.EntryCustomInfo
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
+import reikai.domain.migration.MigrationChapter
+import reikai.domain.migration.matchedSourceChapters
 import reikai.domain.novel.model.Novel
 import reikai.novel.source.NovelExtensionFormat
 import reikai.presentation.migrate.PickMember
+import reikai.util.runCatchingCancellable
+import tachiyomi.domain.chapter.model.ChapterSummary
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.Source
 
@@ -55,6 +66,66 @@ sealed interface MigrationPayload {
 /** Adapter-owned candidate state, one case per adapter, round-tripping through [MigrationFlowAdapter.resolve]. */
 sealed interface MigrationHandle
 
+data class MigrationChapterPreview(val matched: Int, val unresolved: Int, val incomplete: Boolean = false)
+
+// The checkbox owns the collection. A flag scan can finish before any chapter lists are read.
+internal fun MigrationFlowAdapter.chapterPreviewFlow(pairs: List<Pair<MigrationEntry, MigrationCandidate>>) =
+    flow { emit(runCatchingCancellable { previewChapters(pairs) }) }.flowOn(Dispatchers.Default)
+
+// Bound the number of whole chapter lists held together even when migrating an entire library.
+// A candidate keeps a weak reference to its unstored listing so it can be reused while available.
+internal suspend fun <T> List<Pair<MigrationEntry, MigrationCandidate>>.migrationPreview(
+    targetId: (MigrationCandidate) -> Long?,
+    load: suspend (List<Long>, Boolean) -> Map<Long, List<T>>,
+    listed: (MigrationCandidate) -> List<T>?,
+    language: suspend (String) -> String,
+    convert: (T, ChapterLanguage) -> MigrationChapter,
+): MigrationChapterPreview? {
+    val context = currentCoroutineContext()
+    val languages = mutableMapOf<String, ChapterLanguage>()
+    suspend fun chapters(rows: List<T>, source: String): List<MigrationChapter> {
+        val fallback = languages.getOrPut(source) { ChapterLanguage(language(source)) }
+        return rows.map {
+            context.ensureActive()
+            convert(it, fallback)
+        }
+    }
+    var matched = 0
+    var total = 0
+    var incomplete = false
+    for (batch in chunked(16)) {
+        context.ensureActive()
+        val origins = runCatchingCancellable { load(batch.map { it.first.id.rawId }.distinct(), true) }.getOrNull()
+        val targets = runCatchingCancellable { load(batch.mapNotNull { targetId(it.second) }.distinct(), false) }
+            .getOrNull()
+        if (origins == null || targets == null) {
+            incomplete = true
+            continue
+        }
+        for ((entry, target) in batch) {
+            context.ensureActive()
+            val current = origins[entry.id.rawId].orEmpty()
+            val count = runCatchingCancellable {
+                if (current.isEmpty()) return@runCatchingCancellable null
+                val other = targetId(target)?.let(targets::get)?.takeIf { it.isNotEmpty() } ?: listed(target)
+                if (other.isNullOrEmpty()) return@runCatchingCancellable null
+                matchedSourceChapters(
+                    chapters(current, entry.sourceKey),
+                    chapters(other, target.sourceKey),
+                )
+                    .mapTo(hashSetOf()) { it.from }.size
+            }.getOrNull()
+            if (count == null) {
+                incomplete = true
+            } else {
+                matched += count
+                total += current.size
+            }
+        }
+    }
+    return if (total == 0) null else MigrationChapterPreview(matched, total - matched, incomplete)
+}
+
 /** An entry being migrated, loaded once per flow run. */
 data class MigrationEntry(
     val id: EntryId,
@@ -62,7 +133,7 @@ data class MigrationEntry(
     val sourceKey: String,
     /** From [MigrationFlowAdapter.sourceDisplayName]. */
     val sourceName: String,
-    val chapterCount: Int?,
+    val chapterCount: Int? = null,
     /** Highest known chapter number, the upstream comparison basis for prioritize-by-chapters and
      *  hide-without-updates (sources split/bundle chapters differently, so row count alone lies). */
     val latestChapter: Double? = null,
@@ -73,7 +144,14 @@ data class MigrationEntry(
     val otherTitles: List<String> = emptyList(),
     /** The entry has an Edit info row, read with it so the Custom entry info option needs no read of its own. */
     val hasCustomInfo: Boolean = false,
-)
+) {
+    /** This entry with what its chapters ([summary]) and its Edit info row ([custom]) say of it. */
+    fun with(summary: ChapterSummary, custom: EntryCustomInfo?) = copy(
+        chapterCount = summary.chapterCount.toInt(),
+        latestChapter = shownLatestChapter(summary.latestChapterNumber),
+        hasCustomInfo = custom != null,
+    )
+}
 
 /**
  * A candidate target found on one source.
@@ -233,6 +311,9 @@ interface MigrationFlowAdapter {
     /** Wrap an already-stored entry (a duplicate-dialog migrate target) as a resolved, commit-ready
      *  candidate, bypassing search. Null when the row is gone. */
     suspend fun storedCandidate(id: Long): MigrationCandidate?
+
+    /** Use only stored chapters and listings already fetched for search or ranking. */
+    suspend fun previewChapters(pairs: List<Pair<MigrationEntry, MigrationCandidate>>): MigrationChapterPreview?
 
     fun savedFlags(): Set<MigrationDataFlag>
 

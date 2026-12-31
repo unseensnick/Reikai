@@ -210,8 +210,6 @@ class EntryMergeGroupHost(
         load: suspend (Set<Long>) -> List<T>,
     ): List<T> {
         if (group.ids.size <= 1) return chapters
-        val held = chapters.mapTo(HashSet(), id)
-        val wanted = scope.copiesOf(held, stitch()) - held
-        return if (wanted.isEmpty()) chapters else chapters + load(wanted)
+        return scope.withCopiesOf(chapters, id, stitch(), load)
     }
 }

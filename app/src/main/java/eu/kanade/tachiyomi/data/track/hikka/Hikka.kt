@@ -43,9 +43,13 @@ class Hikka(
 
     private val interceptor by lazy { HikkaInterceptor(this, json) }
 
-    private val api by lazy { HikkaApi(id, client, interceptor, json) }
+    private val api by lazy {
+        HikkaApi(id, client, interceptor, json)
+    }
 
     override val supportsReadingDates: Boolean = true
+
+    override val keepsTimeOfReadingDates: Boolean = true
 
     override fun getLogo(): Int = R.drawable.brand_hikka
 
@@ -90,12 +94,8 @@ class Hikka(
             if (didReadChapter) {
                 if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
                     track.status = COMPLETED
-                    track.finished_reading_date = System.currentTimeMillis()
                 } else if (track.status != REREADING) {
                     track.status = READING
-                    if (track.last_chapter_read == 1.0) {
-                        track.started_reading_date = System.currentTimeMillis()
-                    }
                 }
             }
         }
@@ -118,8 +118,8 @@ class Hikka(
         return if (readContent != null) {
             track.score = readContent.score.toDouble()
             track.last_chapter_read = readContent.chapters.toDouble()
-            track.started_reading_date = (readContent.startDate ?: 0L) * 1000
-            track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
+            track.started_reading_date = readContent.startDate.toTrackDate()
+            track.finished_reading_date = readContent.endDate.toTrackDate()
             update(track)
         } else {
             track.status = if (hasReadChapters) READING else PLAN_TO_READ
@@ -160,8 +160,8 @@ class Hikka(
         track.score = readContent.score.toDouble()
         track.last_chapter_read = readContent.chapters.toDouble()
         track.status = toTrackStatus(readContent.status)
-        track.started_reading_date = (readContent.startDate ?: 0L) * 1000
-        track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
+        track.started_reading_date = readContent.startDate.toTrackDate()
+        track.finished_reading_date = readContent.endDate.toTrackDate()
 
         return track
     }

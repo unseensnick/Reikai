@@ -139,7 +139,7 @@ class RecentsFeedSurfaceTest {
 
         private val novelUpdates = FeedProbe("novel updates") { surface, preferences, main, asked ->
             val repository = mockk<NovelRepository> {
-                every { getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any()) } answers
+                every { getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any(), true) } answers
                     {
                         asked(arg(5))
                         flowOf(emptyList())
@@ -152,7 +152,9 @@ class RecentsFeedSurfaceTest {
                     downloadManagerProvider = { mockk { every { queueState } returns MutableStateFlow(emptyList()) } },
                     novelDownloadCache = mockk<NovelDownloadCache> { every { changes } returns MutableStateFlow(Unit) },
                     sourcePreferences = preferences,
-                    updatesPreferences = UpdatesPreferences(EmittingPreferenceStore()),
+                    updatesPreferences = UpdatesPreferences(EmittingPreferenceStore()).apply {
+                        filterExcludedScanlators.set(true)
+                    },
                     getCustomNovelInfo = mockk<GetCustomNovelInfo> {
                         every { subscribeAll() } returns
                             flowOf(emptyList())

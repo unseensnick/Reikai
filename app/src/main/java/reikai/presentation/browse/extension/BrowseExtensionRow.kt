@@ -90,11 +90,13 @@ sealed interface ExtensionsListItem {
     data class Row(val row: BrowseExtensionRow) : ExtensionsListItem
 }
 
-/** The item's key in the drawn list, unique per row: a listing's store tells apart one package two stores offer. */
+/** Several stores can offer one APK and one APK can list several sources in the same language. */
 val ExtensionsListItem.listKey: String
     get() = when (this) {
         is ExtensionsListItem.Header -> "header-$section"
-        is ExtensionsListItem.Row -> "extension-${row.section}-${row.key}" + row.listing?.let { "-$it" }.orEmpty()
+        is ExtensionsListItem.Row ->
+            "extension-${row.section}-${row.key}" +
+                row.listing?.let { "-$it-${row.searchIds}" }.orEmpty()
     }
 
 /**

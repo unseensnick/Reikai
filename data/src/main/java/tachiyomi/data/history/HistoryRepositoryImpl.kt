@@ -7,9 +7,11 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import reikai.domain.backup.MAX_CHAPTER_HISTORY_DURATION_MS
+import reikai.domain.readinglog.ReadingActivity
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -23,6 +25,7 @@ import tachiyomi.domain.history.repository.HistoryRepository
 @ContributesBinding(AppScope::class)
 class HistoryRepositoryImpl(
     private val database: Database,
+    override val activity: ReadingActivity = ReadingActivity(), // RK
 ) : HistoryRepository {
 
     // RK: the two category id lists are Reikai's, from the recents filter; empty means no constraint.
@@ -63,15 +66,6 @@ class HistoryRepositoryImpl(
             .awaitAsList()
     }
 
-    override suspend fun getHistoryByMangaIds(mangaIds: List<Long>): Map<Long, List<History>> {
-        return database.historyQueries
-            .getHistoryByMangaIds(mangaIds) { mangaId, id, chapterId, readAt, readDuration ->
-                mangaId to HistoryMapper.mapHistory(id, chapterId, readAt, readDuration)
-            }
-            .awaitAsList()
-            .groupBy({ it.first }, { it.second })
-    }
-
     override suspend fun resetHistory(historyId: Long) {
         try {
             database.historyQueries.resetHistoryById(historyId)
@@ -99,10 +93,18 @@ class HistoryRepositoryImpl(
 
     override suspend fun deleteAllHistory(): Boolean {
         return try {
-            database.historyQueries.removeAllHistory()
-            database.reading_sessionQueries.removeAllManga() // RK: the reading log goes with the time it adds up to
+            // RK -->
+            activity.clear {
+                database.transaction {
+                    database.historyQueries.removeAllHistory()
+                    database.reading_sessionQueries.removeAllManga()
+                    database.chapter_tombstoneQueries.clearMangaHistory().await()
+                }
+            }
+            // RK <--
             true
         } catch (e: Exception) {
+            if (e is CancellationException) throw e // RK
             logcat(LogPriority.ERROR, throwable = e)
             false
         }

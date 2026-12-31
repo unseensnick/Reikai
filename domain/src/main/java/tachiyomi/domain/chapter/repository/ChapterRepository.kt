@@ -20,7 +20,14 @@ interface ChapterRepository {
 
     suspend fun getChapterByMangaId(mangaId: Long, applyScanlatorFilter: Boolean = false): List<Chapter>
 
-    suspend fun getChaptersByMangaIds(mangaIds: List<Long>): Map<Long, List<Chapter>>
+    // RK: Migration includes unavailable originals while ordinary lists only show live releases.
+    suspend fun getChaptersByMangaIds(
+        mangaIds: List<Long>,
+        includeUnavailable: Boolean = false,
+    ): Map<Long, List<Chapter>>
+
+    /** RK: Also includes unavailable chapters. The backup reads matching evidence separately. */
+    suspend fun getForBackup(mangaIds: List<Long>): Map<Long, List<Chapter>>
 
     suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary
 

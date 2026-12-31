@@ -18,13 +18,16 @@ SELECT
     manga.state_cover_last_modified AS coverLastModified,
     chapter.remote_date_upload AS dateUpload,
     chapter.state_date_fetch AS dateFetch,
-    excluded_scanlator.scanlator AS excludedScanlator
+    -- RK --> whether the chapter is locked, which its name said before API 1.7
+    chapter.remote_content_access AS contentAccess,
+    chapter.remote_unlock_at AS unlockAt,
+    -- RK <--
+    ES.excludedScanlator -- RK
 FROM manga JOIN chapter
 ON manga.id = chapter.manga_id
-LEFT JOIN excluded_scanlator
-ON manga.id = excluded_scanlator.manga_id
-AND chapter.remote_scanlator = excluded_scanlator.scanlator
+LEFT JOIN excludedChapterView ES ON ES.id = chapter.id -- RK
 WHERE user_favorite_at IS NOT NULL
+AND chapter.unavailable_at IS NULL -- RK
 AND state_date_fetch > user_favorite_at
 -- RK: a series hidden from the library is left out of Updates too
 AND NOT EXISTS (SELECT 1 FROM library_hidden_manga WHERE library_hidden_manga.manga_id = manga.id)
@@ -34,7 +37,7 @@ getRecentUpdatesWithFilters:
 SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlator, chapterUrl, read, bookmark,
     lastPageRead, pageCount, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch, -- RK: pageCount
-    excludedScanlator
+    contentAccess, unlockAt, excludedScanlator -- RK: contentAccess, unlockAt
 FROM updatesView
 WHERE dateUpload > :after
 AND (:read IS NULL OR read = :read)
@@ -82,7 +85,7 @@ getReadUpdates:
 SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlator, chapterUrl, read, bookmark,
     lastPageRead, pageCount, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch, -- RK: pageCount
-    excludedScanlator
+    contentAccess, unlockAt, excludedScanlator -- RK: contentAccess, unlockAt
 FROM updatesView
 WHERE read = 1
 AND dateUpload > :after
@@ -95,7 +98,7 @@ getUnreadUpdates:
 SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlator, chapterUrl, read, bookmark,
     lastPageRead, pageCount, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch, -- RK: pageCount
-    excludedScanlator
+    contentAccess, unlockAt, excludedScanlator -- RK: contentAccess, unlockAt
 FROM updatesView
 WHERE read = 0
 AND dateUpload > :after

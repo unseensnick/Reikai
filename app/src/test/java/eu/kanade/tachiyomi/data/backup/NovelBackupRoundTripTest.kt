@@ -6,14 +6,14 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import io.kotest.matchers.shouldBe
-import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Test
-import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
+import reikai.data.backup.ReleaseBackupStore
+import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.data.novel.NovelRepositoryImpl
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
@@ -23,7 +23,6 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
 import kotlin.time.Instant
@@ -93,6 +92,12 @@ class NovelBackupRoundTripTest {
         chapter.lastTextProgress shouldBe 4200L
     }
 
+    @Test
+    fun `legacy group punctuation is part of one name`() {
+        val restored = BackupNovelChapter(url = "c", name = "Chapter", scanlator = "A, B").toChapterImpl(1L)
+        restored.scanlators shouldBe listOf("A, B")
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     @Test
     fun `a chapter's group survives a backup and its restore`() = runTest {
@@ -103,38 +108,44 @@ class NovelBackupRoundTripTest {
                 0L,
             ),
             dateUpload = null,
-            page = "", scanlator = "Group",
+            page = "", scanlator = "Group, B", scanlators = listOf("Group", "B"),
         )
-        val creator = NovelBackupCreator(
-            libraryHides = FakeLibraryHiddenRepository(),
-            tombstones = NoChapterTombstoneRepository,
-            characters = FakeCharacterRepository(),
-            translationBackup = noTranslationBackup(),
-            manualOrder = FakeLibraryManualOrderRepository(),
-            novelRepository = mockk(),
-            novelChapterRepository = mockk {
-                coEvery { getByNovelIds(listOf(1L)) } returns mapOf(1L to listOf(stored))
-            },
-            categoryRepository = mockk(),
-            novelTrackRepository = mockk(),
-            mergeGroupRepository = mockk(),
-            customNovelInfoRepository = mockk(),
-            novelHistoryRepository = mockk(),
-            novelSourceManager = mockk(),
-            chapterNumberOverrides = NoChapterNumberOverrides,
-            copyMarks = InMemoryChapterCopyMarks(),
-            localVolumes = NoLocalVolumes,
-            volumePicks = NoVolumePicks,
-            readingLog = NoReadingLog,
-            readingPace = NoReadingPace,
-            localNovelLanguages = NoLocalNovelLanguages,
-        )
-        val backup = BackupNovel(source = "s1", url = "u")
-        creator.chapters(listOf(novel(1, "u", "s1") to backup))
+        val entry = novel(1, "u", "s1")
+        val wire = MangaRestoreHarness.create().use { harness ->
+            val database = harness.database
+            val novels = NovelRepositoryImpl(database)
+            novels.insert(entry) shouldBe entry.id
+            val chapters = NovelChapterRepositoryImpl(database)
+            val _ = checkNotNull(chapters.insert(stored))
+            chapters.setExcludedScanlators(entry.id, setOf("", "B"))
+            val creator = NovelBackupCreator(
+                libraryHides = FakeLibraryHiddenRepository(),
+                tombstones = NoChapterTombstoneRepository,
+                characters = FakeCharacterRepository(),
+                translationBackup = noTranslationBackup(),
+                manualOrder = FakeLibraryManualOrderRepository(),
+                novelRepository = novels,
+                novelChapterRepository = chapters,
+                categoryRepository = mockk(),
+                novelTrackRepository = mockk(),
+                mergeGroupRepository = mockk(),
+                customNovelInfoRepository = mockk(),
+                releases = ReleaseBackupStore(database),
+                novelSourceManager = mockk(),
+                localVolumes = NoLocalVolumes,
+                volumePicks = NoVolumePicks,
+                readingPace = NoReadingPace,
+                localNovelLanguages = NoLocalNovelLanguages,
+            )
+            val backup = creator.base(listOf(entry)).single()
+            creator.chapters(listOf(entry to backup))
 
-        val wire = ProtoBuf.encodeToByteArray(BackupNovelChapter.serializer(), backup.chapters.single())
-
-        ProtoBuf.decodeFromByteArray(BackupNovelChapter.serializer(), wire).toChapterImpl(novelId = 42)
-            .scanlator shouldBe "Group"
+            ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup)
+        }
+        val decoded = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
+        decoded.excludedScanlators shouldBe listOf("", "B")
+        val chapter = decoded.chapters.single().toChapterImpl(novelId = 42)
+        chapter.scanlator shouldBe "Group, B"
+        chapter.scanlators shouldBe listOf("Group", "B")
     }
 }

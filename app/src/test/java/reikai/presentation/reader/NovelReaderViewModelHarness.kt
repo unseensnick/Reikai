@@ -95,6 +95,7 @@ import reikai.domain.novel.track.TrackNovelChapter
 import reikai.domain.reader.ChapterIncognito
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
@@ -102,6 +103,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadedTexts
+import reikai.novel.download.deletionFingerprint
 import reikai.novel.export.ExportedChapters
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
@@ -138,6 +140,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 /**
  * A real [NovelReaderViewModel] over an in-memory database, the real repositories, interactors and
@@ -277,11 +280,20 @@ class NovelReaderViewModelHarness private constructor(
     val downloadedOnly = store.getBoolean(Preference.appStateKey("pref_downloaded_only"), false)
     val incognito = store.getBoolean(Preference.appStateKey("incognito_mode"), false)
     private val sourcePreferences = SourcePreferences(store)
-    private val history = NovelHistoryRepositoryImpl(database)
+
+    /** What reading is timed by, moved by hand so a test counts only the time it lets pass. */
+    val readingTime = TestTimeSource()
+    private val history = NovelHistoryRepositoryImpl(database, ReadingActivity(readingTime))
+
+    suspend fun clearHistory(): Boolean = history.deleteAllNovelHistory()
+
+    var beforeSpeechLookup: suspend () -> Unit = {}
 
     val downloadManager = mockk<NovelDownloadManager>(relaxed = true) {
         every { queueState } returns MutableStateFlow(emptyList())
-        every { getChapterText(any(), any()) } answers { downloaded[secondArg<NovelChapter>().id] }
+        coEvery { getChapterText(any(), any(), any()) } answers {
+            if (thirdArg<Boolean>()) null else downloaded[secondArg<NovelChapter>().id]
+        }
         every { deleteChapters(any()) } answers { deletedAfterRead += firstArg<List<NovelChapter>>().map { it.id } }
         coEvery { downloadChapters(any()) } answers { queued += firstArg<List<NovelChapter>>().map { it.id } }
         // A renamed novel's row is written through its folder move, as the real manager does.
@@ -310,6 +322,7 @@ class NovelReaderViewModelHarness private constructor(
     val pageSaves = MutableSharedFlow<Long>(extraBufferCapacity = 1)
 
     private val downloadCache = mockk<NovelDownloadCache> {
+        coEvery { awaitInitialIndex() } returns Unit
         every { changes } returns MutableStateFlow(Unit)
         every { isChapterDownloaded(any(), any(), any(), any()) } answers { arg<String>(3) in downloadedUrls }
         every { downloadedChapterIds(any<Novel>(), any()) } answers {
@@ -454,10 +467,11 @@ class NovelReaderViewModelHarness private constructor(
     val chapterQueryStarts = AtomicInteger()
 
     private val detailsChapters = object : NovelChapterRepository by chapterRepo {
-        override fun getByNovelIdAsFlow(novelId: Long) = chapterRepo.getByNovelIdAsFlow(novelId).counted()
+        override fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean) =
+            chapterRepo.getByNovelIdAsFlow(novelId, applyScanlatorFilter).counted()
 
-        override fun getByNovelIdAndPageAsFlow(novelId: Long, page: String) =
-            chapterRepo.getByNovelIdAndPageAsFlow(novelId, page).counted()
+        override fun getByNovelIdAndPageAsFlow(novelId: Long, page: String, applyScanlatorFilter: Boolean) =
+            chapterRepo.getByNovelIdAndPageAsFlow(novelId, page, applyScanlatorFilter).counted()
 
         private fun <T> Flow<T>.counted() =
             onStart {
@@ -563,8 +577,8 @@ class NovelReaderViewModelHarness private constructor(
             mockk(relaxed = true) {
                 every { addChapters(any()) } answers { pendingDeletes += firstArg<List<NovelChapter>>() }
                 // What leaving drains, as the real store hands over and forgets its queue.
-                every { takePendingChapterIds() } answers
-                    { pendingDeletes.map { it.id }.also { pendingDeletes.clear() } }
+                every { takePendingChapters() } answers
+                    { pendingDeletes.associate { it.id to it.deletionFingerprint() }.also { pendingDeletes.clear() } }
             },
             libraryPreferences,
             copyMarks,
@@ -595,6 +609,7 @@ class NovelReaderViewModelHarness private constructor(
             reikaiPreferences,
             numberOverrides,
             copyMarks,
+            sourceManager,
         )
         GetNextNovelChapter(
             chapterRepo,
@@ -657,7 +672,12 @@ class NovelReaderViewModelHarness private constructor(
             context = mockk(relaxed = true),
             novelPreferences = novelPreferences,
             novelRepo = novelRepo,
-            chapterRepo = chapterRepo,
+            chapterRepo = object : NovelChapterRepository by chapterRepo {
+                override suspend fun getById(id: Long): NovelChapter? {
+                    beforeSpeechLookup()
+                    return chapterRepo.getById(id)
+                }
+            },
             sourceManager = sourceManager,
             installer = installer,
             chapterTextCache = chapterTextCache,
@@ -825,6 +845,7 @@ class NovelReaderViewModelHarness private constructor(
             reikaiLibraryPreferences,
             numberOverrides,
             copyMarks,
+            sourceManager,
         )
         val mergedChapterProvider =
             NovelMergedChapterProvider(

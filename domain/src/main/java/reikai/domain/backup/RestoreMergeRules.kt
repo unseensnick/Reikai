@@ -1,5 +1,6 @@
 package reikai.domain.backup
 
+import kotlinx.datetime.LocalDate
 import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.manga.model.Manga
 import kotlin.math.max
@@ -28,7 +29,7 @@ fun restoredFavoriteAt(device: Instant?, backup: Instant?): Instant? = if (devic
  * is still ahead of [window], since it was worked out from the chapters that copy came from, else the
  * [predicted] one (mihon 292381662). An older backup carries none, so it restores the prediction.
  */
-fun restoredNextUpdate(carried: Instant?, predicted: Instant?, window: ClosedRange<Instant>): Instant? =
+fun restoredNextUpdate(carried: LocalDate?, predicted: LocalDate?, window: ClosedRange<LocalDate>): LocalDate? =
     carried?.takeIf { it >= window.start } ?: predicted
 
 /**

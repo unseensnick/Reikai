@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.GallerySources
+import reikai.novel.source.NovelSourceManager
 import tachiyomi.domain.source.service.SourceManager
 
 /**
@@ -40,14 +41,17 @@ fun stitchInputChanges(
 }
 
 /**
- * Manga's [stitchInputChanges] `sourceChanges`: the installed source ids and the delegated-sources switch,
+ * Manga's [stitchInputChanges] `sourceChanges`: installed sources and their languages plus the delegation switch,
  * since a delegated source answers [GallerySources.isGallerySource] only while that switch is on.
  */
 fun mangaStitchSources(sourceManager: SourceManager, delegate: DelegateSourcePreferences): Flow<Any> = combine(
-    sourceManager.sources.map { sources -> sources.mapTo(HashSet()) { it.id } },
+    sourceManager.sources.map { sources -> sources.associate { it.id to it.lang } },
     delegate.delegateSources().changes(),
     ::Pair,
 )
+
+fun novelStitchSources(sourceManager: NovelSourceManager): Flow<Any> =
+    sourceManager.sources.map { sources -> sources.associate { it.id to it.lang } }
 
 /**
  * Reconciles [contentType]'s merged groups each time [stitchInputChanges] emits, for as long as it is collected:

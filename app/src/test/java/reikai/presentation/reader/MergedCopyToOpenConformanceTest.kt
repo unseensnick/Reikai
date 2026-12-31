@@ -24,6 +24,7 @@ import reikai.domain.chapter.hiding
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.renderStoredStitch
+import reikai.domain.reader.ChapterProgress
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
@@ -49,6 +50,12 @@ class MergedCopyToOpenConformanceTest {
     @MethodSource("probes")
     fun `opening a chapter reads another source's copy on disk`(probe: MergedCopyProbe) = runTest {
         probe.opensTheCopyOnDisk(this) shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `another source's copy opens at the place saved on that copy`(probe: MergedCopyProbe) = runTest {
+        probe.opensAtTheCopysOwnPlace(this) shouldBe true
     }
 
     @ParameterizedTest(name = "{0}")
@@ -111,6 +118,17 @@ class MergedCopyToOpenConformanceTest {
         probe.sheetDeleted(this, sourceScoped = false) shouldBe (true to true)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a filtered copy gives the visible chapter no marks and escapes a sheet delete`(probe: MergedCopyProbe) =
+        runTest {
+            val result = probe.excludedSibling(this)
+            result.row.downloadState shouldBe Download.State.NOT_DOWNLOADED
+            result.row.bookmark shouldBe false
+            result.toolbarBookmark shouldBe false
+            result.deleted shouldBe setOf(result.row.id)
+        }
+
     // Manga only: the novel reader already walks the list it pages (NovelReaderViewModel.maybeDownloadAhead).
     @org.junit.jupiter.api.Test
     fun `manga download-ahead queues the copy the reader will open`() = runTest {
@@ -141,11 +159,23 @@ class MergedCopyToOpenConformanceTest {
     }
 }
 
+data class ExcludedSiblingResult(
+    val row: ReaderChapterRow,
+    val toolbarBookmark: Boolean,
+    val deleted: Set<Long>,
+)
+
 /** One content type's reader, opened on a merged chapter whose leading copy is not on disk. */
 interface MergedCopyProbe {
 
+    /** Only the excluded translation group has a bookmarked copy on disk. */
+    suspend fun excludedSibling(scope: TestScope): ExcludedSiblingResult
+
     /** Chapter 6 has only the second source's copy on disk: whether opening the leading copy reads it. */
     suspend fun opensTheCopyOnDisk(scope: TestScope): Boolean
+
+    /** Both copies of chapter 6 are half read and the second is on disk: whether it opens where it was left. */
+    suspend fun opensAtTheCopysOwnPlace(scope: TestScope): Boolean
 
     /** Chapter 7 has only the second source's copy on disk, chapter 6 none: whether the step from the
      *  leading copy of chapter 6 lands on it. */
@@ -170,6 +200,24 @@ interface MergedCopyProbe {
 class MangaCopyProbe : MergedCopyProbe {
 
     override fun toString() = "manga"
+
+    override suspend fun opensAtTheCopysOwnPlace(scope: TestScope): Boolean =
+        open(
+            onDisk = setOf(22L),
+            downloadedOnly = false,
+            prepare = {
+                savePage(12L, 3)
+                savePage(22L, 7)
+            },
+        ) { model, state, _ ->
+            val opened = state.viewerChapters!!.currChapter
+            scope.advanceUntilIdle()
+            val firstPage = opened.requestedPage
+            model.onPageSelected(loadedPages(opened, 10)[firstPage])
+            scope.advanceUntilIdle()
+            opened.chapter.id == 22L && firstPage == 7 &&
+                stored(12L).lastPageRead == 3 && stored(22L).lastPageRead == 7
+        }
 
     override suspend fun opensTheCopyOnDisk(scope: TestScope): Boolean {
         val state = open(onDisk = setOf(22L), downloadedOnly = false)
@@ -285,6 +333,21 @@ class MangaCopyProbe : MergedCopyProbe {
         }
     }
 
+    override suspend fun excludedSibling(scope: TestScope): ExcludedSiblingResult {
+        val deleted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+        return open(
+            onDisk = setOf(22L),
+            downloadedOnly = false,
+            prepare = { excludeBookmarked(OTHER, 22L, "Team") },
+            onDelete = { chapters -> chapters.forEach { deleted += it.id } },
+        ) { model, state, group ->
+            val row = sheetRows(model).single { it.id == 12L }
+            val picked = group.pooledChapters.single { it.id == row.id }
+            settle(model) { model.handleChapterDownload(listOf(picked), ChapterDownloadAction.DELETE) }
+            ExcludedSiblingResult(row, state.bookmarked, deleted.toSet())
+        }
+    }
+
     private suspend fun open(onDisk: Set<Long>, downloadedOnly: Boolean): ReaderViewModel.State =
         open(onDisk, downloadedOnly, sourceScoped = false) { _, state, _ -> state }
 
@@ -295,6 +358,7 @@ class MangaCopyProbe : MergedCopyProbe {
         sourceScoped: Boolean = false,
         downloadAhead: Int = 0,
         hidden: Set<String> = emptySet(),
+        prepare: suspend MangaReaderViewModelHarness.() -> Unit = {},
         onDownload: (List<Chapter>) -> Unit = {},
         onDelete: (List<Chapter>) -> Unit = {},
         probe: suspend MangaReaderViewModelHarness.(
@@ -309,14 +373,17 @@ class MangaCopyProbe : MergedCopyProbe {
         val leadingChapters = listOf(14L, 13L, 12L, 11L).zip(numbers) { id, number ->
             harness.chapter(id, leading, number)
         }
-        val otherChapters = listOf(24L, 23L, 22L, 21L).zip(numbers) { id, number -> harness.chapter(id, other, number) }
+        val otherChapters = listOf(24L, 23L, 22L, 21L).zip(numbers) { id, number ->
+            harness.chapter(id, other, number, scanlator = "Team")
+        }
+        harness.prepare()
         val stitch = leadingChapters.indices.flatMap { unit ->
             listOf(
                 ChapterUnit(chapterId = leadingChapters[unit].id, unit = unit, copyOrder = 0),
                 ChapterUnit(chapterId = otherChapters[unit].id, unit = unit, copyOrder = 1),
             )
         }
-        val pooled = leadingChapters + otherChapters
+        val pooled = leadingChapters + harness.listedChapters(other.id)
         val group = MergedChapterProvider.Group(
             mangaById = mapOf(leading.id to leading, other.id to other),
             chapters = renderStoredStitch(pooled, stitch) { it.id }
@@ -348,6 +415,24 @@ class MangaCopyProbe : MergedCopyProbe {
 class NovelCopyProbe : MergedCopyProbe {
 
     override fun toString() = "novel"
+
+    override suspend fun opensAtTheCopysOwnPlace(scope: TestScope): Boolean =
+        NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+            val leading = harness.novel(harness.source("alpha"))
+            val other = harness.novel(harness.source("beta"))
+            val named = harness.chapter(leading, 6.0, progressPercent = 30)
+            val copy = harness.chapter(other, 6.0, progressPercent = 70)
+            harness.download(copy, "<p>Other</p>")
+            harness.merge(leading, other)
+            val model = harness.open(leading, named.id)
+            scope.advanceUntilIdle()
+            val opened = model.chapter.value
+            model.rendererLanded(model.window.value.generation)
+            model.saveProgress(copy.id, ChapterProgress.Percent(7000))
+            scope.advanceUntilIdle()
+            opened?.chapterId == copy.id && opened.progress == ChapterProgress.Percent(7000) &&
+                harness.progressOf(named) == 3000L && harness.progressOf(copy) == 7000L
+        }
 
     override suspend fun opensTheCopyOnDisk(scope: TestScope): Boolean =
         NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
@@ -406,6 +491,30 @@ class NovelCopyProbe : MergedCopyProbe {
 
             // In group scope the opened row is swapped for the copy on disk; the sheet shows chapter 6 once.
             model.chapterRows(EnglishChapterTitleWords).first().single().downloadState == Download.State.DOWNLOADED
+        }
+
+    override suspend fun excludedSibling(scope: TestScope): ExcludedSiblingResult =
+        NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+            val leading = harness.novel(harness.source("alpha"))
+            val other = harness.novel(harness.source("beta"))
+            val opened = harness.chapter(leading, 6.0)
+            val excluded = harness.chapter(other, 6.0, bookmark = true, scanlator = "Team")
+            harness.download(excluded, "<p>Other copy</p>")
+            harness.merge(leading, other)
+            val details = harness.openDetails(leading)
+            scope.advanceUntilIdle()
+            details.setExcludedScanlators(setOf("Team"))
+            scope.advanceUntilIdle()
+            val deleted = mutableSetOf<Long>()
+            every { harness.downloadManager.deleteChapters(any()) } answers {
+                deleted += firstArg<List<reikai.domain.novel.model.NovelChapter>>().map { it.id }
+            }
+            val model = harness.open(leading, opened.id)
+            scope.advanceUntilIdle()
+            val row = model.chapterRows(EnglishChapterTitleWords).first().single()
+            model.downloadChapter(listOf(opened.id), ChapterDownloadAction.DELETE)
+            scope.advanceUntilIdle()
+            ExcludedSiblingResult(row, model.bookmarked.value, deleted)
         }
 
     override suspend fun sheetDeleted(scope: TestScope, sourceScoped: Boolean): Pair<Boolean, Boolean> =

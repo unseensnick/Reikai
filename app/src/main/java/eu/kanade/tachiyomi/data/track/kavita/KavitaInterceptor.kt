@@ -3,17 +3,18 @@ package eu.kanade.tachiyomi.data.track.kavita
 import okhttp3.Interceptor
 import okhttp3.Response
 import reikai.data.track.REIKAI_TRACKER_USER_AGENT
+import java.io.IOException
 
 class KavitaInterceptor(private val kavita: Kavita) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
-        if (kavita.authentications == null) {
-            kavita.loadOAuth()
+        val apiUrl = kavita.api.getApiFromUrl(originalRequest.url.toString())
+        if (kavita.authentications?.getToken(apiUrl) == null) {
+            kavita.loadOAuth(apiUrl)
         }
-        val jwtToken = kavita.authentications?.getToken(
-            kavita.api.getApiFromUrl(originalRequest.url.toString()),
-        )
+        // RK: without the address, which can be a home server and reaches the log
+        val jwtToken = kavita.authentications?.getToken(apiUrl) ?: throw IOException("Could not log in to Kavita")
 
         // Add the authorization header to the original request.
         val authRequest = originalRequest.newBuilder()

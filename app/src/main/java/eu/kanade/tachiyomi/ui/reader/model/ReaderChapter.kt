@@ -40,6 +40,9 @@ data class ReaderChapter(private val loadedChapter: Chapter) {
         chapter = transform(chapter)
     }
 
+    // Keep the generated data-class string from including chapter metadata in diagnostics.
+    override fun toString() = "ReaderChapter(id=${chapter.id})" // RK
+
     fun ref() {
         references++
     }
@@ -48,7 +51,7 @@ data class ReaderChapter(private val loadedChapter: Chapter) {
         references--
         if (references == 0) {
             if (pageLoader != null) {
-                logcat { "Recycling chapter ${chapter.name}" }
+                logcat { "Recycling chapter ${chapter.id}" } // RK
             }
             pageLoader?.recycle()
             pageLoader = null

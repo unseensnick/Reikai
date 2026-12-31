@@ -113,16 +113,21 @@ import mihon.core.navigation.NewUpdateRoute
 import mihon.core.navigation.OnboardingRoute
 import mihon.core.navigation.RestoreBackupRoute
 import mihon.core.navigation.appEntries
+import mihon.core.navigation.predictiveBackPop
 import mihon.core.navigation.rememberNavigator
 import mihon.core.navigation.rememberOverlaySheetSceneStrategy
+import mihon.core.navigation.rememberPredictiveBackNavEntryDecorator
 import mihon.core.navigation.rememberTwoPaneSettingsSceneStrategy
 import mihon.data.cache.ChapterCache
 import mihon.domain.database.repository.DatabaseRepository
 import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
 import mihon.presentation.core.util.isTabletUi
+import reikai.data.recovery.RecoveryStartup
+import reikai.data.recovery.targetsCurrentLibrary
 import reikai.data.task.AppTaskProgress
 import reikai.data.task.BannerShown
 import reikai.data.task.banner
+import reikai.domain.chapter.RecoveryOptions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -136,6 +141,7 @@ import reikai.presentation.browse.closesWhenIncognitoEnds
 import reikai.presentation.browse.globalsearch.searchIntentRoute
 import reikai.presentation.browse.incognitoSource
 import reikai.presentation.browse.repos.ExtensionStoreDeepLinkEvent
+import reikai.presentation.chapter.UnavailableChaptersRoute
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.details.ACTION_OPEN_LINK_DETAILS // RK
 import reikai.presentation.details.detailsRoute // RK
@@ -218,13 +224,20 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        graph.inject(this)
         val isLaunch = savedInstanceState == null
 
         // Prevent splash screen showing up on configuration changes
         val splashScreen = if (isLaunch) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
+        // RK -->
+        RecoveryStartup.openWhenReady(this, savedInstanceState) { openLibrary(isLaunch, splashScreen) }
+    }
+
+    private fun openLibrary(isLaunch: Boolean, splashScreen: SplashScreen?) {
+        graph.inject(this)
+        isAppMigrating.value = Migrator.isRunning
+        // RK <--
 
         lifecycleScope.launch {
             Migrator.awaitAndRelease()
@@ -367,13 +380,12 @@ open class MainActivity : BaseActivity() { // RK
                                 popTransitionSpec = {
                                     materialSharedAxisX(forward = false, slideDistance = slideDistance)
                                 },
-                                predictivePopTransitionSpec = {
-                                    materialSharedAxisX(forward = false, slideDistance = slideDistance)
-                                },
+                                predictivePopTransitionSpec = { predictiveBackPop() },
                                 entryDecorators = listOf(
                                     rememberSaveableStateHolderNavEntryDecorator(),
                                     rememberViewModelStoreNavEntryDecorator(),
                                     resultEventBusNavEntryDecorator,
+                                    rememberPredictiveBackNavEntryDecorator(navigator),
                                 ),
                                 entryProvider = entryProvider {
                                     appEntries()
@@ -441,6 +453,20 @@ open class MainActivity : BaseActivity() { // RK
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Setting the attributes again after the window is added clears
+        // PRIVATE_FLAG_APP_PROGRESS_GENERATION_ALLOWED. Android sets it on every activity window to
+        // tell SystemUI that the app works out back gesture progress from its own touches, so
+        // SystemUI sends none.
+        //
+        // On ColorOS 17 the app can't do that. ColorOS keeps touches at the screen edges for its
+        // own gesture detection, so neither side produces any progress and the predictive back
+        // animation doesn't follow the finger. With the flag gone, SystemUI tracks the finger and
+        // sends the progress itself.
+        window.attributes = window.attributes
+    }
+
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
         val navigator = navigator ?: return
@@ -461,7 +487,10 @@ open class MainActivity : BaseActivity() { // RK
     // RK: persist cover-based theming colors
     override fun onPause() {
         super.onPause()
-        val _ = mangaCoverMetadata.savePrefs()
+        // RK: no graph on a recovery redirect
+        if (::mangaCoverMetadata.isInitialized) {
+            val _ = mangaCoverMetadata.savePrefs()
+        }
     }
 
     @Composable
@@ -599,6 +628,7 @@ open class MainActivity : BaseActivity() { // RK
         navigator: Navigator,
         resultEventBus: ResultEventBus,
     ): Boolean {
+        if (!intent.targetsCurrentLibrary()) return false // RK: notification from a replaced database
         val notificationId = intent.getIntExtra("notificationId", -1)
         if (notificationId > -1) {
             NotificationReceiver.dismissNotification(
@@ -657,6 +687,11 @@ open class MainActivity : BaseActivity() { // RK
             // RK: open the translation queue from the notification about chapters it could not translate
             Constants.SHORTCUT_TRANSLATION_QUEUE -> {
                 navigator.replaceAll(TranslationQueueRoute)
+                null
+            }
+            // RK: notification taps only open the review list. No chapter ids or actions from the intent.
+            RecoveryOptions.OPEN_RECOVERY -> {
+                navigator.replaceAll(UnavailableChaptersRoute())
                 null
             }
             Constants.SHORTCUT_UPDATES -> TabEvent.Updates

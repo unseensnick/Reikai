@@ -34,13 +34,17 @@ class RestoreSequenceConformanceTest {
     fun `a library restore runs its cross-entry steps in order`(type: ContentType) = runTest {
         val steps = mutableListOf<String>()
         val mangaRestorer = mockk<MangaRestorer>(relaxed = true) {
-            coEvery { restore(any(), any()) } answers { steps += "entries" }
+            coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } answers {
+                steps += "entries"
+            }
             coEvery { restoreCustomInfo(any<Long>(), any(), any()) } answers { steps += "custom info" }
             coEvery { restoreMerges(any(), any(), any()) } answers { if (type == ContentType.MANGA) steps += "merges" }
             coEvery { restoredId(any(), any()) } returns 1L
         }
         val novelRestorer = mockk<NovelRestorer>(relaxed = true) {
-            coEvery { restore(any(), any()) } answers { steps += "entries" }
+            coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } answers {
+                steps += "entries"
+            }
             coEvery { restoreCustomInfo(any<String>(), any(), any()) } answers { steps += "custom info" }
             coEvery { restoreMerges(any(), any()) } answers { if (type == ContentType.NOVELS) steps += "merges" }
             coEvery { restoredId(any(), any()) } returns 1L

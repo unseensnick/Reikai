@@ -53,6 +53,7 @@ import reikai.domain.library.chapterSwipeActions
 import reikai.domain.library.chapterSwipeActionsChanges
 import reikai.domain.library.includes
 import reikai.domain.merge.MergeScope
+import reikai.domain.recovery.RecoveryPurge
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.stats.inMenus
 import reikai.flow.settled
@@ -91,6 +92,7 @@ class RecentsEngine(
     private val uiPreferences: UiPreferences,
     // The verbs' writes, which a closed screen or a dismissed dialog must not cut off.
     @AppCoroutineScope private val appScope: CoroutineScope,
+    private val recoveryPurge: RecoveryPurge,
 ) : ViewModel() {
 
     /**
@@ -529,24 +531,33 @@ class RecentsEngine(
         addFlows.firstOrNull { it.contentType == entry.contentType }?.add(entry)
     }
 
-    /**
-     * One emission per clear that actually happened, so the screen announces only a wipe that did. Not
-     * replayed: a clear finished while nobody was on screen is not announced on the next visit.
-     */
-    val historyCleared: SharedFlow<Unit>
-        field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    fun hasRecoveryCopy(): Boolean = recoveryPurge.hasCopy()
 
-    /** Clears the history behind the chip, on the app scope, so leaving the tab cannot drop the wipe. */
-    fun clearHistory() {
-        appScope.launch { if (clearActiveHistory()) historyCleared.tryEmit(Unit) }
+    sealed interface HistoryClearResult {
+        data object RecoveryBlocked : HistoryClearResult
+
+        data class Attempted(val failed: List<ContentType>) : HistoryClearResult
     }
 
-    /**
-     * Clears the history of every content type on screen, which is why it is one confirmation, and
-     * answers whether anything was actually cleared. Mapped before it is reduced, like [refresh], so
-     * one type failing cannot skip the other's wipe.
-     */
-    internal suspend fun clearActiveHistory(): Boolean = activeProviders().map { it.clearHistory() }.any { it }
+    val historyClearResults: SharedFlow<HistoryClearResult>
+        field = MutableSharedFlow<HistoryClearResult>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+
+    /** Use the chip named in the prompt even if the preference changes before confirmation. */
+    fun clearHistory(chip: ContentType) {
+        val targets = activeProviders(chip)
+        if (targets.isEmpty()) return
+        appScope.launch {
+            if (!recoveryPurge.purge()) {
+                historyClearResults.emit(HistoryClearResult.RecoveryBlocked)
+                return@launch
+            }
+            val failed = targets.filterNot { it.clearHistory() }.map { it.contentType }
+            historyClearResults.emit(HistoryClearResult.Attempted(failed))
+        }
+    }
 
     /**
      * Updates every library on screen, answering whether anything actually started. Mapped before it is
@@ -790,8 +801,8 @@ class RecentsEngine(
         appScope.launch { targets.forEach { action(it) } }
     }
 
-    private fun activeProviders(): List<RecentsProvider> =
-        activeIndices(contentType.value).map { providers[it] }
+    private fun activeProviders(chip: ContentType = contentType.value): List<RecentsProvider> =
+        activeIndices(chip).map { providers[it] }
 
     private val rawChapterFilters: Flow<RecentsChapterFilters> = combine(
         updatesPreferences.filterUnread.changes(),

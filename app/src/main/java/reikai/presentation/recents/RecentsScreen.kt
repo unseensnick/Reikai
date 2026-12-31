@@ -53,7 +53,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.lang.toTimestampString
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
@@ -69,6 +69,8 @@ import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.download.whereDownloadOffered
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ChapterSwipeActions
+import reikai.domain.library.ContentType
+import reikai.domain.library.labelRes
 import reikai.presentation.browse.EntryAddDialogs
 import reikai.presentation.components.ContentTypeFilterChips
 import reikai.presentation.components.HeaderTabRow
@@ -172,11 +174,20 @@ fun RecentsScreen(
 
     fun openDetails(entry: EntryId) = navigator.push(entry.detailsRoute())
 
-    // Only announced once it has actually happened: the wipe can fail, and this is the one message
-    // about it the user has no way of checking.
     LaunchedEffect(engine) {
-        engine.historyCleared.collect {
-            snackbarHostState.showSnackbar(context.stringResource(MR.strings.clear_history_completed))
+        engine.historyClearResults.collect { result ->
+            val message = when (result) {
+                RecentsEngine.HistoryClearResult.RecoveryBlocked -> context.stringResource(
+                    MR.strings.recovery_purge_failed,
+                )
+                is RecentsEngine.HistoryClearResult.Attempted -> if (result.failed.isEmpty()) {
+                    context.stringResource(MR.strings.clear_history_completed)
+                } else {
+                    val types = result.failed.joinToString { context.stringResource(it.labelRes) }
+                    context.stringResource(MR.strings.clear_history_failed, types)
+                }
+            }
+            snackbarHostState.showSnackbar(message)
         }
     }
 
@@ -215,7 +226,7 @@ fun RecentsScreen(
                 showsRefresh = showsUpdated,
                 onRefresh = { scope.launch { val _ = refresh() } },
                 showsClearHistory = showsRead,
-                onClearHistory = { engine.openDialog(RecentsDialog.ClearHistory) },
+                onClearHistory = { engine.openDialog(RecentsDialog.ClearHistory(contentType)) },
                 onStatsClicked = { navigator.push(StatsRoute) }.takeIf { statsInMenus },
             )
         },
@@ -321,6 +332,7 @@ fun RecentsScreen(
         RecentsFilterSheet(
             surface = engine.surface,
             showsScanlatorFilter = RecentsTypeCapability.SCANLATOR_FILTER in chipCapabilities,
+            includesNovels = contentType != ContentType.MANGA,
             onDismissRequest = { filterSheetOpen = false },
         )
     }
@@ -640,7 +652,7 @@ private fun mixedLaneTime(
 
 /** Whether the row happened today, in the device's own zone, which is the zone its date header uses. */
 private fun RecentsItem.isFromToday(): Boolean =
-    timestamp.toLocalDate() == Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    timestamp.toLocalDate() == Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
 
 private fun LazyListScope.recentsRows(
     rows: List<RecentsRow>,
@@ -986,13 +998,15 @@ private fun RecentsBottomBar(
 private fun RecentsDialogs(
     engine: RecentsEngine,
     membership: Map<EntryId, Long>,
-    onClearHistory: () -> Unit,
+    onClearHistory: (ContentType) -> Unit,
 ) {
     val dialog by engine.dialog.collectAsState()
     val onDismiss = engine::dismissDialog
     when (val open = dialog) {
         null -> Unit
-        RecentsDialog.ClearHistory -> HistoryDeleteAllDialog(
+        is RecentsDialog.ClearHistory -> HistoryDeleteAllDialog(
+            chip = open.chip,
+            hasRecoveryCopy = engine.hasRecoveryCopy(),
             onDismissRequest = onDismiss,
             onDelete = onClearHistory,
         )

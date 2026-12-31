@@ -1,6 +1,8 @@
 package reikai.presentation.library
 
 import eu.kanade.tachiyomi.ui.library.LibraryItem
+import reikai.domain.entry.SourceDetails
+import reikai.domain.entry.knownTitles
 import reikai.domain.merge.MergedGroupCounts
 import tachiyomi.domain.library.model.LibraryManga
 import kotlin.time.Instant
@@ -22,6 +24,7 @@ data class MergedRowMember<S>(
     val latestUpload: Instant?,
     val chapterFetchedAt: Instant?,
     val title: String,
+    val details: SourceDetails,
 )
 
 /**
@@ -62,7 +65,7 @@ suspend fun <S> LibraryItem.stampMergedGroup(
         // Raw: seriesGenres folds them, and the adult rule reads every source's exact tags.
         memberGenres = members.flatMap { it.genre.orEmpty() },
         memberNotes = members.map { it.notes }.filter { it.isNotBlank() }.distinct(),
-        memberTitles = members.map { it.title },
+        memberTitles = members.knownTitles({ it.title }, { it.details }),
         coverFallbacks = coverFallbacks,
         badges = badges.copy(
             downloadCount = badgePrefs.downloadBadge(downloads),

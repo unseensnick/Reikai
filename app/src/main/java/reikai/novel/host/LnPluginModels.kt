@@ -2,6 +2,7 @@ package reikai.novel.host
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -15,6 +16,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.contentOrNull
 import logcat.LogPriority
+import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.SourceDetails
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -48,6 +51,8 @@ data class LnPluginInfo(
     val webStorageUtilized: Boolean = false,
     /** The plugin defines lnreader's `getFilterSuggestions`. */
     val filterSuggestions: Boolean = false,
+    /** The plugin defines lnreader's `parsePage`. Without it every novel is a single page. */
+    val paged: Boolean = true,
 )
 
 /**
@@ -59,7 +64,19 @@ data class LnCallResult(
     val ok: Boolean,
     val value: JsonElement? = null,
     val error: String? = null,
+    val stack: String? = null,
 )
+
+/**
+ * The frames of a plugin error's [stack] for the log, so two bugs in one plugin can be told apart. QuickJS leaves
+ * the message out of a stack, but a plugin can write its own, so a line without a frame's shape is dropped. ASCII
+ * only, since Android's \w takes any script and so a novel's title.
+ */
+internal fun pluginFrames(stack: String?): String =
+    stack.orEmpty().lineSequence().filter(FRAME::matches).take(MAX_FRAMES).joinToString("") { "\n\t" + it.trim() }
+
+private val FRAME = Regex("""\s*at [A-Za-z0-9_$.<>]{1,60}( \((native|[A-Za-z0-9_./<>-]{1,60}(:\d+){1,2})\))?""")
+private const val MAX_FRAMES = 12
 
 /**
  * The values of a plugin's `getFilterSuggestions` answer, the first [FILTER_SUGGESTION_LIMIT] usable ones. The
@@ -95,6 +112,11 @@ data class ChapterItem(
     /** The chapter's translation group. A plugin may name several, joined as LNReader joins them. */
     @Serializable(with = ScanlatorSerializer::class)
     val scanlator: String? = null,
+    /** The original array, before joining for display and existing per-group translation settings. */
+    val scanlators: List<String> = emptyList(),
+    /** Told by an Android extension on API 1.7, never by a plugin's answer. */
+    @Transient val language: String? = null,
+    @Transient val details: ChapterDetails = ChapterDetails.NONE,
 )
 
 // LNReader's ChapterQueries rule for `string | string[]`: an array is `filter(Boolean).join(', ')`. Any
@@ -130,14 +152,25 @@ internal open class TolerantListSerializer<T>(
             if (path.isNullOrBlank()) return@mapIndexedNotNull null
             runCatching { json.json.decodeFromJsonElement(element, fill(index, item as JsonObject)) }.getOrNull()
         }
-        if (kept.size <
-            items.size
-        ) {
+        if (kept.size < items.size) {
             logcat(LogPriority.WARN) { "dropped ${items.size - kept.size} malformed plugin items" }
+            return PartialPluginList(kept)
         }
         return kept
     }
 }
+
+// Keep usable chapters for reading. A filtered list cannot establish that an older chapter is gone.
+private class PartialPluginList<T>(private val items: List<T>) : AbstractList<T>() {
+    override val size get() = items.size
+    override fun get(index: Int) = items[index]
+}
+
+internal val List<ChapterItem>.isPartialListing: Boolean get() = this is PartialPluginList<*>
+
+/** `map` for a plugin's chapters, keeping [isPartialListing]. */
+internal fun List<ChapterItem>.mapListing(transform: (ChapterItem) -> ChapterItem): List<ChapterItem> =
+    map(transform).let { if (isPartialListing) PartialPluginList(it) else it }
 
 internal object NovelItemsSerializer : TolerantListSerializer<NovelItem>(NovelItem.serializer(), { _, item -> item })
 
@@ -146,7 +179,20 @@ internal object ChapterItemsSerializer : TolerantListSerializer<ChapterItem>(
     ChapterItem.serializer(),
     { index, item ->
         val name = (item["name"] as? JsonPrimitive)?.contentOrNull
-        if (name.isNullOrBlank()) JsonObject(item + ("name" to JsonPrimitive("Chapter ${index + 1}"))) else item
+        val groups = item["scanlator"] as? JsonArray
+        if (name.isNullOrBlank() || groups != null || "scanlators" in item) {
+            val fields = item.toMutableMap()
+            if (name.isNullOrBlank()) fields["name"] = JsonPrimitive("Chapter ${index + 1}")
+            // Only the plugin's singular field is part of the contract. Preserve its array separately.
+            fields.remove("scanlators")
+            if (groups != null) {
+                val names = groups.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                fields["scanlators"] = JsonArray(names.map { JsonPrimitive(it) })
+            }
+            JsonObject(fields)
+        } else {
+            item
+        }
     },
 )
 
@@ -168,6 +214,8 @@ data class SourceNovel(
      * `parsePage` until it reaches `totalPages`. Mirrors lnreader's `SourceNovel.totalPages`.
      */
     val totalPages: Int = 1,
+    /** Told by an Android extension on API 1.7. Not read from a plugin's answer. */
+    @Transient val details: SourceDetails = SourceDetails.NONE,
 )
 
 /**

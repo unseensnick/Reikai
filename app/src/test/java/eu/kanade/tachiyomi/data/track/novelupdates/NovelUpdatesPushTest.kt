@@ -19,12 +19,16 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.track.trackerTestDependencies
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.track.TrackedChapterNumber
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import java.io.IOException
@@ -37,8 +41,10 @@ import kotlin.time.Instant
 class NovelUpdatesPushTest {
 
     private lateinit var tracker: NovelUpdates
+    private var extraReads = emptyList<NovelChapter>()
 
     private val askedFor = mutableListOf<String>()
+    private val bookmarked = mutableListOf<String?>()
 
     /** The note read answers 400, as the site did on device for a series being bound. */
     private var notesRefused = false
@@ -63,6 +69,7 @@ class NovelUpdatesPushTest {
         val form = request.body as? FormBody
         val action = form?.let { f -> (0 until f.size).firstOrNull { f.name(it) == "action" }?.let(f::value) }
         askedFor += action ?: request.url.encodedPath
+        if (request.url.encodedPath == "/readinglist_update.php") bookmarked += request.url.queryParameter("rid")
         val refused = action == "wi_notestagsfic" && notesRefused
         val body = when (action) {
             "wi_notestagsfic" -> if (notesUnreadable) "<html>not a note</html>" else NOTE
@@ -90,11 +97,24 @@ class NovelUpdatesPushTest {
             coEvery { relatedIdsList(SOURCE_A) } returns listOf(SOURCE_A, SOURCE_B)
         }
         val chapters = mockk<NovelChapterRepository> {
-            coEvery { getByNovelId(SOURCE_A) } returns (1..4).map { chapter(SOURCE_A, it) }
-            coEvery { getByNovelId(SOURCE_B) } returns (1..10).map { chapter(SOURCE_B, it) }
+            coEvery { getByNovelIds(any()) } answers {
+                val current =
+                    (1..4).map { chapter(SOURCE_A, it) } + extraReads + chapter(SOURCE_A, 5).copy(read = false)
+                mapOf(SOURCE_A to current, SOURCE_B to (1..10).map { chapter(SOURCE_B, it) })
+                    .filterKeys { it in firstArg<List<Long>>() }
+            }
         }
         val sharingOff = ReikaiLibraryPreferences(
             InMemoryPreferenceStore(sequenceOf(InMemoryPreference("sync_tracker_links_grouped", false, true))),
+        )
+        val numbers = TrackedChapterNumber(
+            mockk(),
+            emptySet(),
+            mockk(),
+            mockk { coEvery { groupIdOf(any()) } returns null },
+            mockk(),
+            chapters,
+            sharingOff,
         )
         tracker = NovelUpdates(
             trackerTestDependencies(
@@ -105,12 +125,24 @@ class NovelUpdatesPushTest {
             ),
             AppBindings.providesJson(),
             getNovelTracks = lazyOf(GetNovelTracks(mockk(), mergeManager, sharingOff)),
-            novelChapterRepository = lazyOf(chapters),
+            trackedNumbers = lazyOf(numbers),
         )
     }
 
     @Test
     fun `with sharing off an unread moves the site to the bound source's own progress`() = runTest {
+        val pushed = tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
+
+        pushed?.last_chapter_read shouldBe 4.0
+    }
+
+    @Test
+    fun `an unread skips incomplete parts and fractions the site cannot store`() = runTest {
+        extraReads = listOf(
+            chapter(SOURCE_A, 6).copy(match = ChapterMatch(coverage = "6:6:1:2")),
+            chapter(SOURCE_A, 7).copy(chapterNumber = 4.5),
+        )
+
         val pushed = tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
 
         pushed?.last_chapter_read shouldBe 4.0
@@ -127,6 +159,27 @@ class NovelUpdatesPushTest {
         val _ = tracker.update(track(7.0), didReadChapter = true)
 
         askedFor.count { it == "nd_getchapters" } shouldBe 1
+    }
+
+    // Every read part reports the chapter's number, and so does a first part of the next one
+    @ParameterizedTest
+    @CsvSource("8, 42", "8 and 9 part 1, 42", "8 twice over,")
+    fun `a chapter released in parts moves the bookmark to its last part`(read: String, release: String?) = runTest {
+        fun part(chapter: Int, part: Int, id: Int) = chapter(SOURCE_A, chapter * 10 + part).copy(
+            id = id.toLong(),
+            name = "Chapter $chapter Part $part",
+            url = "extnu/$id/",
+            chapterNumber = chapter + part / 10.0,
+        )
+        extraReads = listOf(part(8, 1, 41), part(8, 2, 42)) + when (read) {
+            "8" -> emptyList()
+            "8 twice over" -> listOf(part(8, 2, 52))
+            else -> listOf(part(9, 1, 61), part(9, 2, 62).copy(read = false))
+        }
+
+        val _ = tracker.update(track(8.0), didReadChapter = true)
+
+        bookmarked shouldBe listOfNotNull(release)
     }
 
     @Test

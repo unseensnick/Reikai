@@ -249,7 +249,7 @@ class NovelContentPipelineTest {
             installer = mockk(relaxed = true),
             preferences = preferences,
             textCache = testChapterTextCache(),
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
 
         val (html, _) = loader.load(own = null, chapter = chapter(url = "/book/ch1.txt"))
@@ -272,7 +272,7 @@ class NovelContentPipelineTest {
             installer = mockk(relaxed = true),
             preferences = preferences,
             textCache = testChapterTextCache(),
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
 
         shouldThrow<EmptyChapterException> { loader.load(own = null, chapter = chapter(url = "/book/ch1.html")) }
@@ -291,7 +291,7 @@ class NovelContentPipelineTest {
             installer = mockk { coEvery { ensureLoaded() } throws CancellationException("cancelled") },
             preferences = preferences,
             textCache = testChapterTextCache(),
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
 
         shouldThrow<CancellationException> { loader.resolveSource(1L) }
@@ -348,7 +348,7 @@ class NovelContentPipelineTest {
             installer = mockk(relaxed = true),
             preferences = preferences,
             textCache = testChapterTextCache(),
-            readDownloaded = { _, _ -> "<p>downloaded</p>" },
+            readDownloaded = { _, _, _ -> "<p>downloaded</p>" },
         )
     }
 

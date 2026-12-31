@@ -1,7 +1,7 @@
 package reikai.presentation.library
 
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.domain.library.model.search.AndNode
 import mihon.domain.library.model.search.ComparisonField
@@ -44,7 +44,7 @@ class LibraryQueryFields<T>(
     val totalChapters: (T) -> Long,
     val dateAdded: (T) -> Instant?,
     val fetchInterval: (T) -> Int,
-    val nextUpdate: (T) -> Instant?,
+    val nextUpdate: (T) -> LocalDate?,
     /**
      * Whether [T] owns a chapter matching the term, answered from a set resolved once per query by
      * [chapterSearchTerms]. Null when the term was never resolved, which is a caller bug rather than a
@@ -274,15 +274,15 @@ private fun <T> matchesSource(row: T, fields: LibraryQueryFields<T>, value: Stri
     }
 
 private fun <T> ComparisonQueryNode.matches(row: T, fields: LibraryQueryFields<T>): Boolean {
-    fun compareDates(date: Instant): Boolean? {
+    fun compareDates(date: LocalDate): Boolean? {
         val inputDate = runCatching { LocalDate.parse(value) }.getOrNull() ?: return null
-        val rowDate = date.toLocalDateTime(TimeZone.currentSystemDefault()).date
-        return queryComparator.apply(rowDate, inputDate)
+        return queryComparator.apply(date, inputDate)
     }
 
     val match = when (field) {
         ComparisonField.ID -> value.toLongOrNull()?.let { queryComparator.apply(fields.id(row), it) }
-        ComparisonField.DATE_ADDED -> fields.dateAdded(row)?.let { compareDates(it) }
+        ComparisonField.DATE_ADDED -> fields.dateAdded(row)
+            ?.let { compareDates(it.toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date) }
         ComparisonField.FETCH_INTERVAL -> value.toIntOrNull()
             ?.let { queryComparator.apply(abs(fields.fetchInterval(row)), it) }
         ComparisonField.NEXT_UPDATE -> fields.nextUpdate(row)?.let { compareDates(it) }

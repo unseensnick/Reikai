@@ -20,6 +20,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import mihon.data.cache.ChapterCache
 import reikai.presentation.reader.ReaderRanges
+import reikai.util.endsCaller // RK
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.FileNotFoundException
@@ -322,7 +323,7 @@ internal class HttpPageLoader(
         } catch (e: Throwable) {
             page.downloadStream = null
             // Also when not a CancellationException, as cancelling the call fails its read with an IOException
-            if (e is CancellationException || !currentCoroutineContext().isActive) {
+            if (e.endsCaller() || !currentCoroutineContext().isActive) { // RK
                 // Chunk chains get cancelled on every page turn, so a cancelled page isn't an error. Put it back in
                 // the queue, otherwise it's stuck in a state no later pass will pick up.
                 page.status = Page.State.Queue

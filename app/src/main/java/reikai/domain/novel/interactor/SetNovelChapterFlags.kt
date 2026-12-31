@@ -11,6 +11,7 @@ import reikai.domain.novel.model.effectiveBookmarkedFilter
 import reikai.domain.novel.model.effectiveDownloadedFilter
 import reikai.domain.novel.model.effectiveHideChapterTitles
 import reikai.domain.novel.model.effectiveReadFilter
+import reikai.domain.novel.model.effectiveShowChapterThumbnail
 import reikai.domain.novel.model.effectiveSortDescending
 import reikai.domain.novel.model.effectiveSorting
 import reikai.domain.novel.model.setNovelFlag
@@ -77,7 +78,13 @@ class SetNovelChapterFlags(
 
     @IgnorableReturnValue
     suspend fun awaitSetHideTitles(novel: Novel, hide: Boolean): Boolean {
-        val flags = withDisplay(novel.chapterFlags, hide)
+        val flags = withDisplay(novel.chapterFlags, hide, novel.effectiveShowChapterThumbnail(novelPreferences))
+        return novelRepository.update(NovelUpdate(novel.id) { chapterFlags = flags })
+    }
+
+    @IgnorableReturnValue
+    suspend fun awaitSetChapterThumbnail(novel: Novel, show: Boolean): Boolean {
+        val flags = withDisplay(novel.chapterFlags, novel.effectiveHideChapterTitles(novelPreferences), show)
         return novelRepository.update(NovelUpdate(novel.id) { chapterFlags = flags })
     }
 
@@ -90,6 +97,7 @@ class SetNovelChapterFlags(
         val sorting = shown.effectiveSorting(novelPreferences)
         val descending = shown.effectiveSortDescending(novelPreferences)
         val hideTitles = shown.effectiveHideChapterTitles(novelPreferences)
+        val thumbnail = shown.effectiveShowChapterThumbnail(novelPreferences)
         val read = shown.effectiveReadFilter(novelPreferences)
         val bookmarked = shown.effectiveBookmarkedFilter(novelPreferences)
         val downloaded = shown.effectiveDownloadedFilter(novelPreferences)
@@ -98,6 +106,7 @@ class SetNovelChapterFlags(
             defaultChapterSortOrder().set(sorting)
             defaultChapterSortDescending().set(descending)
             defaultChapterHideTitles().set(hideTitles)
+            defaultChapterThumbnail().set(thumbnail)
             defaultChapterFilterUnread().set(read)
             defaultChapterFilterBookmarked().set(bookmarked)
             defaultChapterFilterDownloaded().set(downloaded)
@@ -133,7 +142,13 @@ class SetNovelChapterFlags(
                 novel.effectiveDownloadedFilter(prefs),
             )
         }
-        if (!novel.usesLocalDisplay) flags = withDisplay(flags, novel.effectiveHideChapterTitles(prefs))
+        if (!novel.usesLocalDisplay) {
+            flags = withDisplay(
+                flags,
+                novel.effectiveHideChapterTitles(prefs),
+                novel.effectiveShowChapterThumbnail(prefs),
+            )
+        }
         return if (flags == novel.chapterFlags) null else NovelUpdate(novel.id) { chapterFlags = flags }
     }
 
@@ -159,8 +174,9 @@ class SetNovelChapterFlags(
             setNovelFlag(filtered, FILTER_LOCAL, FILTER_LOCAL_MASK)
         }
 
-    private fun withDisplay(flags: Long, hide: Boolean): Long = with(NovelChapterFlags) {
-        val shown = setNovelFlag(flags, if (hide) DISPLAY_NUMBER else DISPLAY_NAME, DISPLAY_MASK)
+    private fun withDisplay(flags: Long, hide: Boolean, thumbnail: Boolean): Long = with(NovelChapterFlags) {
+        val titled = setNovelFlag(flags, if (hide) DISPLAY_NUMBER else DISPLAY_NAME, DISPLAY_MASK)
+        val shown = setNovelFlag(titled, if (thumbnail) THUMBNAIL_MASK else 0L, THUMBNAIL_MASK)
         setNovelFlag(shown, DISPLAY_LOCAL, DISPLAY_LOCAL_MASK)
     }
 }

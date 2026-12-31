@@ -1,5 +1,40 @@
 package reikai.presentation.details
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+
+/** A merged list needs each source's own choices before it picks which copy to show. */
+internal data class ScanlatorFilterState(
+    val view: ScanlatorFilterView,
+    val excludedById: Map<Long, Set<String>>,
+)
+
+internal fun observeScanlatorFilter(
+    targets: List<Long>,
+    available: (Long) -> Flow<Set<String>>,
+    excluded: (Long) -> Flow<Set<String>>,
+): Flow<ScanlatorFilterState> {
+    val sources = targets.map { id ->
+        combine(available(id), excluded(id)) { names, hidden -> Triple(id, names, hidden) }
+    }
+    return combine(sources) { rows ->
+        val names = rows.associate { (id, groups, _) -> id to groups }
+        val hidden = rows.associate { (id, _, groups) -> id to groups }
+        ScanlatorFilterState(scanlatorFilterView(targets, names, hidden), hidden)
+    }
+}
+
+internal suspend fun saveScanlatorFilter(
+    targets: List<Long>,
+    shown: Set<String>,
+    chosen: Set<String>,
+    read: suspend (Long) -> Set<String>,
+    write: suspend (Long, Set<String>) -> Unit,
+) {
+    val current = targets.associateWith { read(it) }
+    scanlatorWrites(targets, current, shown, chosen).forEach { (id, hidden) -> write(id, hidden) }
+}
+
 /** What the scanlator filter lists, and which of those it shows as hidden. */
 data class ScanlatorFilterView(val available: Set<String>, val excluded: Set<String>)
 

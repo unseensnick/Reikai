@@ -45,6 +45,7 @@ object NovelDownloadedTextsFixture {
         stored: Map<Long, String?>,
         hidden: Set<String> = emptySet(),
         books: Map<String, String> = emptyMap(),
+        cache: NovelDownloadCache? = null,
     ): NovelDownloadedTexts {
         val novel = Novel.create().copy(id = 1L, source = "src")
         val novelRepository = mockk<NovelRepository> {
@@ -60,7 +61,7 @@ object NovelDownloadedTextsFixture {
         )
         return NovelDownloadedTexts(
             GetNextNovelChapter(
-                mockk<NovelChapterRepository> { coEvery { getByNovelId(1L) } returns chapters },
+                mockk<NovelChapterRepository> { coEvery { getByNovelId(1L, true) } returns chapters },
                 novelRepository,
                 prefs,
                 mockk<NovelMergeManager> { coEvery { computeRelatedIds(any()) } returns longArrayOf(1L) },
@@ -68,15 +69,16 @@ object NovelDownloadedTextsFixture {
                 NovelChapterSettings(novelRepository),
             ),
             novelRepository,
-            mockk {
+            cache ?: mockk {
+                coEvery { awaitInitialIndex() } returns Unit
                 every { downloadedChapterIds(any<Novel>(), any()) } answers {
                     secondArg<List<NovelChapter>>().mapNotNullTo(HashSet()) { ch -> ch.id.takeIf { it in stored } }
                 }
             },
             {
                 mockk {
-                    every { getChapterText(any(), any()) } answers {
-                        stored[secondArg<NovelChapter>().id] ?: throw IOException("unreadable")
+                    every { bookReader(any(), any()) } returns { chapter ->
+                        stored[chapter.id] ?: throw IOException("unreadable")
                     }
                 }
             },

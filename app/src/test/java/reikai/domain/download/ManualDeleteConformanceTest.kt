@@ -73,12 +73,19 @@ class ManualDeleteConformanceTest {
         half.delete(listOf(Target(READ, read = true), Target(BOOKMARKED, bookmarked = true))) shouldBe setOf(READ)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("halves")
+    fun `a manual delete leaves a chapter whose file an unavailable one holds`(half: ManualDeleteHalf) = runTest {
+        half.delete(listOf(Target(READ), Target(HELD)), held = setOf(HELD)) shouldBe setOf(READ)
+    }
+
     data class Target(val id: Long, val read: Boolean = false, val bookmarked: Boolean = false)
 
     companion object {
         const val ENTRY = 1L
         const val READ = 10L
         const val BOOKMARKED = 11L
+        const val HELD = 12L
         val WAIT = 30.seconds
 
         @JvmStatic
@@ -90,12 +97,17 @@ class ManualDeleteConformanceTest {
 }
 
 interface ManualDeleteHalf {
-    /** Deletes [targets] of an entry filed in [categoryIds] by hand; the ids whose download went. */
+    /** Deletes [targets] of an entry filed in [categoryIds] by hand; the ids whose download went. [held] are kept. */
     suspend fun delete(
         targets: List<ManualDeleteConformanceTest.Target>,
         excluded: Set<String> = emptySet(),
         categoryIds: List<Long> = emptyList(),
+        held: Set<Long> = emptySet(),
     ): Set<Long>
+}
+
+private fun guardHolding(held: Set<Long>) = openDownloadGuard().apply {
+    coEvery { inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), held)
 }
 
 class MangaManualDeleteHalf : ManualDeleteHalf {
@@ -105,6 +117,7 @@ class MangaManualDeleteHalf : ManualDeleteHalf {
         targets: List<ManualDeleteConformanceTest.Target>,
         excluded: Set<String>,
         categoryIds: List<Long>,
+        held: Set<Long>,
     ): Set<Long> {
         val preferences = DownloadPreferences(EmittingPreferenceStore())
         preferences.removeExcludeCategories.set(excluded)
@@ -115,6 +128,7 @@ class MangaManualDeleteHalf : ManualDeleteHalf {
                 { removed.complete(firstArg<List<Chapter>>().mapTo(HashSet()) { it.id }) }
         }
         val manager = DownloadManager(
+            fileGuard = guardHolding(held),
             context = mockk(relaxed = true),
             provider = mockk { coEvery { findChapterDirs(any(), any(), any()) } returns (null to emptyList()) },
             cache = cache,
@@ -155,6 +169,7 @@ class NovelManualDeleteHalf : ManualDeleteHalf {
         targets: List<ManualDeleteConformanceTest.Target>,
         excluded: Set<String>,
         categoryIds: List<Long>,
+        held: Set<Long>,
     ): Set<Long> {
         val preferences = NovelPreferences(EmittingPreferenceStore())
         preferences.removeExcludeCategories().set(excluded)
@@ -172,6 +187,7 @@ class NovelManualDeleteHalf : ManualDeleteHalf {
                 mockk<NotificationManager>(relaxed = true)
         }
         val manager = NovelDownloadManager(
+            fileGuard = guardHolding(held),
             scope = testAppScope(),
             context = context,
             provider = provider,

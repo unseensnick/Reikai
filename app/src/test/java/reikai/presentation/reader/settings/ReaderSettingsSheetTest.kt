@@ -1,6 +1,7 @@
 package reikai.presentation.reader.settings
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -8,8 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
@@ -67,7 +67,9 @@ class ReaderSettingsSheetTest(private val probe: SheetProbe) {
         }
     }
 
-    private fun openTab(title: String) = compose.onNodeWithContentDescription(title).performScrollTo().performClick()
+    // By its action, as the tab row scrolls only when its tabs do not fit
+    private fun openTab(title: String) =
+        compose.onNodeWithContentDescription(title).performSemanticsAction(SemanticsActions.OnClick)
 
     @Test
     fun `the sheet offers a tab per page`() {

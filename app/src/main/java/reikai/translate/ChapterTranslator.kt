@@ -101,6 +101,9 @@ data class TranslatedSeries(val series: EntryId, val source: String, val seriesU
 
 /** Where a chapter's translations are kept besides the cache, so a reinstall keeps what an engine was paid for. */
 interface TranslationFiles {
+    /** Addresses known to have no local translation in any language, before a backup redirects file lookups. */
+    suspend fun untranslatedAddresses(series: TranslatedSeries, urls: Set<String>): Set<String>
+
     /** [chapter]'s stored units in [to], by cache key; null when the folder cannot be read, so what it holds is unknown. */
     suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>?
 

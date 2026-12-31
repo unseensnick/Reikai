@@ -124,6 +124,8 @@ class MangaReaderPages(
     private val devicePages: DevicePages,
     /** Whether the high quality renderer draws the pages, the only one that shows a translated page. */
     private val highQuality: () -> Boolean,
+    /** Whether that renderer is switched on, so it isn't working when it draws nothing. */
+    private val rendererOn: () -> Boolean = { false },
     /** Where a page's image is read; a test's own scheduler. */
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
@@ -506,9 +508,11 @@ class MangaReaderPages(
         val run = planned as? MangaPageTranslator.Plan.Run ?: return Planned(planned)
         // The classic renderer would never show what a run paid for; a chapter the queue was given still translates
         if (!highQuality()) {
-            return Planned(
-                MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER)),
-            )
+            val reason = when {
+                rendererOn() -> TranslationStatus.Reason.RENDERER_FAILED
+                else -> TranslationStatus.Reason.CLASSIC_RENDERER
+            }
+            return Planned(MangaPageTranslator.Plan.Skip(TranslationStatus.Original(reason)))
         }
         // The readiness check reads each model file's length, so it stays off the main thread the reader plans on
         val ready = withContext(io) { translator.modelsReady() }
@@ -668,7 +672,7 @@ class MangaReaderPages(
                 imageOf(page, read)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
+                logcat(LogPriority.WARN) { "A page to translate could not be read: ${e.javaClass.simpleName}" }
                 if (servesKept != null && current()) notKept(id, page.index)
                 return
             }
@@ -677,7 +681,9 @@ class MangaReaderPages(
                 notes.on(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
+                logcat(LogPriority.WARN) {
+                    "A page beside one to translate could not be read: ${e.javaClass.simpleName}"
+                }
                 if (servesKept != null && current()) notKept(id, page.index)
                 return
             }

@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import mihon.app.di.appGraph
+import reikai.data.recovery.RecoveryStartup
 import reikai.presentation.details.mangaDetailsIntent
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -71,6 +72,11 @@ class InterceptActivity : BaseActivity() {
             overridePendingTransition(R.anim.shared_axis_x_push_enter, R.anim.shared_axis_x_push_exit)
         }
         super.onCreate(savedInstanceState)
+        if (!RecoveryStartup.isReady) {
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
 
         setComposeContent {
             InterceptActivityContent(status.collectAsState().value)

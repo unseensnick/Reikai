@@ -88,12 +88,14 @@ class KitsuScoreRestoreConformanceTest {
         @ProtoNumber(106) val lastModifiedAt: Long = 0,
         @ProtoNumber(111) val initialized: Boolean = false,
         @ProtoNumber(113) val nextUpdate: Long = 0,
+        @ProtoNumber(128) val nextUpdateDay: String = "",
     )
 
     enum class Writer(val restored: Double, val entry: (List<BackupTracking>) -> WriterManga) {
         MIHON_CURRENT(4.0, { WriterManga(1, "a", it, initialized = true, nextUpdate = STAMP) }),
         MIHON_021(4.0, { WriterManga(1, "a", it, initialized = true) }),
         TACHIYOMI_SY(4.0, { WriterManga(1, "a", it, STAMP, initialized = true, nextUpdate = STAMP) }),
+        TACHIYOMI_SY_DAYS(4.0, { WriterManga(1, "a", it, STAMP, initialized = true, nextUpdateDay = "2026-12-31") }),
         KOMIKKU(8.0, { WriterManga(1, "a", it, lastModifiedAt = STAMP, initialized = true) }),
         YOKAI(8.0, { WriterManga(1, "a", it) }),
     }
@@ -112,10 +114,12 @@ class KitsuScoreRestoreConformanceTest {
         restore(
             RestoreOptions(libraryEntries = true, categories = false, appSettings = false),
             mockk<MangaRestorer>(relaxed = true) {
-                coEvery { restore(any(), any()) } coAnswers { manga += firstArg<List<BackupManga>>() }
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } coAnswers
+                    { manga += firstArg<List<BackupManga>>() }
             },
             mockk<NovelRestorer>(relaxed = true) {
-                coEvery { restore(any(), any()) } coAnswers { novels += firstArg<BackupNovel>() }
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } coAnswers
+                    { novels += firstArg<BackupNovel>() }
             },
         )
         return when (type) {

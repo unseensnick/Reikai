@@ -106,6 +106,7 @@ class MangaMarkReadHalf : MarkReadHalf {
         val handed = mutableListOf<Chapter>()
         val downloadManager = spyk(
             DownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 context = mockk(relaxed = true),
                 provider = mockk(),
                 cache = mockk(),

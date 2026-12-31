@@ -8,12 +8,11 @@ import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.HiddenChapterCarry
-import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.isApart
-import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
 import reikai.domain.library.libraryMembershipChanged
 import reikai.domain.manga.MangaGroupCategories
 import reikai.domain.manga.MangaMergeManager
@@ -38,38 +37,44 @@ class MigrationSwapEffects(
     private val novelMerge: NovelMergeManager,
     private val sourceTracker: SourceTrackerDispatcher,
     private val copyMarks: ChapterCopyMarkRepository,
-    val hiddenCarry: HiddenChapterCarry,
+    private val hiddenCarry: HiddenChapterCarry,
 ) {
 
-    /**
-     * Keeps separate [to]'s chapters replacing the ones of [from] the user kept separate; one of [to] that has a mark
-     * keeps it. A join is not carried: it says two exact chapters are one, often because their numbers disagree, so a
-     * chapter found by its number may be another, which it would hide. The numbers are by url.
-     */
-    suspend fun carryCopyMarks(
+    internal fun hiddenIn(type: StoredType, source: String): (url: String) -> Boolean {
+        val marks = hiddenCarry.sourceMarks(type)
+        return { url -> marks(source, url) }
+    }
+
+    /** Keep existing target decisions. A manual join identifies its original releases only. */
+    internal suspend fun carryChapterMarks(
         from: EntryId,
         to: EntryId,
-        fromNumbers: Map<String, Double>,
-        toNumbers: Map<String, Double>,
+        fromSource: String,
+        toSource: String,
+        matches: List<ChapterTransfer>,
+        originalUrls: List<String>,
+        replace: Boolean,
     ) {
+        if (matches.isEmpty()) return
         val type = to.storedType
+        // A reused address cannot say which release owned its mark.
+        val owners = originalUrls.groupingBy { it }.eachCount()
+        val replacements = matches.filter {
+            it.unique && owners[it.from.url] == 1
+        }.associate { it.from.url to it.to.url }
+        hiddenCarry.await(type, fromSource, toSource, replacements)
+        if (!replace) return
         val marks = copyMarks.loadedMarks(type, from.rawId)
         if (marks.isEmpty()) return
-        val replaced = fromNumbers.urlByNumber()
         copyMarks.restore(
             type,
-            toNumbers.urlByNumber().mapNotNull { (number, url) ->
-                val mark = marks[replaced[number]]
+            replacements.mapNotNull { (old, url) ->
+                val mark = marks[old]
                 val kept = if (mark.isApart) CopyMark.KeepSeparate else mark.takeIf { it == CopyMark.NeverSkip }
                 kept?.let { ChapterCopyMark(to.rawId, url, it) }
             },
         )
     }
-
-    /** The chapter each recognised number names, but for a number several share. */
-    private fun Map<String, Double>.urlByNumber(): Map<Float, String> =
-        entries.filter { isRecognizedChapterNumber(it.value) }.groupBy({ chapterNumberKey(it.value) }, { it.key })
-            .filterValues { it.size == 1 }.mapValues { it.value.single() }
 
     /**
      * Runs [swap] as one transaction, then announces the translate switch it gave [to], which takes the source's reader

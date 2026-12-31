@@ -21,6 +21,7 @@ import reikai.domain.chapter.inUserOrder
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalGroups
 import reikai.domain.local.LocalSeriesLocks
+import reikai.domain.local.isChildName
 import reikai.domain.local.localGroupKey
 import reikai.domain.local.localGroupUnit
 import reikai.domain.novel.local.LocalNovelLanguageRepository
@@ -497,10 +498,6 @@ class LocalNovelSource(
         }
 
         fun isPictureAddress(address: String): Boolean = address.startsWith(PICTURE_SCHEME)
-
-        /** A name that is one entry of the folder: no separator, and not `.` or `..`. */
-        internal fun isChildName(name: String): Boolean =
-            name.isNotEmpty() && name != "." && name != ".." && '/' !in name && '\\' !in name
 
         /** One chapter of a series as it is listed: its [volume]'s index, address and place in the series. */
         internal data class LocalChapter(val volume: Int, val ref: EpubChapterRef, val path: String, val number: Double)

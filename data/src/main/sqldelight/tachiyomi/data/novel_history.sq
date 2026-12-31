@@ -1,8 +1,7 @@
 import kotlin.time.Instant;
 
 -- Novel twin of history.sq: per-chapter read records backing the History tab's novel feed. Written
--- from the reader on chapter switch / exit (mirrors Mihon's ReaderViewModel.updateHistory). Novels
--- offer no scanlator filter, so per-scanlator queries are omitted; the read-duration total
+-- from the reader on chapter switch / exit (mirrors Mihon's ReaderViewModel.updateHistory). The read-duration total
 -- (getTotalReadDuration) backs the novel Stats screen.
 -- resetById / resetByNovelId soft-delete (last_read = NULL, hidden by the feed's readAt IS NOT NULL
 -- filter, so a re-read re-surfaces the row); removeAll hard-clears, mirroring Mihon.
@@ -21,7 +20,8 @@ CREATE INDEX idx_novel_history_last_read ON novel_history(last_read);
 resetById:
 UPDATE novel_history
 SET last_read = NULL
-WHERE _id = :historyId;
+WHERE _id = :historyId
+  AND EXISTS (SELECT 1 FROM novel_chapters C WHERE C._id = novel_history.chapter_id AND C.unavailable_at IS NULL);
 
 resetByNovelId:
 UPDATE novel_history
@@ -33,7 +33,7 @@ WHERE _id IN (
     ON N._id = C.novel_id
     INNER JOIN novel_history H
     ON C._id = H.chapter_id
-    WHERE N._id = :novelId
+    WHERE N._id = :novelId AND C.unavailable_at IS NULL
 );
 
 removeAll:
@@ -93,7 +93,7 @@ seedLastRead:
 INSERT INTO novel_history(chapter_id, last_read, time_read)
 SELECT C._id, :readAt, 0
 FROM novel_chapters C
-WHERE C.novel_id = :novelId
+WHERE C.novel_id = :novelId AND C.unavailable_at IS NULL
 AND NOT EXISTS (
     SELECT 1
     FROM novel_chapters HC

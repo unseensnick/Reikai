@@ -24,6 +24,29 @@ class ChapterItemScanlatorTest {
         novel.chapters!!.single().scanlator shouldBe expected
     }
 
+    @Test
+    fun `a joint credit stays distinct from one group containing a comma`() {
+        val raw = Json.parseToJsonElement(
+            """
+            {
+                "path": "/n",
+                "chapters": [
+                    {"name":"a","path":"/a","scanlator":["A, Inc.", "B &amp; C", null, "", " B &amp; C "]},
+                    {"name":"b","path":"/b","scanlator":"A, Inc., B &amp; C"},
+                    {"name":"c","path":"/c","scanlator":[" ", "  "]}
+                ]
+            }
+            """.trimIndent(),
+        )
+        val chapters = LnPluginHost.JSON.decodeFromJsonElement(SourceNovel.serializer(), raw)
+            .withDecodedDetails().chapters!!.map { it.toNovelChapter(1L) }
+
+        chapters.first().scanlators shouldBe listOf("A, Inc.", "B & C")
+        chapters[1].scanlators shouldBe listOf("A, Inc., B & C")
+        chapters.last().scanlators shouldBe emptyList()
+        chapters.last().scanlator shouldBe null
+    }
+
     // Each scraping adapter decodes its own chapters (NovelSourceConformanceTest); the mapper stores what it is
     // given, so a local book's chapter that spells an entity keeps it.
     @Test

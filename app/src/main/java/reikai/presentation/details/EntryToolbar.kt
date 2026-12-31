@@ -90,7 +90,7 @@ fun EntryToolbar(
     // For action mode
     // Correct chapter number, non-null only while exactly one chapter is selected.
     onCorrectChapterNumber: (() -> Unit)? = null,
-    // Corrections to the duplicate rule, non-null only while the list shows duplicates.
+    // Corrections for a selected chapter or a merged series.
     copyMarkActions: CopyMarkActions? = null,
     actionModeCounter: Int,
     onCancelActionMode: () -> Unit,
@@ -104,6 +104,7 @@ fun EntryToolbar(
     onHide: () -> Unit,
     onUnhide: () -> Unit,
     onToggleShowHidden: () -> Unit,
+    onUnavailableChapters: () -> Unit,
 
     titleAlphaProvider: () -> Float,
     backgroundAlphaProvider: () -> Float,
@@ -469,6 +470,12 @@ fun EntryToolbar(
                             ),
                         )
                     }
+                    add(
+                        AppBar.OverflowAction(
+                            title = stringResource(MR.strings.unavailable_chapters),
+                            onClick = onUnavailableChapters,
+                        ),
+                    )
                     if (jumps != null && jumpsInMenu) {
                         add(
                             AppBar.OverflowAction(

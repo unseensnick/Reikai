@@ -8,5 +8,7 @@ import reikai.domain.novel.model.NovelHistoryUpdate
 class UpsertNovelHistory(
     private val repository: NovelHistoryRepository,
 ) {
+    val activity get() = repository.activity
+
     suspend fun await(update: NovelHistoryUpdate) = repository.upsertNovelHistory(update)
 }

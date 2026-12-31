@@ -1,5 +1,8 @@
 package reikai.presentation.reader
 
+import android.graphics.Bitmap
+import android.view.View
+import androidx.test.platform.app.InstrumentationRegistry
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.TappingInvertMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +11,7 @@ import kotlinx.coroutines.withTimeout
 import reikai.domain.novel.NovelTapLayout
 import reikai.domain.novel.NovelTextAlign
 import reikai.domain.novel.tts.TtsHighlightStyle
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -63,3 +67,20 @@ internal const val MAIN_WAIT_S = 30L
 /** True once the page reports the bundled Lora face loaded, not just named. */
 internal const val LORA_LOADED =
     "[...document.fonts].some(f => f.family.replace(/['\"]/g, '') === 'lora' && f.status === 'loaded')"
+
+/** Display colour filters can change a known picture's colours in a full-screen screenshot. */
+internal fun viewportPixels(view: View): Bitmap {
+    val done = CountDownLatch(1)
+    val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+    var copied = false
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        check(
+            copyScreen(view, image, view.handler) {
+                copied = it
+                done.countDown()
+            },
+        )
+    }
+    check(done.await(10, TimeUnit.SECONDS) && copied)
+    return image
+}

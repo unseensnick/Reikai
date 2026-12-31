@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelChapterSyncRules
@@ -177,8 +178,7 @@ class ResolveNovelLinkTest {
         target.chapterId shouldBe chapters.getByUrlAndNovelId("/c/9", novel.id)!!.id
     }
 
-    @Test
-    fun `a chapter link's refresh moves the download of a chapter the source retitled`() = runTest {
+    private suspend fun retitledChapter(number: Double?): Pair<Novel, FakeSource> {
         val novel = stored("/novel/1")
         val _ = chapters.insert(
             NovelChapter(
@@ -191,12 +191,35 @@ class ResolveNovelLinkTest {
             "a",
             readLink = { NovelLink.Chapter("/novel/1", "/c/9") },
             parse = {
-                SourceNovel(it, name = "N", chapters = listOf(ChapterItem("New", "/c/1"), ChapterItem("9", "/c/9")))
+                val changed = ChapterItem("New", "/c/1", chapterNumber = number)
+                SourceNovel(it, name = "N", chapters = listOf(changed, ChapterItem("9", "/c/9")))
             },
         )
+        return novel to source
+    }
 
-        val _ = resolver(source).byHook(LINK)
+    @Test
+    fun `a chapter link's refresh moves the download of a chapter the source retitled`() = runTest {
+        val (novel, source) = retitledChapter(number = 1.0)
 
+        val target = resolver(source).byHook(LINK) as NovelLinkTarget.Chapter
+
+        target.chapterId shouldBe chapters.getByUrlAndNovelId("/c/9", novel.id)!!.id
+        chapters.getByUrlAndNovelId("/c/1", novel.id)?.name shouldBe "New"
+        coVerify { downloads.renameChapter(any(), match { it.name == "Old" }, match { it.name == "New" }) }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(doubles = [2.0])
+    fun `a new caption and inferred number still open the requested chapter and rename the file`(
+        number: Double?,
+    ) = runTest {
+        val (novel, source) = retitledChapter(number)
+
+        val target = resolver(source).byHook(LINK) as NovelLinkTarget.Chapter
+        target.chapterId shouldBe chapters.getByUrlAndNovelId("/c/9", novel.id)!!.id
+        chapters.getByUrlAndNovelId("/c/1", novel.id)?.name shouldBe "New"
         coVerify { downloads.renameChapter(any(), match { it.name == "Old" }, match { it.name == "New" }) }
     }
 

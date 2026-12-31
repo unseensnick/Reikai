@@ -16,7 +16,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
+import reikai.data.translate.TranslationFileBindings
+import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.SET_ASIDE_SUFFIX
@@ -44,13 +48,28 @@ import java.util.UUID
  * A write merges into its file and lands whole (`replace`), under a lock per series folder every writer shares. Each
  * series folder's file names are listed once and kept, once a listing is trusted.
  */
-@Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class TranslationFolder(
+class TranslationFolder internal constructor(
     private val context: Context,
     private val storageManager: StorageManager,
+    private val addresses: suspend () -> Map<CachedChapter, String> = { emptyMap() },
+    private val activeLinks: suspend (EntryId) -> Map<String, String> = { emptyMap() },
+    private val made: (TranslatedSeries) -> Unit = {},
 ) : TranslationFiles {
+
+    @Inject constructor(
+        context: Context,
+        storageManager: StorageManager,
+        bindings: TranslationFileBindings,
+        due: TranslationLinksDue,
+    ) : this(
+        context,
+        storageManager,
+        bindings::addresses,
+        { bindings.activeLinks(it.storedType, it.rawId) },
+        { due.add(it.series) },
+    )
 
     private val locks = mutableMapOf<String, Mutex>()
 
@@ -201,8 +220,9 @@ class TranslationFolder(
     ): PageWrite = locked(chapter.owner) {
         if (!isCurrent()) return@locked PageWrite.SUPERSEDED
         val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked PageWrite.NOT_STORED
-        val pages = dir.findOrMakeFolder(context, pagesName(chapter, to)) ?: return@locked PageWrite.NOT_STORED
-        namesIn(dir)?.add(pagesName(chapter, to))
+        val folder = pagesName(chapter, to)
+        val pages = dir.findOrMakeFolder(context, folder) ?: return@locked PageWrite.NOT_STORED
+        namesIn(dir)?.add(folder)
         if (!replaceListed(
                 pages,
                 name,
@@ -350,6 +370,33 @@ class TranslationFolder(
         return file.renameTo("$name$SET_ASIDE").also { forgetListing(dir) }
     }
 
+    override suspend fun untranslatedAddresses(series: TranslatedSeries, urls: Set<String>): Set<String> =
+        locked(series) {
+            // A folder sync can install translations while the app is already open.
+            synchronized(absent) { absent.clear() }
+            val dir = when (val found = seriesDir(series, make = false)) {
+                is Lookup.Found -> found.dir
+                Lookup.Missing -> return@locked urls
+                Lookup.Unknown -> return@locked emptySet()
+            }
+            forgetListing(dir)
+            val occupied = mutableSetOf<String>()
+            for (file in agreedFiles(dir) ?: return@locked emptySet()) {
+                val name = file.name ?: return@locked emptySet()
+                val base = name.substringBefore('.')
+                when {
+                    isFinishedFile(name) ->
+                        occupied += finishedIn(dir, languageOf(name))?.keys ?: return@locked emptySet()
+                    isNamesFile(name) -> {
+                        val held = namesFile(dir, name, afresh = true).held ?: return@locked emptySet()
+                        held.names.forEach { occupied += it.of }
+                    }
+                    isChapterFile(base, name) -> occupied += base.lowercase()
+                }
+            }
+            urls.filterTo(mutableSetOf()) { hashed(it) !in occupied }
+        }
+
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
         when (val found = seriesDir(series, make = false)) {
             is Lookup.Found -> {
@@ -357,7 +404,7 @@ class TranslationFolder(
                 when {
                     epochs == null -> KeptSeries.UNKNOWN
                     // Names were never keyed by an epoch
-                    namesIn(found.dir)?.all { it.startsWith(NAMES) } == true -> KeptSeries.NOTHING
+                    namesIn(found.dir)?.all { it.startsWith(NAMES) || isLinksFile(it) } == true -> KeptSeries.NOTHING
                     // Where its moved chapters were keyed is no epoch
                     epochs.epoch == null && epochs.chapters.isEmpty() -> KeptSeries.NO_EPOCHS
                     else -> KeptSeries.EPOCHS
@@ -370,10 +417,23 @@ class TranslationFolder(
 
     override suspend fun readEpochs(series: TranslatedSeries): SeriesEpochs? = locked(series) {
         when (val found = seriesDir(series, make = false)) {
-            is Lookup.Found -> epochsIn(found.dir)
+            is Lookup.Found -> epochsIn(found.dir)?.forListing(series.series)
             Lookup.Missing -> SeriesEpochs()
             Lookup.Unknown -> null
         }
+    }
+
+    // Old epochs are indexed by URL in series.json. Project them without modifying the file so
+    // an undo or a displaced release can still recover its original answers.
+    private suspend fun SeriesEpochs.forListing(series: EntryId): SeriesEpochs {
+        if (chapters.isEmpty() && keyedAs.isEmpty() && keyedEpochs.isEmpty()) return this
+        val links = activeLinks(series)
+        if (links.isEmpty()) return this
+        val replaced = links.keys + links.values
+        fun project(held: Map<String, String>) = (held - replaced) + links.mapNotNull { (old, url) ->
+            held[old]?.let { url to it }
+        }
+        return copy(chapters = project(chapters), keyedAs = project(keyedAs), keyedEpochs = project(keyedEpochs))
     }
 
     /** [dir]'s epochs, none when it keeps none or the file is corrupt, null when they could not be read. */
@@ -409,7 +469,7 @@ class TranslationFolder(
     /** By the chapters' own file names, and their marks go from every record; a list showing only names is told too. */
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean =
         perSeries(chapters, missing = true, unknown = false) { dir, own ->
-            val bases = own.mapTo(mutableSetOf(), ::fileBase)
+            val bases = own.mapTo(mutableSetOf()) { fileBase(it) }
             val listed = dir.listOrNull(context) ?: return@perSeries false
             val whole = deleteChapterFiles(
                 dir,
@@ -441,7 +501,7 @@ class TranslationFolder(
 
     override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> =
         perSeries(chapters, missing = emptySet(), unknown = emptySet()) { dir, own ->
-            val bases = own.mapTo(mutableSetOf(), ::fileBase)
+            val bases = own.mapTo(mutableSetOf()) { fileBase(it) }
             val names = namesIn(dir).orEmpty().filter(::isNamesFile).flatMap {
                 namesFile(dir, it).held?.names.orEmpty()
             }
@@ -507,6 +567,75 @@ class TranslationFolder(
                 files && finished && epochs && names && (!renaming || renameEnded(places.to))
             }
         }.all { it }
+
+    /** Whether [series] has a folder; null while that cannot be told. */
+    suspend fun isKept(series: TranslatedSeries): Boolean? = locked(series) {
+        when (seriesDir(series, make = false)) {
+            is Lookup.Found -> true
+            Lookup.Missing -> false
+            Lookup.Unknown -> null
+        }
+    }
+
+    /** Every device's lists of [series] read together, as this [device] sees them; null while the folder cannot tell. */
+    suspend fun readLinks(series: TranslatedSeries, device: String): FileLinks? = locked(series) {
+        val dir = when (val found = seriesDir(series, make = false)) {
+            is Lookup.Found -> found.dir
+            Lookup.Missing -> return@locked FileLinks()
+            Lookup.Unknown -> return@locked null
+        }
+        // A sync may have brought another device's
+        forgetListing(dir)
+        linksIn(dir, device)
+    }
+
+    /**
+     * Writes what [entries] makes of the lists of [series] as this [device]'s own, each entry later than any listed
+     * whatever this device's clock says. True once the folder says so.
+     */
+    suspend fun keepLinks(
+        series: TranslatedSeries,
+        device: String,
+        now: Long,
+        entries: (FileLinks) -> Map<String, FileLink>,
+    ): Boolean = locked(series) {
+        val dir = when (val found = seriesDir(series, make = false)) {
+            is Lookup.Found -> found.dir
+            Lookup.Missing -> return@locked true
+            Lookup.Unknown -> return@locked false
+        }
+        val listed = linksIn(dir, device) ?: return@locked false
+        val new = entries(listed)
+        if (new.isEmpty()) return@locked true
+        val at = maxOf(now, listed.newest + 1)
+        val file = LinksFile(listed.own + new.mapValues { it.value.copy(at = at) })
+        replaceListed(
+            dir,
+            linksName(device),
+            json.encodeToString(LinksFile.serializer(), file).toByteArray(),
+            "Whose files",
+        )
+    }
+
+    // Null while one cannot be read, or is cut short and may still be syncing
+    private fun linksIn(dir: UniFile, device: String): FileLinks? {
+        val files = (namesIn(dir) ?: return null).filter(::isLinksFile).associateWith { name ->
+            when (val read = readListed(dir, name, "Whose files")) {
+                is Listed.Read -> try {
+                    json.decodeFromString(LinksFile.serializer(), read.bytes.decodeToString()).links
+                } catch (_: SerializationException) {
+                    if (!read.file.isUnchangedForADay()) return null
+                    emptyMap()
+                }
+                Listed.Absent -> emptyMap()
+                Listed.Unknown -> return null
+            }
+        }
+        return FileLinks.of(files, own = linksName(device))
+    }
+
+    @Serializable
+    private class LinksFile(val links: Map<String, FileLink> = emptyMap())
 
     // The address hash a rename of [dir] began from, empty for none, null while it cannot be read
     private fun renamedFrom(dir: UniFile): String? =
@@ -728,7 +857,7 @@ class TranslationFolder(
         chapters: List<TranslatedChapter>,
         missing: T,
         unknown: T,
-        block: (UniFile, List<TranslatedChapter>) -> T,
+        block: suspend (UniFile, List<TranslatedChapter>) -> T,
     ): List<T> = chapters.groupBy { lockKey(it.owner) }.values.map { own ->
         locked(own.first().owner) {
             when (val found = seriesDir(own.first().owner, make = false)) {
@@ -775,17 +904,21 @@ class TranslationFolder(
         return true
     }
 
-    private fun fileName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to.json"
+    private suspend fun fileName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to.json"
 
-    private fun pagesName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to$PAGES"
+    private suspend fun pagesName(chapter: TranslatedChapter, to: String) = fileBase(chapter) + ".$to$PAGES"
 
     private fun pageName(index: Int, key: String) = "$index.$key$PAGE"
 
     // Never matched by a page's own prefix, so a page and its record each replace only their own kind
     private fun recordName(index: Int, key: String) = "$RECORD$index.$key$JSON"
 
-    // By the chapter's address, which a rename at the source leaves alone
-    private fun fileBase(chapter: TranslatedChapter) = hashed(chapter.chapterUrl)
+    // A remote release keeps all languages, pages, names and finished marks under one stable
+    // address. Series texts and local file moves use synthetic chapter ids and their own paths.
+    private suspend fun fileBase(chapter: TranslatedChapter): String {
+        val saved = if (chapter.chapterId > 0) addresses()[chapter.cached] else null
+        return hashed(saved ?: chapter.chapterUrl)
+    }
 
     // Folders found, by root and then type, source and address, kept so a lookup lists each level once per run
     private val dirs = mutableMapOf<String, UniFile>()
@@ -832,7 +965,10 @@ class TranslationFolder(
             dir = when (val child = childOf(dir, name)) {
                 is Lookup.Found -> child.dir
                 Lookup.Missing -> if (make) {
-                    dir.findOrMakeFolder(context, name) ?: return Lookup.Unknown
+                    val folder = dir.findOrMakeFolder(context, name) ?: return Lookup.Unknown
+                    // A chapter may have changed its link before the series had a folder to say so in
+                    if (name == path.last()) made(owner)
+                    folder
                 } else {
                     synchronized(absent) { absent += key }
                     return child
@@ -983,6 +1119,9 @@ class TranslationFolder(
         // By their language and an id no other device's can be
         private const val NAMES = "names."
         private const val SMALL_FILES = 20
+
+        // Whose files are whose, by the device that writes it
+        private const val LINKS = "links."
         private const val DAY = 24 * 60 * 60 * 1000L
         private const val FULL_FILE = 100
 
@@ -1000,6 +1139,10 @@ class TranslationFolder(
         private fun isFinishedFile(name: String) = name.startsWith(FINISHED) && name.endsWith(JSON)
 
         private fun isNamesFile(name: String) = name.startsWith(NAMES) && name.endsWith(JSON)
+
+        private fun isLinksFile(name: String) = name.startsWith(LINKS) && name.endsWith(JSON)
+
+        private fun linksName(device: String) = "$LINKS$device$JSON"
 
         private fun languageOf(finishedName: String) = finishedName.removePrefix(FINISHED).removeSuffix(JSON)
 

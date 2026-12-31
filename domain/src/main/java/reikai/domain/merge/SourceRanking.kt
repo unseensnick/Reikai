@@ -1,5 +1,6 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterNumberOverride
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.toStoredValue
@@ -114,7 +115,13 @@ class GroupRanking<C, S>(private val chapterCount: (List<C>) -> Long) {
 
 /** One library member of a merge group and what ranks it. Rows of a group arrive in its own member
  *  order, which is the override order whenever [overridden] is set. */
-class RankedMember<S>(val groupId: Long, val memberId: Long, val sourceId: S, val overridden: Boolean)
+class RankedMember<S>(
+    val groupId: Long,
+    val memberId: Long,
+    val sourceId: S,
+    val overridden: Boolean,
+    val matchRevision: Long = 0,
+)
 
 /**
  * The part of each group's ranking that no chapter decides, as a value the stored stitch is stamped
@@ -130,7 +137,7 @@ fun <S> rankingStamps(members: List<RankedMember<S>>, preferredSourceIds: List<S
             .groupBy({ sourcePriority(it.memberId, it.sourceId, preferredSourceIds, memberRanking) }, { it.memberId })
             .toSortedMap()
             .values
-            .joinToString(";") { tier -> tier.sorted().joinToString(",") }
+            .joinToString(";", prefix = "4:${group.first().matchRevision}:") { tier -> tier.sorted().joinToString(",") }
     }
 
 /**
@@ -149,6 +156,20 @@ fun Map<Long, String>.withCorrections(
     members: List<RankedMember<*>>,
     corrections: Map<Long, Map<String, ChapterNumberOverride>>,
 ): Map<Long, String> = withInputs("~", members, corrections) { (url, override) -> "${override.number} $url" }
+
+/** A source can change language after an extension update without any chapter row changing. */
+fun <S> Map<Long, String>.withLanguages(
+    members: List<RankedMember<S>>,
+    languages: Map<S, ChapterLanguage>,
+): Map<Long, String> {
+    val byGroup = members.groupBy { it.groupId }
+    return mapValues { (groupId, stamp) ->
+        val codes = byGroup.getValue(groupId).mapNotNull { member ->
+            languages[member.sourceId]?.code?.let { "${member.memberId}:${it.length}:$it" }
+        }
+        if (codes.isEmpty()) stamp else stamp + codes.sorted().joinToString(",", prefix = "|lang:")
+    }
+}
 
 private fun <T> Map<Long, String>.withInputs(
     separator: String,

@@ -55,7 +55,8 @@ class InstantDatesMigrationTest {
     @ParameterizedTest
     @MethodSource("knownDates")
     fun `a known date keeps its value`(query: String, expected: Long) = runTest {
-        migrate()
+        // Up to 96.sqm, which makes the next update a day (TrackDateMigrationTest)
+        migrate(to = 96L)
 
         nullableLongs(query) shouldBe listOf(expected)
     }
@@ -139,10 +140,11 @@ class InstantDatesMigrationTest {
     }
 
     /** One transaction, as the production driver migrates. Returns what the foreign-key check reports. */
-    private suspend fun migrate(): List<Long?> = DatabaseBindings.providesDatabase(driver).transactionWithResult {
-        Database.Schema.migrate(driver, BEFORE, Database.Schema.version).await()
-        nullableLongs("SELECT rowid FROM pragma_foreign_key_check")
-    }
+    private suspend fun migrate(to: Long = Database.Schema.version): List<Long?> =
+        DatabaseBindings.providesDatabase(driver).transactionWithResult {
+            Database.Schema.migrate(driver, BEFORE, to).await()
+            nullableLongs("SELECT rowid FROM pragma_foreign_key_check")
+        }
 
     private suspend fun exec(sql: String) {
         driver.execute(null, sql, 0).await()

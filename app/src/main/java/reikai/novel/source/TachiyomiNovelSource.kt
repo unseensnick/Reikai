@@ -10,14 +10,17 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.source.online.ResolvableSource
-import eu.kanade.tachiyomi.source.online.UriType
 import reikai.data.coil.extensionIconUrl
 import reikai.data.novel.NovelStatusCode
+import reikai.domain.entry.chapterDetails
+import reikai.domain.entry.namedLanguage
+import reikai.domain.entry.sourceDetails
 import reikai.domain.source.CatalogueEnd
 import reikai.domain.source.SharedLink
 import reikai.domain.source.mangaUrlAt
 import reikai.domain.source.mangaUrlOrNull
+import reikai.domain.source.readLink
+import reikai.domain.source.readsLink
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
 import reikai.novel.host.NovelTextSanitizer
@@ -88,7 +91,9 @@ class TachiyomiNovelSource(
             fetchDetails = true,
             fetchChapters = true,
         )
-        val manga = update.manga
+        // Each asks the source, so each is read once
+        val manga = update.manga()
+        val listed = update.chapters()
         SourceNovel(
             path = novelPath,
             // Details that failed to parse leave the title unset, which reads as missing rather than throwing.
@@ -100,7 +105,8 @@ class TachiyomiNovelSource(
             artist = manga.artist,
             status = NovelStatusCode.toSourceString(manga.status),
             // The contract lists the newest chapter first; novels keep them in reading order.
-            chapters = update.chapters.asReversed().map { it.toChapterItem() },
+            chapters = listed.asReversed().map { it.toChapterItem() },
+            details = manga.sourceDetails(),
         ).withDecodedDetails()
     }
 
@@ -114,7 +120,7 @@ class TachiyomiNovelSource(
     // NovelSourcery's ReadWN theme names the chapter only as the page's picture, then fetches the page's
     // own address, which is empty and lands on the site's home page.
     private fun Page.addressed(): Page =
-        if (url.isBlank() && !imageUrl.isNullOrBlank()) Page(index, imageUrl!!, imageUrl) else this
+        if (url.isBlank() && !imageUrl.isNullOrBlank()) Page(imageUrl!!, imageUrl) else this
 
     // An app's stored path need not be relative to its site (a bare series slug, say), so its own
     // rule answers; one that throws falls back to the site join rather than hiding the page.
@@ -131,15 +137,9 @@ class TachiyomiNovelSource(
     }
 
     private suspend fun linkByHook(url: String): NovelLink? {
-        val resolvable = source as? ResolvableSource ?: return null
-        return when (resolvable.getUriType(url)) {
-            UriType.Manga -> resolvable.getManga(url)?.let { NovelLink.Novel(it.url) }
-            UriType.Chapter -> {
-                val novel = resolvable.getManga(url) ?: return null
-                resolvable.getChapter(url)?.let { NovelLink.Chapter(novel.url, it.url) }
-            }
-            UriType.Unknown -> null
-        }
+        if (!source.readsLink(url)) return null
+        val linked = source.readLink(url) ?: return null
+        return linked.chapter?.let { NovelLink.Chapter(linked.manga.url, it.url) } ?: NovelLink.Novel(linked.manga.url)
     }
 
     private suspend fun linkBySearch(url: String): NovelLink? {
@@ -163,5 +163,8 @@ class TachiyomiNovelSource(
         releaseTime = releaseTimeOf(date_upload),
         chapterNumber = chapterNumberOf(chapter_number),
         scanlator = scanlator,
+        scanlators = scanlators,
+        language = namedLanguage,
+        details = chapterDetails(),
     )
 }

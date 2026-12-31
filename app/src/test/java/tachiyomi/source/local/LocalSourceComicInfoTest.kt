@@ -76,7 +76,7 @@ class LocalSourceComicInfoTest {
             url = "Saga"
             title = "Saga"
         }
-        return source.getMangaUpdate(saga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+        return source.getMangaUpdate(saga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
     @Test

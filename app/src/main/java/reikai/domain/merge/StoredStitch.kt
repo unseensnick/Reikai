@@ -1,5 +1,8 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterIdentity
+import reikai.domain.chapter.chapterCoverage
+
 /**
  * Renders a merge group's stored stitch: one chapter per merged chapter, in the stitch's order, taking
  * the highest-ranked copy that survived the caller's own filters. Every surface showing a grouped
@@ -79,6 +82,18 @@ enum class MergeScope {
     fun copiesOf(chapterIds: Set<Long>, stitch: List<ChapterUnit>): Set<Long> =
         expandToUnits(chapterIds, copiesIn(stitch))
 
+    /** Keep the chapters picked explicitly. [load] decides which additional copies are eligible. */
+    internal suspend fun <T> withCopiesOf(
+        chapters: List<T>,
+        id: (T) -> Long,
+        stitch: List<ChapterUnit>,
+        load: suspend (Set<Long>) -> List<T>,
+    ): List<T> {
+        val held = chapters.mapTo(HashSet(), id)
+        val wanted = copiesOf(held, stitch) - held
+        return if (wanted.isEmpty()) chapters else chapters + load(wanted)
+    }
+
     companion object {
         fun of(sourceScoped: Boolean): MergeScope = if (sourceScoped) Source else Group
     }
@@ -90,7 +105,7 @@ enum class MergeScope {
  * so a chapter shown from a source that is gone reads an installed source's copy. A row is downloaded
  * ([isOnDisk]) exactly when the copy it opens is. [chapters] is every member's chapters the caller may
  * show; a copy outside it is never picked. [fetched] defaults to each row's own, for a caller asking
- * only about disk.
+ * only about disk. A [pinnedId] has a page, text position or speech session belonging to that exact release.
  */
 class CopyToOpen<T>(
     scope: MergeScope,
@@ -99,6 +114,7 @@ class CopyToOpen<T>(
     private val id: (T) -> Long,
     private val onDisk: Set<Long>,
     private val fetched: DownloadTargets = DownloadTargets.OWN,
+    private val pinnedId: Long? = null,
 ) {
     private val byId = chapters.associateBy(id)
     private val unitOf = scope.copiesIn(stitch).associate { it.chapterId to it.unit }
@@ -106,7 +122,7 @@ class CopyToOpen<T>(
         .filter { it.chapterId in onDisk && it.chapterId in byId }
         .bestCopyByUnit()
 
-    fun idOf(chapterId: Long): Long = if (chapterId in onDisk) {
+    fun idOf(chapterId: Long): Long = if (chapterId == pinnedId || chapterId in onDisk) {
         chapterId
     } else {
         unitOf[chapterId]?.let(bestOnDisk::get)
@@ -115,6 +131,69 @@ class CopyToOpen<T>(
     }
 
     fun isOnDisk(chapterId: Long): Boolean = idOf(chapterId) in onDisk
+
+    /**
+     * Keep paging through the edition the reader opened, only where a later part has a single
+     * visible, installed copy in the same unit. A manual open, a download and a saved place win.
+     */
+    fun continuingParts(
+        rows: List<T>,
+        currentId: Long,
+        coverage: (T) -> String?,
+        identity: (T) -> ChapterIdentity,
+        edition: (T) -> Pair<Long, List<String>>,
+        started: (T) -> Boolean,
+        keepPlace: (copy: T, row: T) -> T,
+    ): List<T> {
+        if (unitOf.isEmpty() || rows.none { coverage(it) != null }) return rows
+
+        // Both readers prepare the whole walk at open. A part reached later can itself be
+        // redirected to disk, and that choice needs to lead the rest of its set too.
+        data class SetKey(val chapter: Int, val total: Int, val volume: String?, val language: String?)
+        data class Part(val set: SetKey, val index: Int)
+
+        val parts = HashMap<Long, Part>()
+        val available = HashMap<Pair<Part, Pair<Long, List<String>>>, T?>()
+        for ((chapterId, copy) in byId) {
+            val range = chapterCoverage(coverage(copy)) ?: continue
+            if (range.total == 1) continue
+            val label = identity(copy)
+            val part = Part(SetKey(range.first, range.total, label.volume, label.language), range.part)
+            parts[chapterId] = part
+            if (fetched.idOf(chapterId) == chapterId) {
+                val key = part to edition(copy)
+                available[key] = if (key in available) null else copy
+            }
+        }
+        if (parts.isEmpty()) return rows
+
+        // Manga and novels can list the parts in opposite directions. Follow their confirmed
+        // numbers and leave the row order untouched. A manual open may be absent from rows.
+        val last = HashMap<SetKey, Pair<Int, T>>()
+        val opened = parts[currentId]
+        if (opened != null && currentId in unitOf) last[opened.set] = opened.index to byId.getValue(currentId)
+        val positions = rows.indices.filter { id(rows[it]) in parts }.groupBy { parts.getValue(id(rows[it])) }
+        val result = rows.toMutableList()
+        for ((part, indices) in positions.entries.sortedBy { it.key.index }) {
+            val prior = last[part.set]
+            if (prior != null && prior.first >= part.index) continue
+            val index = indices.singleOrNull()
+            if (index == null) {
+                last.remove(part.set)
+                continue
+            }
+            val row = rows[index]
+            val unit = unitOf[id(row)] ?: continue
+            val copy = prior?.let { available[part to edition(it.second)] }
+            if (copy != null && id(copy) != id(row) && unit == unitOf[id(copy)] &&
+                unit !in bestOnDisk && id(row) != pinnedId && !started(row)
+            ) {
+                result[index] = keepPlace(copy, row)
+            }
+            last[part.set] = part.index to result[index]
+        }
+        return result
+    }
 
     /** [shown] with each row swapped for the copy it opens, put in the row's place by [keepPlace]. */
     fun inPlaceOf(shown: List<T>, keepPlace: (copy: T, row: T) -> T): List<T> = shown.map { row ->

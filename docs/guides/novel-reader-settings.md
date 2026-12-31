@@ -51,7 +51,11 @@ Skips over already read chapters while reading.
 Skips over filtered chapters while reading.
 
 ### Skip duplicate chapters <Badge type="info" text="Off" />
-Skips over chapters detected as duplicates: a chapter number one source lists more than once. In a merged novel, chapters from different sources are never treated as duplicates. With **Downloaded only** on, the copy on your device is the one kept. To see which chapters count as copies, turn on **Settings -> Advanced -> Show duplicate chapters the reader skips**. While it is on, select a chapter the rule gets wrong and pick **Show copies**, then **Keep separate**, or select several and pick **Same chapter**, from the menu at the top.
+Skips copies of a chapter listed by the same source. The same number can refer to different volumes, languages or parts, so matching numbers alone do not make two chapters copies. With **Downloaded only** on, the reader keeps a copy on your device.
+
+Merged novels also group copies across sources. When you reach a confirmed part, the reader prefers the same translation for later parts if it can identify a single matching copy. A download, a saved place or an explicit choice takes priority.
+
+To see which chapters count as copies, turn on **Settings -> Advanced -> Show duplicate chapters the reader skips**. While it is on, select a chapter the rule gets wrong and pick **Show copies**, then **Keep separate**, or select several and pick **Same chapter**, from the menu at the top.
 
 ### Mark chapter read at <Badge type="info" text="97%" />
 How far into a chapter you have to get before it counts as read.
@@ -61,6 +65,8 @@ When you jump to the next chapter, marks the one you skipped as read.
 
 ### Start auto-scroll when opening a chapter <Badge type="info" text="Off" />
 Starts scrolling the text on its own each time you open the reader. The **Auto-scroll** checkbox in the reader's Controls tab, and the **Auto-scroll** button once you add it under **Bottom bar buttons**, start or stop it until you leave the reader without changing this setting. It pauses while the menu is open, while your finger is on the screen and during read aloud.
+
+If the reader opens a different copy, it starts at the beginning and keeps that copy's saved place until you move or auto-scroll advances. A search result stays a preview until you move the page yourself.
 
 ### Auto-scroll speed <Badge type="info" text="1.0x" />
 How fast auto-scroll moves the text. While reading a page at a time, **Auto-scroll page interval** <Badge type="info" text="5 s" /> takes its place: how long each page stays before auto-scroll turns it.
@@ -210,6 +216,8 @@ Usually leftover code from the source page rather than part of the chapter.
 
 ### CSS snippets and JavaScript snippets
 Your own styles and code, added to every chapter page. A restored backup brings JavaScript snippets back switched off.
+
+To override what a chapter sets for its whole page, such as its background, style `.rk-chapter` as well as `body`.
 
 ## Navigation
 

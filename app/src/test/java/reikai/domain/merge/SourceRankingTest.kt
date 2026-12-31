@@ -77,6 +77,13 @@ class SourceRankingTest {
     }
 
     @Test
+    fun `a stitch from before the subtitle rules cannot keep split copies in the cache`() {
+        val members = group(false, 1L to 100L, 2L to 200L)
+
+        rankingStamps(members, emptyList())[GROUP] shouldNotBe "3:0:1,2"
+    }
+
+    @Test
     fun `promoting an unranked member stamps apart`() {
         val members = group(false, 1L to 100L, 2L to 200L)
 

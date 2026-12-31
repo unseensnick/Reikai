@@ -30,17 +30,13 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
     val own = delegate.getMangaUpdate(manga, chapters, fetchDetails, fetchChapters)
     // An extension may return details and chapters whatever it was asked for; what it was not asked for
     // would be saved over this source's metadata or the stored chapters.
-    val ownChapters = if (fetchChapters) own.chapters else chapters
+    val ownChapters = if (fetchChapters) own.chapters() else chapters
     if (!fetchDetails) return SMangaUpdate(manga, ownChapters)
     // A details parse may leave the url and title unset, and the metadata keys its row on the url
     // and copies the title, so both fall back to the stored entry.
-    val base = own.manga.also {
+    val base = own.manga().also {
         it.url = manga.url
-        try {
-            val _ = it.title
-        } catch (_: UninitializedPropertyAccessException) {
-            it.title = manga.title
-        }
+        if (it.title.isBlank()) it.title = manga.title
     }
     return runCatchingCancellable {
         SMangaUpdate(parseOver(base, client.newCall(detailsRequest(manga)).awaitSuccess()), ownChapters)
@@ -48,6 +44,8 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
         // A gallery add retries on its own, so the failure goes to it rather than saving a gallery without tags
         if (currentCoroutineContext()[KeepMetadataErrors.Key] != null) throw e
         logcat(LogPriority.WARN, e) { "Gallery metadata failed, keeping the extension's details: ${manga.url}" }
+        // The stored tags carry their groups, which the extension's flat ones would drop until the next refresh
+        if (!manga.genre.isNullOrBlank()) base.genre = manga.genre
         SMangaUpdate(base, ownChapters)
     }
 }

@@ -18,6 +18,7 @@ import reikai.domain.novel.model.Novel
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 /**
@@ -140,7 +141,7 @@ class StatsSeriesTest {
     @Test
     fun `a tracker start date on a later member starts the series`() = runTest {
         val started = Instant.parse("2024-03-01T00:00:00Z")
-        val tracks = mapOf(2L to listOf(track(entryId = 2L, score = 0.0).copy(startDate = started)))
+        val tracks = mapOf(2L to listOf(track(entryId = 2L, score = 0.0).copy(startDate = TrackDate.Moment(started))))
 
         mergedTitle(tracks = tracks, trackers = relaxedTrackers).trackerStartedAt shouldBe started
     }

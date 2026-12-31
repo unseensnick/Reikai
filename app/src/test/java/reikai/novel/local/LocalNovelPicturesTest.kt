@@ -6,6 +6,7 @@ import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.local.isChildName
 import reikai.novel.local.epub.EpubBook
 import reikai.novel.local.epub.EpubChapterKey
 import reikai.novel.local.epub.EpubChapters
@@ -65,11 +66,11 @@ class LocalNovelPicturesTest {
     @ParameterizedTest
     @ValueSource(strings = ["..", ".", "", "../Other", "Saga/../..", "a\\b", "/abs"])
     fun `a series name that leaves the folder or goes deeper is refused`(name: String) {
-        LocalNovelSource.isChildName(name) shouldBe false
+        isChildName(name) shouldBe false
     }
 
     @Test
     fun `a series name with a colon or dots inside is one of the folder's`() {
-        LocalNovelSource.isChildName("Saga: One... Part 2.epub") shouldBe true
+        isChildName("Saga: One... Part 2.epub") shouldBe true
     }
 }

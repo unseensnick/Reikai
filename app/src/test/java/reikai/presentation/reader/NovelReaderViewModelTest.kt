@@ -31,6 +31,7 @@ import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelCodeSnippet
 import reikai.novel.content.NovelSnippets
+import reikai.presentation.reader.text.NovelSeam
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import kotlin.time.Clock
@@ -38,6 +39,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 /** The novel reader's session rules that only show once a real model is driven, over [NovelReaderViewModelHarness]. */
 class NovelReaderViewModelTest {
@@ -245,6 +247,50 @@ class NovelReaderViewModelTest {
         model.chapter.value?.html.orEmpty() shouldContain "Saved from the page"
     }
 
+    @ParameterizedTest
+    @CsvSource("false, 3, 0", "true, 3, 0", "false, 4, 1")
+    fun `an excluded translation still fills its chapter number at the reader seam`(
+        sourceScoped: Boolean,
+        nextNumber: Int,
+        missing: Int,
+    ) = readerTest { harness ->
+        val novel = harness.novel(harness.source("src"))
+        val opened = harness.chapter(novel, 1.0, progressPercent = 50)
+        harness.chapter(novel, 2.0, scanlator = "Team")
+        val kept = harness.chapter(novel, nextNumber.toDouble())
+        val details = harness.openDetails(novel)
+        advanceUntilIdle()
+        details.setExcludedScanlators(setOf("Team"))
+        advanceUntilIdle()
+
+        val model = harness.open(novel, opened.id, sourceScoped = sourceScoped)
+        advanceUntilIdle()
+        harness.novelPreferences.readerAutoLoadNextAt().set(30)
+        advanceUntilIdle()
+
+        val (finished, next) = model.window.value.chapters
+        next.chapterId shouldBe kept.id
+        NovelSeam.between(finished, next).missingChapters shouldBe missing
+    }
+
+    @Test
+    fun `download ahead skips a group excluded on the details screen`() = readerTest { harness ->
+        val novel = harness.novel(harness.source("src"))
+        val opened = harness.chapter(novel, 1.0)
+        harness.chapter(novel, 2.0, scanlator = "Team")
+        val kept = harness.chapter(novel, 3.0)
+        val details = harness.openDetails(novel)
+        advanceUntilIdle()
+        details.setExcludedScanlators(setOf("Team"))
+        advanceUntilIdle()
+        harness.novelPreferences.autoDownloadWhileReading().set(1)
+
+        harness.open(novel, opened.id)
+        advanceUntilIdle()
+
+        harness.queued shouldBe listOf(kept.id)
+    }
+
     /** Under the switch the reader's own list holds nothing left to fetch, so download-ahead walks past it. */
     @Test
     fun `with Downloaded only on download-ahead still queues the next chapter not on disk`() = readerTest { harness ->
@@ -334,6 +380,31 @@ class NovelReaderViewModelTest {
         runCurrent()
 
         harness.progressOf(opened) shouldBe 9_800L
+    }
+
+    @Test
+    fun `a crossing queued before a clear still lands without restoring history`() = readerTest { harness ->
+        harness.novelPreferences.readerAutoLoadNextAt().set(0)
+        val novel = harness.novel(harness.source("src"))
+        val first = harness.chapter(novel, 1.0)
+        val next = harness.chapter(novel, 2.0)
+        val model = harness.open(novel, first.id)
+        advanceUntilIdle()
+        model.rendererLanded(model.window.value.generation)
+
+        val gate = CompletableDeferred<Unit>()
+        val _ = harness.progressSlot.launch { gate.await() }
+        model.reportVisibleChapter(next.id)
+        model.saveHistory()
+        advanceUntilIdle()
+        model.chapter.value?.chapterId shouldBe first.id
+        harness.historyOf(novel) shouldBe listOf(first.id)
+        harness.clearHistory() shouldBe true
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        model.chapter.value?.chapterId shouldBe next.id
+        harness.historyOf(novel) shouldBe emptyList()
     }
 
     /** Manga holds the same rule in ChapterSwitches, pinned by its own test; the novel reader reads the latest report. */
@@ -498,6 +569,58 @@ class NovelReaderViewModelTest {
         (model.readerReturn(chapter.id).position != null) shouldBe carriesPosition
     }
 
+    @ParameterizedTest
+    @CsvSource("true,60", "false,40")
+    fun `a saved or searched position belongs to the named release even with another copy on disk`(
+        restoring: Boolean,
+        expected: Int,
+    ) = readerTest { harness ->
+        val leading = harness.novel(harness.source("alpha"))
+        val other = harness.novel(harness.source("beta"))
+        val named = harness.chapter(leading, 6.0, progressPercent = 60)
+        val next = harness.chapter(leading, 7.0)
+        harness.download(harness.chapter(other, 6.0), "<p>Another translation</p>")
+        harness.merge(leading, other)
+        val state = SavedStateHandle()
+        if (restoring) state["novel_chapter_position"] = longArrayOf(named.id, 6000)
+        val model = harness.open(
+            leading,
+            named.id,
+            savedState = state,
+            startPosition = ChapterProgress.Percent.ofWhole(40).takeUnless { restoring },
+            searchPreview = !restoring,
+        )
+        advanceUntilIdle()
+
+        model.chapter.value?.let { it.chapterId to it.progress } shouldBe
+            (named.id to ChapterProgress.Percent.ofWhole(expected))
+        model.chapterNeighbours.value.next shouldBe next.id
+    }
+
+    @Test
+    fun `reading another source's copy saves that copy on pause`() = readTimeTest { harness, clock ->
+        val leading = harness.novel(harness.source("alpha"))
+        val other = harness.novel(harness.source("beta"))
+        val named = harness.chapter(leading, 6.0, progressPercent = 30)
+        val copy = harness.chapter(other, 6.0, progressPercent = 70)
+        harness.download(copy, "<p>Another translation</p>")
+        harness.merge(leading, other)
+        val model = harness.open(leading, named.id)
+        model.awaitIdleOn(copy)
+        model.rendererLanded(model.window.value.generation)
+        model.reportProgress(copy.id, ChapterProgress.Percent(7000))
+        model.reportProgress(copy.id, ChapterProgress.Percent(7125))
+        clock.advance(1.minutes)
+
+        model.flushProgress()
+        model.saveHistory()
+        advanceUntilIdle()
+
+        harness.progressOf(named) shouldBe 3000L
+        harness.progressOf(copy) shouldBe 7125L
+        harness.historyOf(other) shouldBe listOf(copy.id)
+    }
+
     /** A search preview is a peek at a match, so leaving it without moving reads nothing into History. */
     @Test
     fun `a search preview left without moving puts nothing in History`() = readTimeTest { harness, clock ->
@@ -510,6 +633,9 @@ class NovelReaderViewModelTest {
             searchPreview = true,
         )
         model.awaitIdleOn(previewed)
+        model.rendererLanded(model.window.value.generation)
+        model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(40))
+        model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(42))
         clock.advance(10.minutes)
 
         model.saveHistory()
@@ -1047,7 +1173,7 @@ class NovelReaderViewModelTest {
     /** [readerTest] with the wall clock the read time is taken from under the test's hand. */
     private fun readTimeTest(block: suspend TestScope.(NovelReaderViewModelHarness, TestClock) -> Unit) =
         readerTest { harness ->
-            val clock = TestClock()
+            val clock = TestClock(harness.readingTime)
             mockkObject(Clock.System)
             try {
                 every { Clock.System.now() } answers { clock.now }
@@ -1199,13 +1325,14 @@ class NovelReaderViewModelTest {
         (result to harness.customCovers[novel]) shouldBe (SetAsCoverResult.AddToLibraryFirst to null)
     }
 
-    private class TestClock {
+    private class TestClock(private val readingTime: TestTimeSource) {
         @Volatile
         var now: Instant = Instant.fromEpochMilliseconds(1_000_000_000_000L)
             private set
 
         fun advance(by: Duration) {
             now += by
+            readingTime += by
         }
     }
 }

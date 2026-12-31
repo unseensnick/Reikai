@@ -1,16 +1,24 @@
 package reikai.novel.host
 
 import android.content.Context
+import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.network.NetworkHelper
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
 /**
- * The loader never touches the network here: its NetworkHelper is a strict mock, so a download would
+ * The storage tests never touch the network here: their NetworkHelper is a strict mock, so a download would
  * throw rather than quietly hand back the repo's latest script.
  */
 class LnPluginLoaderTest {
@@ -30,6 +38,22 @@ class LnPluginLoaderTest {
             every { cacheDir } returns appCache
         }
         LnPluginLoader(context, mockk())
+    }
+
+    @Test
+    fun `a refused script download tells the user what failed and where`() = runTest {
+        val testClient = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(403).message("")
+                .body("".toResponseBody()).build()
+        }.build()
+        val download = LnPluginLoader(mockk(), mockk<NetworkHelper> { every { client } returns testClient })
+        val error = shouldThrow<LnPluginException> { download.download(url) }
+
+        val shown = InstallStep.Error.from(error).message
+
+        shown shouldContain "plugin download failed"
+        shown shouldContain "HTTP 403"
+        shown shouldContain "repo.test/plugins/novelbin.js"
     }
 
     @Test

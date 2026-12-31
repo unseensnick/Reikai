@@ -30,6 +30,7 @@ import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.rows
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -85,6 +86,34 @@ class ChapterTombstoneBackupTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a kept range survives a backup round trip without history`(type: Type) = runTest {
+        type.seed(driver)
+        val edit = ReleaseDecision("coverage", false, "5:6:1:1", "device", 2)
+        val gone = BackupChapterTombstone(url = "/c5", coverage = edit, releaseKey = "release")
+        type.restore(database, tombstones = listOf(gone), chapters = emptyList())
+
+        val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database), history = false)
+        val encoded = ProtoBuf.encodeToByteArray(BackupChapterTombstone.serializer(), backup.tombstones.single())
+        val carried = ProtoBuf.decodeFromByteArray(BackupChapterTombstone.serializer(), encoded)
+        carried.coverage shouldBe edit
+        carried.releaseKey shouldBe "release"
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a malformed range cannot attach to a kept file but its progress survives`(type: Type) = runTest {
+        type.seed(driver)
+        val edit = ReleaseDecision("coverage", false, "45:46:2:3", "device", 2)
+        val gone = BackupChapterTombstone(url = "/c5", read = true, coverage = edit)
+        type.restore(database, tombstones = listOf(gone), chapters = emptyList())
+
+        val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database))
+        val held = backup.tombstones.single()
+        (held.coverage to held.read) shouldBe (null to true)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `a backup carries a kept state with its history and sessions`(type: Type) = runTest {
         type.seed(driver)
         type.tombstone(driver)
@@ -94,6 +123,25 @@ class ChapterTombstoneBackupTest {
         }
 
         carried shouldBe listOf(Triple("/c5", 200L to 90L, listOf(2_000L)))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a backup with History after a clear keeps the missing chapter without its activity`(type: Type) = runTest {
+        type.seed(driver)
+        type.tombstone(driver)
+
+        when (type) {
+            Type.MANGA -> HistoryRepositoryImpl(database).deleteAllHistory()
+            Type.NOVEL -> NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+        } shouldBe true
+
+        val kept = type.backedUp(database, ChapterTombstoneRepositoryImpl(database)).tombstones.single()
+        kept.progress shouldBe 3L
+        kept.historyReadAt shouldBe 0L
+        kept.historyDuration shouldBe null
+        kept.sessions shouldBe emptyList()
+        kept.listenedMs shouldBe type.clearedListenedMs
     }
 
     @ParameterizedTest
@@ -121,8 +169,7 @@ class ChapterTombstoneBackupTest {
             emptyList()
     }
 
-    /** The creator reads chapters and kept states in two queries; a refresh can capture a chapter between them. Without
-     *  History, which reads the kept states again and would find it whatever the order. */
+    /** The creator reads chapters and kept states in two queries; a refresh can capture a chapter between them. */
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter captured between the backup's two reads is still in the backup`(type: Type) = runTest {
@@ -146,28 +193,23 @@ class ChapterTombstoneBackupTest {
         (backed.chapterUrls + backed.tombstones.map { it.url }).contains("/c5") shouldBe true
     }
 
-    /** The chapters part has read the chapter and the history part finds no history row: only its kept state has it. */
+    /** Read apart, a chapter captured between the chapters and its history would lose that history. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chapter captured between the backup's chapters and history keeps its history`(type: Type) = runTest {
+    fun `kept states are read in the one snapshot that holds the chapters and history`(type: Type) = runTest {
         type.seed(driver)
-        type.restore(database, tombstones = emptyList(), chapters = listOf("/c5"))
+        type.tombstone(driver)
         val real = ChapterTombstoneRepositoryImpl(database)
-        var captured = false
-        val capturingAfterTheChapters = object : ChapterTombstoneRepository by real {
+        val inSnapshot = mutableListOf<Boolean>()
+        val watching = object : ChapterTombstoneRepository by real {
             override suspend fun getByOwners(contentType: StoredType, ownerIds: List<Long>) =
-                real.getByOwners(contentType, ownerIds).also {
-                    if (!captured) {
-                        captured = true
-                        type.tombstone(driver)
-                        driver.exec(type.deleteChapterStatement)
-                    }
-                }
+                real.getByOwners(contentType, ownerIds).also { inSnapshot += driver.currentTransaction() != null }
         }
 
-        val backed = type.backedUp(database, capturingAfterTheChapters)
+        val backed = type.backedUp(database, watching)
 
         backed.tombstones.map { it.url to it.historyReadAt } shouldBe listOf("/c5" to 200L)
+        inSnapshot shouldBe listOf(true)
     }
 
     @ParameterizedTest
@@ -260,8 +302,8 @@ class ChapterTombstoneBackupTest {
         ) shouldBe listOf("u", "u")
     }
 
-    enum class Type(val contentType: ContentType) {
-        MANGA(ContentType.MANGA) {
+    enum class Type(val contentType: ContentType, val clearedListenedMs: Long?) {
+        MANGA(ContentType.MANGA, null) {
             override val seedStatement =
                 "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
                     "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +
@@ -299,21 +341,18 @@ class ChapterTombstoneBackupTest {
                         chapterRepository = ChapterRepositoryImpl(database),
                         trackRepository = mockk(),
                         categoryRepository = mockk(),
-                        historyRepository = HistoryRepositoryImpl(database),
+                        releases = ReleaseBackupStore(database),
                         mangaMetadataRepository = mockk(),
                         customMangaInfoRepository = mockk(),
                         getFavorites = mockk(),
                         getManga = mockk(),
                         mergeGroupRepository = mockk(),
-                        chapterNumberOverrides = NoChapterNumberOverrides,
-                        copyMarks = InMemoryChapterCopyMarks(),
                         localVolumes = NoLocalVolumes,
                         volumePicks = NoVolumePicks,
-                        readingLog = NoReadingLog,
                         tombstones = tombstones,
                     ).run {
-                        if (chapters) chapters(batch)
-                        if (history) history(batch)
+                        if (chapters) chapters(batch, history)
+                        if (history && !chapters) history(batch)
                     }
                 }.let { Backed(it.chapters.map { chapter -> chapter.url }, it.chapterTombstones) }
 
@@ -336,7 +375,7 @@ class ChapterTombstoneBackupTest {
                 )
             }
         },
-        NOVEL(ContentType.NOVELS) {
+        NOVEL(ContentType.NOVELS, 0L) {
             override val seedStatement =
                 "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
                     "VALUES (1, 'src', 'u', 'T', 0, 0, 0, 0)"
@@ -375,19 +414,16 @@ class ChapterTombstoneBackupTest {
                         novelTrackRepository = mockk(),
                         mergeGroupRepository = mockk(),
                         customNovelInfoRepository = mockk(),
-                        novelHistoryRepository = NovelHistoryRepositoryImpl(database),
+                        releases = ReleaseBackupStore(database),
                         novelSourceManager = mockk(),
-                        chapterNumberOverrides = NoChapterNumberOverrides,
-                        copyMarks = InMemoryChapterCopyMarks(),
                         localVolumes = NoLocalVolumes,
                         volumePicks = NoVolumePicks,
-                        readingLog = NoReadingLog,
                         readingPace = NoReadingPace,
                         localNovelLanguages = NoLocalNovelLanguages,
                         tombstones = tombstones,
                     ).run {
-                        if (chapters) chapters(batch)
-                        if (history) history(batch)
+                        if (chapters) chapters(batch, history)
+                        if (history && !chapters) history(batch)
                     }
                 }.let { Backed(it.chapters.map { chapter -> chapter.url }, it.chapterTombstones) }
 
@@ -409,6 +445,7 @@ class ChapterTombstoneBackupTest {
                         mockk(relaxed = true),
                     ),
                     setCustomNovelInfo = mockk(relaxed = true),
+                    releases = ReleaseBackupStore(database),
                     novelHistoryRepository = NovelHistoryRepositoryImpl(database),
                     chapterNumberOverrides = NoChapterNumberOverrides,
                     copyMarks = InMemoryChapterCopyMarks(),

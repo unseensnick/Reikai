@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.TestScope
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.exec
@@ -39,13 +41,14 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
+import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
 
 /**
- * 110.sqm on two merged novels whose stored lists show a misspelled title twice, through the real stitcher and
+ * The upgrade on two merged novels whose stored lists show a misspelled title twice, through the real stitcher and
  * SQL. Reached from the 43.db snapshot, so the rows are in the shape an update finds them in.
  */
 class NovelRestitchUpgradeTest {
@@ -74,13 +77,17 @@ class NovelRestitchUpgradeTest {
     }
 
     @Test
-    fun `without the update nothing restitches a group`() = runTest {
+    fun `the upgrade clears both old lists and queues each group`() = runTest {
         val library = stitchedBefore()
 
-        library.reconcile()
-
+        library.pending() shouldBe emptyList()
         library.stitched shouldBe emptyList()
         library.lists() shouldBe listOf(LISTED_BEFORE, LISTED_BEFORE)
+
+        library.migrate()
+
+        library.pending() shouldBe listOf(1L, 2L)
+        library.lists() shouldBe emptyList()
     }
 
     @Test
@@ -90,7 +97,9 @@ class NovelRestitchUpgradeTest {
 
         library.cutOffAt = 2L
         val _ = shouldThrow<CancellationException> { library.reconcile() }
-        library.lists() shouldBe listOf(LISTED, LISTED_BEFORE)
+        // Migration 93 discarded the incompatible old rows. The second group is still pending.
+        library.lists() shouldBe listOf(LISTED)
+        library.pending() shouldBe listOf(2L)
         library.cutOffAt = null
         library.reconcile()
 
@@ -116,16 +125,14 @@ class NovelRestitchUpgradeTest {
             List(2) { updated.lists() to updated.counts() }
     }
 
-    /** A library as the version before left it: stitched, then its misspelled copies put back on rows of their own. */
+    /** The old reader stored separate rows for the misspelled copies. */
     private suspend fun TestScope.stitchedBefore(): Library {
         val file = File(folder, "library.db")
         File("../data/src/main/sqldelight/43.db").copyTo(file)
         val library = library("jdbc:sqlite:${file.absolutePath}")
         library.database.transaction { Database.Schema.migrate(library.driver, 43, BEFORE).await() }
         library.seed()
-        library.reconcile()
-        MISSPELLED.forEach { library.splitOff(it) }
-        library.stitched.clear()
+        library.seedOldLists()
         return library
     }
 
@@ -153,6 +160,7 @@ class NovelRestitchUpgradeTest {
             preferences,
             corrections,
             marks,
+            mockk<NovelSourceManager>().also { manager -> coEvery { manager.langOf(any()) } returns "" },
         )
 
         private val counting = object : MergedGroupStitcher by stitcher {
@@ -172,16 +180,32 @@ class NovelRestitchUpgradeTest {
         // A new one each time, as after a restart
         suspend fun reconcile() = ReconcileMergedChapters(units, setOf(counting)).await()
 
-        suspend fun splitOff(chapterId: Long) {
-            val own = "FROM merged_novel_chapter_unit WHERE chapter_id = $chapterId"
-            driver.exec(
-                "UPDATE merged_novel_chapter_unit SET unit = unit + 1 " +
-                    "WHERE group_id = (SELECT group_id $own) AND unit > (SELECT unit $own)",
-            )
-            driver.exec(
-                "UPDATE merged_novel_chapter_unit SET unit = unit + 1, copy_order = 0 WHERE chapter_id = $chapterId",
-            )
+        // Current chapter queries need columns missing at version 90. Seed the actual old mapping
+        // directly so a failed initial reconcile cannot leave an empty fixture.
+        suspend fun seedOldLists() {
+            driver.exec("DELETE FROM merged_group_pending WHERE group_id IN (1, 2)")
+            for (group in 1L..2L) {
+                val ranking = "legacy-$group"
+                // insertNovel also reads availability now. Populate the old cache using only
+                // the columns that existed at 90, then write its ranking and real row count.
+                LISTED_BEFORE.forEachIndexed { unit, copies ->
+                    copies.forEachIndexed { order, url ->
+                        driver.exec(
+                            "INSERT INTO merged_novel_chapter_unit(" +
+                                "chapter_id, group_id, unit, copy_order, " +
+                                "derived_name, derived_number, derived_order) " +
+                                "SELECT C._id, $group, $unit, $order, C.name, C.chapter_number, C.source_order " +
+                                "FROM novel_chapters C JOIN merge_group_novel M ON M.novel_id = C.novel_id " +
+                                "WHERE M.group_id = $group AND C.url = '$url'",
+                        )
+                    }
+                }
+                database.merged_chapter_unitQueries.insertNovelRanking(group, ranking)
+            }
         }
+
+        suspend fun pending(): List<Long> =
+            driver.rows("SELECT DISTINCT group_id FROM merged_group_pending ORDER BY group_id") { it.getLong(0)!! }
 
         /** Each group's rows in order, each as the urls of its copies. */
         suspend fun lists(): List<List<List<String>>> = driver.rows(
@@ -215,13 +239,10 @@ class NovelRestitchUpgradeTest {
             novelTrackRepository = mockk(),
             mergeGroupRepository = groups,
             customNovelInfoRepository = mockk(),
-            novelHistoryRepository = mockk(),
+            releases = ReleaseBackupStore(database),
             novelSourceManager = mockk(),
-            chapterNumberOverrides = corrections,
-            copyMarks = marks,
             localVolumes = NoLocalVolumes,
             volumePicks = NoVolumePicks,
-            readingLog = NoReadingLog,
             readingPace = NoReadingPace,
             localNovelLanguages = NoLocalNovelLanguages,
         )
@@ -242,6 +263,7 @@ class NovelRestitchUpgradeTest {
                 mockk(relaxed = true),
             ),
             setCustomNovelInfo = mockk(relaxed = true),
+            releases = ReleaseBackupStore(database),
             novelHistoryRepository = NovelHistoryRepositoryImpl(database),
             chapterNumberOverrides = corrections,
             copyMarks = marks,
@@ -254,8 +276,8 @@ class NovelRestitchUpgradeTest {
     }
 
     companion object {
-        /** The schema version 110.sqm migrates from. */
-        private const val BEFORE = 110L
+        /** The last public schema before the chapter rebuild. */
+        private const val BEFORE = 90L
 
         /** By source, each chapter's shown number and title. The second source's 5 is listed as 15. */
         private val FIRST = listOf(
@@ -274,9 +296,6 @@ class NovelRestitchUpgradeTest {
             15 to "The Silver Gates",
             6 to "Exile",
         )
-
-        /** The copies the version before listed on rows of their own, by chapter id: each group's second source's 2 and 5. */
-        private val MISSPELLED = listOf(202L, 205L, 402L, 405L)
 
         private val LISTED = listOf(
             listOf("/a/1", "/b/1"),

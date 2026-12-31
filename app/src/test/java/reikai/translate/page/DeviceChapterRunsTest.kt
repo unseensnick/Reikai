@@ -23,6 +23,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.download.DownloadProtection
+import reikai.domain.download.downloadRelease
+import reikai.domain.download.openDownloadGuard
 import reikai.translate.Consent
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
@@ -61,6 +64,7 @@ class DeviceChapterRunsTest {
         }
         val manager = DownloadManager(
             context, provider, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(),
+            fileGuard = openDownloadGuard(),
         )
         val pages = mockk<DevicePages> {
             coEvery { open(any(), any()) } returns
@@ -71,6 +75,52 @@ class DeviceChapterRunsTest {
             .run(mockk(relaxed = true), chapter, manga, TranslationCaller(Consent.KeptOnly) { true })
 
         ran?.pages shouldBe 0
+    }
+
+    @Test
+    fun `translation refuses a reserved file both at selection and when opening an earlier selection`() = runTest {
+        val context = mockk<Context>()
+        val download = mockk<UniFile> {
+            every { isFile } returns false
+            every { listFiles() } returns emptyArray()
+        }
+        val provider = mockk<DownloadProvider> {
+            coEvery { findChapterDir(any(), any(), any(), any(), any()) } returns download
+        }
+        val guard = openDownloadGuard()
+        val manager = DownloadManager(
+            context, provider, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(),
+            fileGuard = guard,
+        )
+        val pages =
+            DevicePages(context, mockk { coEvery { getOrStub(manga.source) } returns mockk() }, manager, provider)
+        val earlier = checkNotNull(pages.open(chapter, manga))
+        coEvery { guard.inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), setOf(chapter.id))
+
+        pages.open(chapter, manga) shouldBe null
+        shouldThrow<IllegalStateException> { earlier.getPages() }
+        earlier.recycle()
+    }
+
+    @Test
+    fun `a cached chapter opens its renamed copy without losing unsaved progress`() = runTest {
+        val context = mockk<Context>()
+        val cached = chapter.copy(mangaId = manga.id, lastPageRead = 12)
+        val current = cached.copy(name = "Renamed", lastPageRead = 2)
+        val guard = openDownloadGuard()
+        coEvery { guard.inspect(any(), any(), listOf(cached.downloadRelease())) } returns
+            DownloadProtection(setOf(cached.id), emptySet())
+        val provider = mockk<DownloadProvider> {
+            coEvery { findChapterDir(current.name, any(), current.url, manga.title, any()) } returns mockk()
+        }
+        val manager = DownloadManager(
+            context, provider, mockk(), mockk(), mockk(), mockk { coEvery { await(cached.id) } returns current },
+            mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), guard,
+        )
+        val reader = ReaderChapter(cached)
+        checkNotNull(onDevicePageLoader(context, reader, manga, mockk(), manager, provider))
+        reader.chapter.name shouldBe current.name
+        reader.chapter.lastPageRead shouldBe 12
     }
 
     private fun runs(notes: Map<String, String>?) = mockk<TranslationRun> { coEvery { notesOf(any()) } returns notes }

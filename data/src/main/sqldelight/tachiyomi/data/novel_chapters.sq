@@ -1,4 +1,9 @@
+import kotlin.Int;
+import tachiyomi.domain.chapter.model.ChapterThumbnail;
+import tachiyomi.domain.chapter.model.ChapterStats;
 import kotlin.Boolean;
+import kotlin.String;
+import kotlin.collections.List;
 import kotlin.time.Instant;
 
 -- Parallel of chapters. Two divergences from the manga chapter table:
@@ -26,44 +31,101 @@ CREATE TABLE novel_chapters(
     raw_chapter_number REAL,
     -- The name case-folded for the `chapter:` search, as on manga's table (88.sqm)
     name_folded TEXT,
+    -- Keep joint credits separate for filtering while scanlator keeps its existing display spelling.
+    scanlators TEXT AS List<String> NOT NULL DEFAULT '[]',
+    unavailable_at INTEGER,
+-- what extension API 1.7 tells of a chapter (95.sqm)
+    remote_content_access INTEGER AS Int NOT NULL DEFAULT 0,
+    remote_unlock_at INTEGER AS Instant,
+    remote_note TEXT,
+    remote_thumbnail TEXT AS ChapterThumbnail,
+    remote_stats TEXT AS ChapterStats NOT NULL DEFAULT '{}',
+    remote_has_music INTEGER AS Boolean NOT NULL DEFAULT 0,
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
 
--- A novel lists a chapter once, as a manga does under chapter's UNIQUE(manga_id, remote_url) (51.sqm)
-CREATE UNIQUE INDEX novel_chapters_novel_id_url_index ON novel_chapters(novel_id, url);
+-- Only the release still listed by the source owns its address.
+CREATE UNIQUE INDEX novel_chapters_novel_id_url_index ON novel_chapters(novel_id, url) WHERE unavailable_at IS NULL;
+CREATE INDEX novel_chapters_availability_index ON novel_chapters(novel_id, unavailable_at);
 CREATE INDEX novel_chapters_unread_by_novel_index ON novel_chapters(novel_id, read) WHERE read = 0;
 -- The updates feed reads chapters newest fetch first and stops at its limit, as chapter's
 -- chapter_state_date_fetch_index lets the manga feed do (55.sqm)
 CREATE INDEX novel_chapters_date_fetch_index ON novel_chapters(date_fetch);
 
 getByNovelId:
-SELECT *
-FROM novel_chapters
-WHERE novel_id = :novelId
-ORDER BY source_order;
+SELECT
+    C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM novel_chapters C
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_release_decision P ON P.chapter_id = C._id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN novel_release_decision R ON R.chapter_id = C._id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
+WHERE C.unavailable_at IS NULL AND C.novel_id = :novelId
+AND (:applyScanlatorFilter = 0 OR NOT EXISTS (
+    SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id
+))
+ORDER BY C.source_order;
 
--- getByNovelId for many novels at once, each in getByNovelId's order, for a backup built a chunk at a time.
+-- getByNovelId for many novels at once, each in getByNovelId's order.
 getByNovelIds:
-SELECT *
+SELECT
+    C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, CASE WHEN C.unavailable_at IS NULL THEN O.number ELSE F.source_number END AS correction
+FROM novel_chapters C
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_release_decision P ON P.chapter_id = C._id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN novel_release_decision R ON R.chapter_id = C._id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
+WHERE C.novel_id IN :novelIds AND (C.unavailable_at IS NULL OR :includeUnavailable = 1)
+ORDER BY C.novel_id, C.source_order;
+
+-- Sync only needs the occupied addresses while checking another refresh did not insert the same rows.
+listedUrls:
+SELECT novel_id, url
 FROM novel_chapters
-WHERE novel_id IN :novelIds
-ORDER BY novel_id, source_order;
+WHERE novel_id IN :owners AND unavailable_at IS NULL;
+
+-- Backups include missing releases and load their facts and decisions in a separate batch.
+getForBackup:
+SELECT
+    C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music
+FROM novel_chapters C
+WHERE C.novel_id IN :novelIds
+ORDER BY C.novel_id, C.source_order;
 
 -- How many chapters and the highest number, counted here so the migration list loads no chapter rows,
 -- as chapter.sq's getChapterSummaryByMangaId does for manga.
 getChapterSummaryByNovelId:
 SELECT count(*) AS total, max(chapter_number) AS latestChapterNumber
 FROM novel_chapters
-WHERE novel_id = :novelId;
+WHERE unavailable_at IS NULL AND novel_id = :novelId;
 
 -- Chapters for one page of a paged source (page = the transport index "1".."N"), or one volume
 -- label for label-grouped sources. Drives the lazy per-page chapter list on the details screen.
 getByNovelIdAndPage:
-SELECT *
-FROM novel_chapters
-WHERE novel_id = :novelId AND page = :page
-ORDER BY source_order;
+SELECT
+    C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM novel_chapters C
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_release_decision P ON P.chapter_id = C._id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN novel_release_decision R ON R.chapter_id = C._id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
+WHERE C.unavailable_at IS NULL AND C.novel_id = :novelId AND C.page = :page
+AND (:applyScanlatorFilter = 0 OR NOT EXISTS (
+    SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id
+))
+ORDER BY C.source_order;
 
 -- Distinct non-empty page labels, used to build the page selector for label-grouped sources
 -- (whose chapters arrive in one parseNovel call rather than via parsePage). In the source's order, so
@@ -72,7 +134,7 @@ ORDER BY source_order;
 getDistinctPages:
 SELECT page
 FROM novel_chapters
-WHERE novel_id = :novelId AND page != ''
+WHERE unavailable_at IS NULL AND novel_id = :novelId AND page != ''
 GROUP BY page
 ORDER BY CAST(page AS INTEGER), min(source_order);
 
@@ -80,22 +142,38 @@ ORDER BY CAST(page AS INTEGER), min(source_order);
 getNovelIdsWithChapterNameLike:
 SELECT DISTINCT novel_id
 FROM novel_chapters
-WHERE coalesce(name_folded, name) LIKE :pattern ESCAPE '\';
+WHERE unavailable_at IS NULL AND coalesce(name_folded, name) LIKE :pattern ESCAPE '\';
 
 getById:
-SELECT *
-FROM novel_chapters
-WHERE _id = :id;
+SELECT
+    C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM novel_chapters C
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_release_decision P ON P.chapter_id = C._id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN novel_release_decision R ON R.chapter_id = C._id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
+WHERE C._id = :id;
 
 getByUrlAndNovelId:
-SELECT *
-FROM novel_chapters
-WHERE url = :url AND novel_id = :novelId
+SELECT
+    C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM novel_chapters C
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_release_decision P ON P.chapter_id = C._id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN novel_release_decision R ON R.chapter_id = C._id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
+WHERE C.url = :url AND C.novel_id = :novelId AND C.unavailable_at IS NULL
 LIMIT 1;
 
 insert:
-INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded)
-VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded);
+INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators)
+VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded, :scanlators);
 
 update:
 UPDATE novel_chapters SET
@@ -112,8 +190,18 @@ UPDATE novel_chapters SET
     date_fetch = coalesce(:dateFetch, date_fetch),
     date_upload = coalesce(:dateUpload, date_upload),
     page = coalesce(:page, page),
-    scanlator = coalesce(:scanlator, scanlator),
+    scanlator = :scanlator,
+    scanlators = :scanlators,
     raw_chapter_number = coalesce(:rawChapterNumber, raw_chapter_number)
+WHERE _id = :chapterId;
+
+-- A progress write must leave both credit columns untouched. SQLDelight loses custom list adapters
+-- through coalesce, so these narrow writes never bind a credit.
+updateUserState:
+UPDATE novel_chapters SET
+    read = coalesce(:read, read),
+    bookmark = coalesce(:bookmark, bookmark),
+    last_text_progress = coalesce(:lastTextProgress, last_text_progress)
 WHERE _id = :chapterId;
 
 delete:
@@ -122,3 +210,24 @@ WHERE _id = :chapterId;
 
 selectLastInsertedRowId:
 SELECT last_insert_rowid();
+
+restoreRetained:
+INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators, unavailable_at)
+VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded, :scanlators, :unavailableAt)
+RETURNING _id;
+
+-- the details of extension API 1.7, written apart from the older ones
+setDetails:
+UPDATE novel_chapters SET
+    remote_content_access = :remoteContentAccess,
+    remote_unlock_at = :remoteUnlockAt,
+    remote_note = :remoteNote,
+    remote_thumbnail = :remoteThumbnail,
+    remote_stats = :remoteStats,
+    remote_has_music = :remoteHasMusic
+WHERE _id = :id;
+
+-- the language is the one fact matching reads off a refresh
+setLanguage:
+INSERT INTO novel_release_facts(chapter_id, language) VALUES (:id, :language)
+ON CONFLICT(chapter_id) DO UPDATE SET language = excluded.language;

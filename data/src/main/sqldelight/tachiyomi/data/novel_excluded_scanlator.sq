@@ -1,0 +1,41 @@
+CREATE TABLE novel_excluded_scanlator(
+    novel_id INTEGER NOT NULL,
+    scanlator TEXT NOT NULL,
+    UNIQUE(novel_id, scanlator),
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+insert:
+INSERT INTO novel_excluded_scanlator(novel_id, scanlator)
+VALUES (:novelId, :scanlator)
+ON CONFLICT(novel_id, scanlator) DO NOTHING;
+
+remove:
+DELETE FROM novel_excluded_scanlator
+WHERE novel_id = :novelId AND scanlator = :scanlator;
+
+available:
+SELECT scanlator
+FROM novelAvailableScanlatorView
+WHERE novel_id = :novelId;
+
+excluded:
+SELECT scanlator
+FROM novel_excluded_scanlator
+WHERE novel_id = :novelId;
+
+excludedByNovelIds:
+SELECT novel_id, scanlator
+FROM novel_excluded_scanlator
+WHERE novel_id IN :novelIds
+ORDER BY novel_id, scanlator;
+
+-- Gap detection needs just the numbers missing from the reader's rows. Start with the exclusion index
+-- so an owner with no exclusions skips the chapter scan entirely.
+excludedChapterNumbers:
+SELECT C.chapter_number
+FROM novel_chapters C
+WHERE C.unavailable_at IS NULL
+AND C.novel_id IN (SELECT novel_id FROM novel_excluded_scanlator WHERE novel_id IN :novelIds)
+AND EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id);

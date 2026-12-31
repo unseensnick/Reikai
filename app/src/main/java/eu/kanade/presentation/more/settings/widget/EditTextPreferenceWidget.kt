@@ -1,6 +1,9 @@
 package eu.kanade.presentation.more.settings.widget
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,7 +25,7 @@ import kotlinx.coroutines.launch
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.Cancel
 import mihon.icons.materialsymbols.roundedfilled.Error
-import reikai.presentation.components.SecretTextField
+import reikai.presentation.components.RevealableSecureTextField
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -48,9 +51,8 @@ fun EditTextPreferenceWidget(
     if (isDialogShown) {
         val scope = rememberCoroutineScope()
         val onDismissRequest = { isDialogShown = false }
-        var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-            mutableStateOf(TextFieldValue(value))
-        }
+        val textFieldState = rememberTextFieldState(value)
+        val text = textFieldState.text.toString()
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = { Text(text = title) },
@@ -58,27 +60,26 @@ fun EditTextPreferenceWidget(
                 // RK: labelled for the secret field's early return
                 // RK --> a key is masked, with a show toggle, and the keyboard neither suggests nor learns it
                 if (isSecret) {
-                    SecretTextField(textFieldValue.text, title) { textFieldValue = TextFieldValue(it) }
+                    RevealableSecureTextField(textFieldState, title)
                     return@text
                 }
                 // RK <--
                 OutlinedTextField(
-                    value = textFieldValue,
-                    onValueChange = { textFieldValue = it },
+                    state = textFieldState,
                     trailingIcon = {
-                        if (textFieldValue.text.isBlank()) {
+                        if (text.isBlank()) {
                             // RK: an empty field that may be saved is not an error
                             if (!canClear) {
                                 Icon(imageVector = MaterialSymbols.RoundedFilled.Error, contentDescription = null)
                             }
                         } else {
-                            IconButton(onClick = { textFieldValue = TextFieldValue("") }) {
+                            IconButton(onClick = { textFieldState.clearText() }) {
                                 Icon(imageVector = MaterialSymbols.RoundedFilled.Cancel, contentDescription = null)
                             }
                         }
                     },
-                    isError = textFieldValue.text.isBlank() && !canClear, // RK
-                    singleLine = true,
+                    isError = text.isBlank() && !canClear, // RK
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -87,10 +88,10 @@ fun EditTextPreferenceWidget(
             ),
             confirmButton = {
                 TextButton(
-                    enabled = textFieldValue.text != value && (canClear || textFieldValue.text.isNotBlank()), // RK
+                    enabled = text != value && (canClear || text.isNotBlank()), // RK
                     onClick = {
                         scope.launch {
-                            if (onConfirm(textFieldValue.text)) {
+                            if (onConfirm(text)) {
                                 onDismissRequest()
                             }
                         }

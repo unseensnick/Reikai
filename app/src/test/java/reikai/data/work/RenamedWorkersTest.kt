@@ -1,6 +1,7 @@
 package reikai.data.work
 
 import android.app.Application
+import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import eu.kanade.domain.track.service.DelayedTrackingUpdateWorker
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateWorker
@@ -15,12 +16,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkClass
+import kotlinx.coroutines.test.runTest
 import mihon.app.di.AppGraph
 import mihon.core.metro.GraphProvider
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.novel.update.LnPluginUpdateWorker
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.recommendation.taste.TrackerLibraryRefreshWorker
@@ -50,19 +53,31 @@ class RenamedWorkersTest {
         .forEach { it.set(worker, mockkClass(it.type.kotlin, relaxed = true)) }
 
     @ParameterizedTest
+    @ValueSource(
+        strings = ["eu.kanade.tachiyomi.data.download.DownloadJob", "eu.kanade.tachiyomi.data.download.DownloadWorker"],
+    )
+    fun `unavailable storage retries queued work before any real worker is constructed`(name: String) = runTest {
+        val factory = RecoveryWorkers { false }
+
+        val deferred = factory.createWorker(app, name, mockk(relaxed = true)) as CoroutineWorker
+
+        deferred.doWork() shouldBe ListenableWorker.Result.retry()
+    }
+
+    @ParameterizedTest
     @MethodSource("retiredNames")
     fun `work stored under a retired name builds its renamed worker`(
         retiredName: String,
         renamed: Class<out ListenableWorker>,
     ) {
-        val worker = RenamedWorkers.createWorker(app, retiredName, mockk(relaxed = true))
+        val worker = RecoveryWorkers { true }.createWorker(app, retiredName, mockk(relaxed = true))
 
         worker?.javaClass shouldBe renamed
     }
 
     @Test
     fun `a current name is left to WorkManager's own lookup`() {
-        val worker = RenamedWorkers.createWorker(app, DownloadWorker::class.java.name, mockk(relaxed = true))
+        val worker = RecoveryWorkers { true }.createWorker(app, DownloadWorker::class.java.name, mockk(relaxed = true))
 
         worker.shouldBeNull()
     }

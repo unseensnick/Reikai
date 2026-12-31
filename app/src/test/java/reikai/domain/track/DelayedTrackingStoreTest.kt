@@ -5,8 +5,10 @@ import eu.kanade.domain.track.store.DelayedTrackingStore
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import reikai.novel.download.FakeSharedPreferences
+import tachiyomi.domain.track.model.TrackDate
 
 /** What waits for a tracker row, and for which title. The novel queue is this store over another file. */
 class DelayedTrackingStoreTest {
@@ -66,7 +68,7 @@ class DelayedTrackingStoreTest {
 
         queue.add(1L, 3.0, "title")
 
-        queue.waiting(1L) shouldBe DelayedTrackingStore.Waiting(12.0, "title")
+        queue.waiting(1L) shouldBe DelayedTrackingStore.Waiting(12.0, "title", null, null)
     }
 
     /** The chapter unread was the one read since, so what is left of it is too. */
@@ -102,5 +104,38 @@ class DelayedTrackingStoreTest {
         queue.add(1L, -1.0, "title")
 
         queue.waiting(1L) shouldBe null
+    }
+
+    @Test
+    fun `what waits keeps the day of its first and of its highest chapter`() {
+        queue.add(1L, 3.0, "title", MONDAY)
+        queue.add(1L, 5.0, "title", TUESDAY)
+        queue.add(1L, 4.0, "title", FRIDAY)
+
+        queue.waiting(1L) shouldBe DelayedTrackingStore.Waiting(5.0, "title", MONDAY, TUESDAY)
+        queue.getItems().map { it.trackId } shouldBe listOf(1L)
+        queue.rowsWaitingFor(1L, "title") shouldBe listOf(1L)
+    }
+
+    @Test
+    fun `another title starts with its own day`() {
+        queue.add(1L, 12.0, "old", MONDAY)
+        queue.add(1L, 3.0, "new", TUESDAY)
+
+        queue.waiting(1L) shouldBe DelayedTrackingStore.Waiting(3.0, "new", TUESDAY, TUESDAY)
+    }
+
+    @Test
+    fun `nothing is left of a chapter that was sent`() {
+        queue.add(1L, 12.0, "title", MONDAY)
+        queue.remove(1L)
+
+        file.all.isEmpty() shouldBe true
+    }
+
+    private companion object {
+        val MONDAY = TrackDate.Day(LocalDate(2026, 3, 2))
+        val TUESDAY = TrackDate.Day(LocalDate(2026, 3, 3))
+        val FRIDAY = TrackDate.Day(LocalDate(2026, 3, 6))
     }
 }

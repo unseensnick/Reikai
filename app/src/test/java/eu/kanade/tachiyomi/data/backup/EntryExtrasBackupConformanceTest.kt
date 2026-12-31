@@ -11,8 +11,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
-import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
@@ -24,7 +22,6 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.StoredType
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
@@ -71,18 +68,15 @@ class EntryExtrasBackupConformanceTest {
         mangaRepository = mockk { coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap() },
         chapterRepository = mockk(),
         categoryRepository = mockk(),
-        historyRepository = mockk(),
+        releases = mockk(),
         trackRepository = mockk(),
         mangaMetadataRepository = mockk { coEvery { getMetadataById(any()) } returns null },
         customMangaInfoRepository = mockk(),
         getFavorites = mockk(),
         getManga = mockk(),
         mergeGroupRepository = mockk(),
-        chapterNumberOverrides = NoChapterNumberOverrides,
-        copyMarks = InMemoryChapterCopyMarks(),
         localVolumes = NoLocalVolumes,
         volumePicks = NoVolumePicks,
-        readingLog = NoReadingLog,
     )
 
     private fun novelCreator() = NovelBackupCreator(
@@ -92,18 +86,17 @@ class EntryExtrasBackupConformanceTest {
         translationBackup = translationBackup(glossary, settings),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk(),
-        novelChapterRepository = mockk(),
+        novelChapterRepository = mockk {
+            coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+        },
         categoryRepository = mockk(),
         novelTrackRepository = mockk(),
         mergeGroupRepository = mockk(),
         customNovelInfoRepository = mockk(),
-        novelHistoryRepository = mockk(),
+        releases = mockk(),
         novelSourceManager = mockk(),
-        chapterNumberOverrides = NoChapterNumberOverrides,
-        copyMarks = InMemoryChapterCopyMarks(),
         localVolumes = NoLocalVolumes,
         volumePicks = NoVolumePicks,
-        readingLog = NoReadingLog,
         readingPace = NoReadingPace,
         localNovelLanguages = NoLocalNovelLanguages,
     )

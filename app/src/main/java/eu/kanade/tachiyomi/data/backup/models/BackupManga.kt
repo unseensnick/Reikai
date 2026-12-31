@@ -1,10 +1,13 @@
 package eu.kanade.tachiyomi.data.backup.models
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.JsonObjectEmptyBytes
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.backup.ReleaseActivity
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Instant
 
@@ -29,7 +32,7 @@ class BackupManga(
     @ProtoNumber(13) var dateAdded: Long = 0,
     @ProtoNumber(14) var viewer: Int = 0, // Replaced by viewer_flags
     // @ProtoNumber(15) val flags: Int = 0, 1.x value, not used in 0.x
-    @ProtoNumber(16) var chapters: List<BackupChapter> = emptyList(),
+    @ProtoNumber(16) override var chapters: List<BackupChapter> = emptyList(), // RK
     @ProtoNumber(17) var categories: List<Long> = emptyList(),
     @ProtoNumber(18) var tracking: List<BackupTracking> = emptyList(),
     // Bump by 100 for values that are not saved/implemented in 1.x but are used in 0.x
@@ -37,7 +40,7 @@ class BackupManga(
     @ProtoNumber(101) var chapterFlags: Int = 0,
     // @ProtoNumber(102) var brokenHistory, legacy history model with non-compliant proto number
     @ProtoNumber(103) var viewer_flags: Int? = null,
-    @ProtoNumber(104) var history: List<BackupHistory> = emptyList(),
+    @ProtoNumber(104) override var history: List<BackupHistory> = emptyList(), // RK
     @ProtoNumber(105) var updateStrategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
     // @ProtoNumber(106) var lastModifiedAt: Long, artifact of the abandoned sync attempt
     @ProtoNumber(107) var favoriteModifiedAt: Long? = null,
@@ -47,11 +50,13 @@ class BackupManga(
     @ProtoNumber(110) var notes: String = "",
     @ProtoNumber(111) var initialized: Boolean = false,
     @ProtoNumber(112) var memo: ByteArray = JsonObjectEmptyBytes,
-    @ProtoNumber(113) var nextUpdate: Long = 0,
+    // RK: read for an older backup, where it is the midnight of the day below
+    @ProtoNumber(113) var nextUpdateTime: Long = 0,
+    @ProtoNumber(128) var nextUpdate: LocalDate? = null,
     // RK: captured adult/EXH gallery metadata (700-range stays clear of Mihon's numbers).
     @ProtoNumber(700) var searchMetadata: BackupSearchMetadata? = null,
     // RK: the reading log, one entry per session (BackupReadingSession); field 701, beside 700.
-    @ProtoNumber(701) var readingSessions: List<BackupReadingSession> = emptyList(),
+    @ProtoNumber(701) override var readingSessions: List<BackupReadingSession> = emptyList(), // RK
     // RK: the entry's places in Manual library orders (BackupManualOrderFields), beside 700 and 701.
     @ProtoNumber(702) override var manualOrder: List<BackupManualPosition> = emptyList(),
     // RK: a local series' volume order and names (BackupLocalVolume), beside 702.
@@ -72,6 +77,10 @@ class BackupManga(
     @ProtoNumber(710) override var glossary: List<BackupGlossaryTerm> = emptyList(),
     // RK: the series' own translation settings (BackupTranslationSettings), beside 710, as BackupNovel's 711
     @ProtoNumber(711) override var translationSettings: BackupTranslationSettings? = null,
+    // RK --> Older readers can only match a unique active URL. Keep the other releases out of their lists.
+    @ProtoNumber(712) override var separateChapters: List<BackupChapter> = emptyList(),
+    @ProtoNumber(713) override var releaseActivity: List<ReleaseActivity> = emptyList(),
+    // RK <--
     // RK: gallery metadata as TachiyomiSY and Komikku write it, read only when 700 is absent
     @ProtoNumber(601) var flatMetadata: BackupFlatMetadata? = null,
     // RK --> the user's custom info, on Komikku's and Yōkai's numbers (see BackupCustomInfoFields)
@@ -84,7 +93,9 @@ class BackupManga(
     @ProtoNumber(805) override var customGenre: List<String>? = null,
     @ProtoNumber(806) override var customAltTitles: List<String> = emptyList(),
     // RK <--
-) : BackupCustomInfoFields, // RK
+) : BackupSourceDetailsFields(), // RK
+    BackupCustomInfoFields, // RK
+    BackupReleaseFields<BackupChapter, BackupHistory>, // RK
     BackupManualOrderFields, // RK
     BackupLocalVolumeFields, // RK
     BackupCharacterFields, // RK
@@ -115,7 +126,8 @@ class BackupManga(
             notes = this@BackupManga.notes,
             initialized = this@BackupManga.initialized,
             memo = this@BackupManga.memo.toBackupMemo(), // RK: Yokai writes an empty memo as zero bytes
-            nextUpdate = this@BackupManga.nextUpdate.toInstantOrNull(),
+            nextUpdate = this@BackupManga.nextUpdate ?: nextUpdateTime.toInstantOrNull()?.toLocalDate(),
+            details = sourceDetails(), // RK
         )
     }
 }

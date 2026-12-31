@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import reikai.domain.library.LibraryExportRow
 import tachiyomi.core.common.util.lang.withIOContext
+import java.io.IOException
 
 object LibraryExporter {
 
@@ -23,10 +24,13 @@ object LibraryExporter {
     ) {
         // RK: coroutine helper in place of upstream's raw dispatcher
         withIOContext {
-            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                val csvData = generateCsvData(favorites, options)
-                outputStream.write(csvData.toByteArray())
-            }
+            // RK --> the list is built before the file is emptied, and "wt" empties it, where "w" left the end of a
+            //        longer list already there
+            val csvData = generateCsvData(favorites, options).toByteArray()
+            val outputStream =
+                context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No output stream")
+            outputStream.use { it.write(csvData) }
+            // RK <--
             onExportComplete()
         }
     }

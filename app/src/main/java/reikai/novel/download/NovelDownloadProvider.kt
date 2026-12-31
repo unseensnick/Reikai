@@ -23,7 +23,6 @@ import reikai.storage.recoverInFlightRenames
 import reikai.storage.recoverSetAside
 import reikai.storage.rename
 import reikai.storage.replace
-import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
@@ -170,8 +169,10 @@ class NovelDownloadProvider(
     }
 
     fun readChapter(novel: Novel, chapter: NovelChapter): String? =
-        (findChapterFile(novel, chapter) ?: recoveredChapterFile(novel, chapter))?.takeIf { it.exists() }
-            ?.openInputStream()?.bufferedReader()?.use { it.readText() }
+        (findChapterFile(novel, chapter) ?: recoveredChapterFile(novel, chapter))?.let(::readChapter)
+
+    internal fun readChapter(file: UniFile): String? =
+        file.takeIf { it.exists() }?.openInputStream()?.bufferedReader()?.use { it.readText() }
 
     // A chapter the index lists that a write killed between its two renames left set aside, put back; asked only on a
     // read, since a lookup for a chapter not downloaded yet would list the folder each time
@@ -193,7 +194,7 @@ class NovelDownloadProvider(
     ): Boolean = synchronized(folderLock) {
         // Under the folder lock, so a delete of a folder found empty can never land between making it and the write
         val dir = novelDir(novel) ?: return false
-        runCatchingCancellable {
+        runCatching {
             dir.replace(context, finalName) { it.bufferedWriter().use { writer -> writer.write(html) } }
         }
             .onFailure { logcat(LogPriority.WARN, it) { "Could not write ${novel.title} / $finalName" } }

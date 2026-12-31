@@ -9,8 +9,8 @@ import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.TranslationPreferences
 
 /**
- * Moves a series' Improve English wording saved before it had a column of its own out of the prompt column, where
- * 99.sqm copied it. Only the saved prompts' rewrite flag tells the two apart, so SQL alone cannot.
+ * Older settings can store Improve English wording in the translation prompt column.
+ * Only the saved prompt's rewrite flag tells the two apart.
  */
 @Inject
 @ContributesIntoSet(AppScope::class)

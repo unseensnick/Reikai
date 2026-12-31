@@ -35,6 +35,7 @@ class PluginResultDecodingTest {
         )
 
         page.chapters.orEmpty().map { it.path } shouldBe listOf("/2")
+        page.chapters.orEmpty().isPartialListing shouldBe true
     }
 
     @Test
@@ -90,5 +91,16 @@ class PluginResultDecodingTest {
             Arguments.of("""{"value":"A"}""", emptyList<String>()),
             Arguments.of("null", emptyList<String>()),
         )
+    }
+
+    @Test
+    fun `decoding a novel's text does not hide that its list lost an entry`() {
+        val novel = json.decodeFromString(
+            SourceNovel.serializer(),
+            """{"path":"/n","chapters":[{"name":"One &amp; two","path":"/1"},{"name":"Two","path":""}]}""",
+        ).withDecodedDetails()
+
+        novel.chapters.orEmpty().map { it.name } shouldBe listOf("One & two")
+        novel.chapters.orEmpty().isPartialListing shouldBe true
     }
 }

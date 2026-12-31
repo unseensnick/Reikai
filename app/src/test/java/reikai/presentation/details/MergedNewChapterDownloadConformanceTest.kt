@@ -174,7 +174,7 @@ class MergedNewChapterDownloadConformanceTest {
         coEvery { sourceManager.getOrStub(any()) } answers { sources[firstArg()] ?: mockk(relaxed = true) }
         val calls = ConcurrentHashMap<Long, Set<Long>>()
         val update = mockk<UpdateMangaFromRemote> {
-            coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any()) } coAnswers {
+            coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any(), any()) } coAnswers {
                 val manga = secondArg<Manga>()
                 if (leaveWhileSiblingLoads && manga.id == SIBLING) awaitCancellation()
                 Result.success(

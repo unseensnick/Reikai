@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.exec
 import reikai.data.rows
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.Revival
 import reikai.domain.chapter.TombstoneSession
@@ -45,6 +46,83 @@ class ChapterTombstoneFoldConformanceTest {
 
     @AfterEach
     fun tearDown() = driver.close()
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a confirmed part follows a missing file through a folder rename and return`(type: Type) = runTest {
+        type.seedOwner(driver)
+        type.seedRow(driver, CHAPTER, URL, OLDER)
+        val edit = ReleaseDecision("coverage", false, "5:5:2:3", "device", 4)
+        type.saveDecision(CHAPTER, edit)
+        when (type) {
+            Type.MANGA -> database.release_referenceQueries.putMangaKey(CHAPTER, "local")
+            Type.NOVEL -> database.release_referenceQueries.putNovelKey(CHAPTER, "local")
+        }
+
+        repository.capturing(type.storedType, OWNER, listOf(CHAPTER), emptyList()) {
+            type.deleteRow(database, CHAPTER)
+        }
+        repository.getByOwners(type.storedType, listOf(OWNER)).getValue(OWNER).single().coverage shouldBe edit
+        repository.move(type.storedType, OWNER, URL, OWNER, MOVED_URL)
+        val returned = CHAPTER + 1
+        repository.capturing(type.storedType, OWNER, emptyList(), listOf(Revival(MOVED_URL, MOVED_URL))) {
+            type.seedRow(driver, returned, MOVED_URL, NEWER)
+        }
+
+        type.decision(returned) shouldBe edit
+        val keys = if (type == Type.MANGA) "manga_release_reference" else "novel_release_reference"
+        driver.rows("SELECT chapter_id FROM $keys WHERE release_key = 'local'") { it.getLong(0) }.single() shouldBe
+            returned
+        type.count(driver, "${type.tombstoneTable}_key") shouldBe 0L
+        type.count(driver, "${type.tombstoneTable}_coverage") shouldBe 0L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an explicit reset survives stale or unrelated backups during absence and after return`(type: Type) = runTest {
+        type.seedOwner(driver)
+        val prior = ReleaseDecision("coverage", false, "5:6:1:1", "device", 3)
+        val reset = prior.copy(cleared = true, value = null, revision = 4)
+        val old = OLDER.tombstone(type).copy(coverage = prior, releaseKey = "same")
+        val other = old.copy(coverage = prior.copy(origin = "another device", revision = 9))
+        repository.restore(type.storedType, OWNER, listOf(old), emptyList())
+        repository.restore(type.storedType, OWNER, listOf(old.copy(coverage = reset)), emptyList())
+        repository.restore(type.storedType, OWNER, listOf(old, other), emptyList())
+        type.seedRow(driver, CHAPTER, URL, NEWER)
+        repository.settle(type.storedType, OWNER, listOf(URL))
+        type.decision(CHAPTER) shouldBe reset
+
+        repository.restore(type.storedType, OWNER, listOf(other, old), listOf(URL))
+        type.decision(CHAPTER) shouldBe reset
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a deliberately forgotten folder cannot attach its coverage to a future file`(type: Type) = runTest {
+        type.seedOwner(driver)
+        val edit = ReleaseDecision("coverage", false, "5:6:1:1", "writer", 1)
+        val removed = OLDER.tombstone(type).copy(url = "Series/v1/c1", coverage = edit)
+        repository.restore(type.storedType, OWNER, listOf(removed), emptyList())
+        repository.forget(type.storedType, OWNER, listOf("Series/v1/"), emptyList())
+        type.count(driver, "${type.tombstoneTable}_coverage") shouldBe 0L
+    }
+
+    private suspend fun Type.saveDecision(id: Long, edit: ReleaseDecision) {
+        val queries = database.release_referenceQueries
+        when (this) {
+            Type.MANGA -> queries.putMangaDecision(id, edit.field, 0, edit.value, edit.origin, edit.revision)
+            Type.NOVEL -> queries.putNovelDecision(id, edit.field, 0, edit.value, edit.origin, edit.revision)
+        }
+    }
+
+    private suspend fun Type.decision(id: Long): ReleaseDecision {
+        val decisions = if (this == Type.MANGA) "manga_release_decision" else "novel_release_decision"
+        return driver.rows(
+            "SELECT cleared, value, origin, revision FROM $decisions WHERE chapter_id = $id AND field = 'coverage'",
+        ) {
+            ReleaseDecision("coverage", it.getLong(0) == 1L, it.getString(1), it.getString(2)!!, it.getLong(3)!!)
+        }.single()
+    }
 
     @ParameterizedTest
     @MethodSource("orders")

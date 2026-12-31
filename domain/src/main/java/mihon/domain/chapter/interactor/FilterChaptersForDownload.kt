@@ -54,6 +54,7 @@ class FilterChaptersForDownload(
             ownerOf = { it.mangaId },
             idOf = { it.id },
             markOf = { marks[it.url] },
+            matchOf = { it.match },
         )
         // RK <--
     }

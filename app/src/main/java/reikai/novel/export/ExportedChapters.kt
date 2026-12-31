@@ -40,11 +40,11 @@ class ExportedChapters(
      * reads it, has something left to translate. One gone or unreadable has nothing to pay for.
      */
     suspend fun waitForTranslate(chapters: List<NovelChapter>): Boolean {
-        val owners = novels.ownersOf(chapters)
+        val read = downloadedTexts.reader(chapters, novels.ownersOf(chapters))
         val target = translation.targetLanguage()
         return chapters.any { chapter ->
             currentCoroutineContext().ensureActive()
-            val raw = runCatchingCancellable { downloadedTexts.storedText(chapter, owners) }.getOrNull()
+            val raw = runCatchingCancellable { read(chapter) }.getOrNull()
             raw != null && translated(chapter, raw, target, Consent.KeptOnly) { true }.status.waitsForTranslate
         }
     }

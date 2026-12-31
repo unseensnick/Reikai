@@ -75,6 +75,7 @@ class SharedSourceFolderIndexTest {
             every { getDownloadsDirectory() } returns UniFile.fromFile(root)
         }
         val cache = DownloadCache(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = DownloadProvider(context, storage, LibraryPreferences(preferences)),

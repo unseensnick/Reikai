@@ -41,7 +41,7 @@ class RecommendationRanker(
 
         val totalEntries = taste.totalEntries.toDouble()
         val scored = source.mapIndexed { index, candidate ->
-            val tags = taste.keysOf(candidate.manga.getGenres().orEmpty())
+            val tags = taste.keysOf(candidate.manga.genres)
             val tasteScore = if (tags.isEmpty()) {
                 0.0
             } else {

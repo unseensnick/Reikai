@@ -45,7 +45,6 @@ import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
-import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.source.local.LocalSource
@@ -269,25 +268,21 @@ class LocalFilesBackupRoundTripTest {
                     chapterRepository = ChapterRepositoryImpl(database),
                     trackRepository = mockk(),
                     categoryRepository = mockk(),
-                    historyRepository = HistoryRepositoryImpl(database),
+                    releases = ReleaseBackupStore(database),
                     mangaMetadataRepository = mockk { coEvery { getMetadataById(any()) } returns null },
                     customMangaInfoRepository = mockk(),
                     getFavorites = mockk(),
                     getManga = mockk(),
                     mergeGroupRepository = mockk(),
-                    chapterNumberOverrides = NoChapterNumberOverrides,
-                    copyMarks = InMemoryChapterCopyMarks(),
                     localVolumes = volumes,
                     volumePicks = picks,
-                    readingLog = NoReadingLog,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
                     characters = FakeCharacterRepository(),
                     translationBackup = noTranslationBackup(),
                 )
                 // The series' own fields first, then its chapters and history, as every backup writes them.
                 val backup = creator.base(listOf(entry)).single()
-                creator.chapters(listOf(entry to backup))
-                creator.history(listOf(entry to backup))
+                creator.chapters(listOf(entry to backup), withHistory = true)
                 return ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup)
             }
 
@@ -344,13 +339,10 @@ class LocalFilesBackupRoundTripTest {
                     novelTrackRepository = mockk(),
                     mergeGroupRepository = mockk(),
                     customNovelInfoRepository = mockk(),
-                    novelHistoryRepository = NovelHistoryRepositoryImpl(database),
+                    releases = ReleaseBackupStore(database),
                     novelSourceManager = mockk(),
-                    chapterNumberOverrides = NoChapterNumberOverrides,
-                    copyMarks = InMemoryChapterCopyMarks(),
                     localVolumes = volumes,
                     volumePicks = picks,
-                    readingLog = NoReadingLog,
                     readingPace = NoReadingPace,
                     localNovelLanguages = NoLocalNovelLanguages,
                     tombstones = ChapterTombstoneRepositoryImpl(database),
@@ -358,8 +350,7 @@ class LocalFilesBackupRoundTripTest {
                     translationBackup = noTranslationBackup(),
                 )
                 val backup = creator.base(listOf(entry)).single()
-                creator.chapters(listOf(entry to backup))
-                creator.history(listOf(entry to backup))
+                creator.chapters(listOf(entry to backup), withHistory = true)
                 return ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup)
             }
 
@@ -382,6 +373,7 @@ class LocalFilesBackupRoundTripTest {
                         mockk(relaxed = true),
                     ),
                     setCustomNovelInfo = mockk(relaxed = true),
+                    releases = ReleaseBackupStore(database),
                     novelHistoryRepository = NovelHistoryRepositoryImpl(database),
                     chapterNumberOverrides = NoChapterNumberOverrides,
                     copyMarks = InMemoryChapterCopyMarks(),

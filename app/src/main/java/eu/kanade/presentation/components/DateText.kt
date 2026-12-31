@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalLocale
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.tachiyomi.util.lang.toRelativeString
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.app.di.appGraph
 import tachiyomi.i18n.MR
@@ -19,7 +19,7 @@ fun relativeDateText(
     date: Instant?,
 ): String {
     return relativeDateText(
-        localDate = date?.toLocalDateTime(TimeZone.currentSystemDefault())?.date,
+        localDate = date?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())?.date,
     )
 }
 

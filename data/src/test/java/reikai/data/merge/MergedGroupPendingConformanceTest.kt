@@ -152,12 +152,81 @@ class MergedGroupPendingConformanceTest {
         units.claimPendingGroups(type).toSet() shouldBe setOf(1L, 2L)
     }
 
+    @ParameterizedTest
+    @EnumSource(names = ["MANGA", "NOVELS"])
+    fun `availability changes during a claim queue a fresh stitch in both directions`(type: ContentType) = runTest {
+        val t = Tables.of(type)
+        seed(t)
+        reconcile(t)
+        val counted = if (type == ContentType.MANGA) "mergedCountedUnitView" else "mergedNovelCountedUnitView"
+        val copies = "SELECT chapterId FROM $counted WHERE chapterId = 101"
+
+        for (timestamp in listOf("500", "NULL")) {
+            exec("INSERT INTO merged_group_pending(group_id) VALUES (1)")
+            units.claimPendingGroups(type) shouldBe listOf(1L)
+            units.isStale(type, 1) shouldBe false
+
+            exec("UPDATE ${t.chapterTable} SET unavailable_at = $timestamp WHERE ${t.chapterId} = 101")
+            units.releaseClaim(1)
+            pending() shouldBe setOf(1L)
+            units.isStale(type, 1) shouldBe true
+            // A retained row must stop counting even while the previous stitch is still present.
+            longs(copies) shouldBe emptyList()
+
+            reconcile(t)
+            units.isStale(type, 1) shouldBe false
+            pending() shouldBe emptySet()
+            longs(copies) shouldBe if (timestamp == "NULL") listOf(101L) else emptyList()
+        }
+    }
+
     /** What a reconcile does, with an exact stitch standing in for the real one. */
     private suspend fun reconcile(t: Tables) {
         units.claimPendingGroups(t.type).forEach { group ->
             stitch(t, group)
             units.releaseClaim(group)
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = ["MANGA", "NOVELS"])
+    fun `a metadata change during a rebuild survives its claim and only affects its group`(
+        type: ContentType,
+    ) = runTest {
+        val t = Tables.of(type)
+        seed(t)
+        exec("DELETE FROM merged_group_pending")
+        val facts = if (type == ContentType.MANGA) "manga_release_facts" else "novel_release_facts"
+        exec("INSERT INTO $facts(chapter_id, exact_number) VALUES (101, '1a')")
+        units.claimPendingGroups(type).toSet() shouldBe setOf(1L)
+        exec("UPDATE $facts SET exact_number = '1b' WHERE chapter_id = 101")
+        units.releaseClaim(1L)
+        pending() shouldBe setOf(1L)
+        exec("UPDATE $facts SET language = 'fr', volume = '2' WHERE chapter_id = 101")
+        exec("DELETE FROM $facts WHERE chapter_id = 101")
+        longs("SELECT revision FROM merged_match_revision") shouldBe listOf(4L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = ["MANGA", "NOVELS"])
+    fun `reading and bookmarking leave a current group alone while confirming parts queues it`(
+        type: ContentType,
+    ) = runTest {
+        val t = Tables.of(type)
+        seed(t)
+        val manga = type == ContentType.MANGA
+        val prefix = if (manga) "user_" else ""
+        val decisions = if (manga) "manga_release_decision" else "novel_release_decision"
+        exec("DELETE FROM merged_group_pending")
+        exec("UPDATE ${t.chapterTable} SET ${prefix}read = 1, ${prefix}bookmark = 1 WHERE ${t.chapterId} = 101")
+        pending() shouldBe emptySet()
+        exec("INSERT INTO $decisions VALUES (101, 'coverage', 0, '1:1:1:2', 'owner', 1)")
+        pending() shouldBe setOf(1L)
+        exec("DELETE FROM merged_group_pending")
+        exec("UPDATE $decisions SET revision = 2 WHERE field = 'coverage'")
+        pending() shouldBe emptySet()
+        exec("UPDATE $decisions SET value = NULL, cleared = 1 WHERE field = 'coverage'")
+        pending() shouldBe setOf(1L)
     }
 
     private suspend fun seed(t: Tables) {
@@ -181,7 +250,8 @@ class MergedGroupPendingConformanceTest {
             "INSERT INTO ${t.unitTable}(chapter_id, group_id, unit, copy_order, ${t.derived}) " +
                 "SELECT C.${t.chapterId}, $group, C.${t.chapterId}, 0, ${t.derivedFrom} FROM ${t.chapterTable} C " +
                 "JOIN ${t.memberTable} MG ON MG.${t.owner} = C.${t.owner} JOIN ${t.entryTable} E " +
-                "ON E.${t.entryId} = C.${t.owner} AND E.${t.favorite} IS NOT NULL WHERE MG.group_id = $group",
+                "ON E.${t.entryId} = C.${t.owner} AND E.${t.favorite} IS NOT NULL WHERE MG.group_id = $group " +
+                "AND C.unavailable_at IS NULL",
         )
         exec(
             "INSERT OR REPLACE INTO merged_group_ranking(group_id, ranking, chapter_count) SELECT $group, 'r', " +

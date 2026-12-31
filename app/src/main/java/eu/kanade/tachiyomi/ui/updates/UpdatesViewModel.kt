@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.minus
 import logcat.LogPriority
 import reikai.domain.category.RecentsSurface
@@ -120,7 +120,7 @@ class UpdatesViewModel(
                 getUpdates.subscribe(
                     // Recomputed per subscription, so a long-running process keeps a three month
                     // window from now rather than from whenever the model was built.
-                    Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZone.currentSystemDefault()),
+                    Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZoneContext.System.currentTimeZone()),
                     unread = prefs.filterUnread.toBooleanOrNull(),
                     started = prefs.filterStarted.toBooleanOrNull(),
                     bookmarked = prefs.filterBookmarked.toBooleanOrNull(),

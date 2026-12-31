@@ -88,6 +88,198 @@ CREATE TABLE merged_group_pending (
     ON DELETE CASCADE
 );
 
+-- A reconcile reads this revision before it builds the group. If an input changes during the
+-- build, even a late write of the old result cannot make that result look current.
+CREATE TABLE merged_match_revision (
+    group_id INTEGER NOT NULL PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    FOREIGN KEY(group_id) REFERENCES merge_group (_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER merged_revision_insert AFTER INSERT ON merged_match_revision
+BEGIN
+    INSERT INTO merged_group_pending(group_id)
+    SELECT new.group_id WHERE NOT EXISTS (
+        SELECT 1 FROM merged_group_pending WHERE group_id = new.group_id AND claimed = 0
+    );
+END;
+
+CREATE TRIGGER merged_revision_update AFTER UPDATE ON merged_match_revision
+BEGIN
+    INSERT INTO merged_group_pending(group_id)
+    SELECT new.group_id WHERE NOT EXISTS (
+        SELECT 1 FROM merged_group_pending WHERE group_id = new.group_id AND claimed = 0
+    );
+END;
+
+CREATE TRIGGER match_manga_release_facts_insert AFTER INSERT ON manga_release_facts
+WHEN (new.exact_number IS NOT NULL OR new.volume IS NOT NULL OR new.language IS NOT NULL)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_facts_update AFTER UPDATE ON manga_release_facts
+WHEN (old.exact_number IS NOT new.exact_number OR old.volume IS NOT new.volume OR old.language IS NOT new.language)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_facts_delete AFTER DELETE ON manga_release_facts
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_decision_insert AFTER INSERT ON manga_release_decision
+WHEN new.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_decision_update AFTER UPDATE ON manga_release_decision
+WHEN new.field = 'coverage' AND (old.cleared IS NOT new.cleared OR old.value IS NOT new.value)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_decision_delete AFTER DELETE ON manga_release_decision
+WHEN old.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_chapter_number_override_insert AFTER INSERT ON manga_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    WHERE G.manga_id = new.manga_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_chapter_number_override_update AFTER UPDATE ON manga_chapter_number_override
+WHEN (old.number IS NOT new.number)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    WHERE G.manga_id = new.manga_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_chapter_number_override_delete AFTER DELETE ON manga_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    WHERE G.manga_id = old.manga_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_facts_insert AFTER INSERT ON novel_release_facts
+WHEN (new.exact_number IS NOT NULL OR new.volume IS NOT NULL OR new.language IS NOT NULL)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_facts_update AFTER UPDATE ON novel_release_facts
+WHEN (old.exact_number IS NOT new.exact_number OR old.volume IS NOT new.volume OR old.language IS NOT new.language)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_facts_delete AFTER DELETE ON novel_release_facts
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_decision_insert AFTER INSERT ON novel_release_decision
+WHEN new.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_decision_update AFTER UPDATE ON novel_release_decision
+WHEN new.field = 'coverage' AND (old.cleared IS NOT new.cleared OR old.value IS NOT new.value)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_decision_delete AFTER DELETE ON novel_release_decision
+WHEN old.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_chapter_number_override_insert AFTER INSERT ON novel_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    WHERE G.novel_id = new.novel_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_chapter_number_override_update AFTER UPDATE ON novel_chapter_number_override
+WHEN (old.number IS NOT new.number)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    WHERE G.novel_id = new.novel_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_chapter_number_override_delete AFTER DELETE ON novel_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    WHERE G.novel_id = old.novel_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
 CREATE TRIGGER merged_pending_chapter_insert AFTER INSERT ON chapter
 BEGIN
     INSERT INTO merged_group_pending(group_id)
@@ -105,11 +297,12 @@ BEGIN
 END;
 
 CREATE TRIGGER merged_pending_chapter_update
-AFTER UPDATE OF remote_name, remote_chapter_number, remote_order, manga_id ON chapter
+AFTER UPDATE OF remote_name, remote_chapter_number, remote_order, manga_id, unavailable_at ON chapter
 WHEN old.remote_name IS NOT new.remote_name
 OR old.remote_chapter_number IS NOT new.remote_chapter_number
 OR old.remote_order IS NOT new.remote_order
 OR old.manga_id IS NOT new.manga_id
+OR (old.unavailable_at IS NULL) != (new.unavailable_at IS NULL)
 BEGIN
     INSERT INTO merged_group_pending(group_id)
     SELECT DISTINCT group_id FROM merge_group_manga
@@ -168,11 +361,12 @@ BEGIN
 END;
 
 CREATE TRIGGER merged_pending_novel_chapter_update
-AFTER UPDATE OF name, chapter_number, source_order, novel_id ON novel_chapters
+AFTER UPDATE OF name, chapter_number, source_order, novel_id, unavailable_at ON novel_chapters
 WHEN old.name IS NOT new.name
 OR old.chapter_number IS NOT new.chapter_number
 OR old.source_order IS NOT new.source_order
 OR old.novel_id IS NOT new.novel_id
+OR (old.unavailable_at IS NULL) != (new.unavailable_at IS NULL)
 BEGIN
     INSERT INTO merged_group_pending(group_id)
     SELECT DISTINCT group_id FROM merge_group_novel
@@ -228,7 +422,7 @@ JOIN manga M
 ON M.id = MGM.manga_id
 AND M.user_favorite_at IS NOT NULL
 JOIN chapter C
-ON C.manga_id = MGM.manga_id
+ON C.manga_id = MGM.manga_id AND C.unavailable_at IS NULL
 LEFT JOIN merged_chapter_unit U
 ON U.chapter_id = C.id
 AND U.group_id = MGM.group_id
@@ -238,7 +432,7 @@ UNION ALL
 SELECT U.group_id AS groupId
 FROM merged_chapter_unit U
 LEFT JOIN chapter C
-ON C.id = U.chapter_id
+ON C.id = U.chapter_id AND C.unavailable_at IS NULL
 LEFT JOIN merge_group_manga MGM
 ON MGM.manga_id = C.manga_id
 AND MGM.group_id = U.group_id
@@ -259,7 +453,7 @@ JOIN novels N
 ON N._id = MGN.novel_id
 AND N.favorite_at IS NOT NULL
 JOIN novel_chapters C
-ON C.novel_id = MGN.novel_id
+ON C.novel_id = MGN.novel_id AND C.unavailable_at IS NULL
 LEFT JOIN merged_novel_chapter_unit U
 ON U.chapter_id = C._id
 AND U.group_id = MGN.group_id
@@ -269,7 +463,7 @@ UNION ALL
 SELECT U.group_id AS groupId
 FROM merged_novel_chapter_unit U
 LEFT JOIN novel_chapters C
-ON C._id = U.chapter_id
+ON C._id = U.chapter_id AND C.unavailable_at IS NULL
 LEFT JOIN merge_group_novel MGN
 ON MGN.novel_id = C.novel_id
 AND MGN.group_id = U.group_id
@@ -284,37 +478,35 @@ WHERE EXISTS (SELECT 1 FROM merge_group_novel MGN WHERE MGN.group_id = R.group_i
 AND R.chapter_count != (SELECT count(*) FROM merged_novel_chapter_unit U WHERE U.group_id = R.group_id);
 
 -- The merged chapter copies every count reads: units the stitch placed, on members still in the
--- library, and on manga none an excluded scanlator hides. One definition per type, so the group counts,
+-- library, and none an excluded scanlator hides. One definition per type, so the group counts,
 -- the recents unread filter, the download badge and a recents row's copies cannot disagree on which
 -- copies count. Excluded scanlators are dropped HERE rather than before the stitch, so hiding one stays
 -- instant. A member leaving the library restitches the group instead; the favorite join only covers the
--- moment before reconciliation runs. Novels offer no scanlator filter (see novelLibraryView).
+-- moment before reconciliation runs.
 CREATE VIEW mergedCountedUnitView AS
 SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.manga_id AS ownerId,
     C.user_read AS read, C.user_bookmark AS bookmark,
     C.remote_name AS name, C.remote_scanlator AS scanlator, C.remote_url AS url
 FROM merged_chapter_unit U
 JOIN chapter C
-ON C.id = U.chapter_id
+ON C.id = U.chapter_id AND C.unavailable_at IS NULL
 JOIN manga M
 ON M.id = C.manga_id
 AND M.user_favorite_at IS NOT NULL
-LEFT JOIN excluded_scanlator ES
-ON C.manga_id = ES.manga_id
-AND C.remote_scanlator = ES.scanlator
 WHERE U.unit IS NOT NULL
-AND ES.scanlator IS NULL;
+AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id);
 
 CREATE VIEW mergedNovelCountedUnitView AS
 SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.novel_id AS ownerId,
     C.read AS read, C.bookmark AS bookmark, C.name AS name, C.url AS url
 FROM merged_novel_chapter_unit U
 JOIN novel_chapters C
-ON C._id = U.chapter_id
+ON C._id = U.chapter_id AND C.unavailable_at IS NULL
 JOIN novels N
 ON N._id = C.novel_id
 AND N.favorite_at IS NOT NULL
-WHERE U.unit IS NOT NULL;
+WHERE U.unit IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id);
 
 -- One row per merged chapter, with how many of its counted copies are read and bookmarked. A unit is
 -- read when any copy is and unread only when none is, so the answer never depends on which source leads.
@@ -415,14 +607,14 @@ INSERT OR REPLACE INTO merged_chapter_unit(
     chapter_id, group_id, unit, copy_order, derived_name, derived_number, derived_order
 )
 SELECT :chapterId, :groupId, :unit, :copyOrder, :derivedName, :derivedNumber, :derivedOrder
-WHERE EXISTS (SELECT 1 FROM chapter WHERE id = :chapterId);
+WHERE EXISTS (SELECT 1 FROM chapter WHERE id = :chapterId AND unavailable_at IS NULL);
 
 insertNovel:
 INSERT OR REPLACE INTO merged_novel_chapter_unit(
     chapter_id, group_id, unit, copy_order, derived_name, derived_number, derived_order
 )
 SELECT :chapterId, :groupId, :unit, :copyOrder, :derivedName, :derivedNumber, :derivedOrder
-WHERE EXISTS (SELECT 1 FROM novel_chapters WHERE _id = :chapterId);
+WHERE EXISTS (SELECT 1 FROM novel_chapters WHERE _id = :chapterId AND unavailable_at IS NULL);
 
 -- One group's stored stitch, for a screen about to render it. Ordered so the caller can walk it
 -- straight into a list: by merged position, then by how the stitch ranked the sources holding it.
@@ -431,6 +623,7 @@ SELECT chapter_id AS chapterId, unit, copy_order AS copyOrder
 FROM merged_chapter_unit
 WHERE group_id = :groupId
 AND unit IS NOT NULL
+AND EXISTS (SELECT 1 FROM chapter WHERE id = merged_chapter_unit.chapter_id AND unavailable_at IS NULL)
 ORDER BY unit, copy_order;
 
 stitchOfNovelGroup:
@@ -438,6 +631,7 @@ SELECT chapter_id AS chapterId, unit, copy_order AS copyOrder
 FROM merged_novel_chapter_unit
 WHERE group_id = :groupId
 AND unit IS NOT NULL
+AND EXISTS (SELECT 1 FROM novel_chapters WHERE _id = merged_novel_chapter_unit.chapter_id AND unavailable_at IS NULL)
 ORDER BY unit, copy_order;
 
 -- Deduplicated chapter counts per merge group, one unit per chapter, read from mergedUnitCopiesView
@@ -482,7 +676,7 @@ AND MGM.group_id = S.group_id;
 unsavedRecognizedChapterNumbers:
 SELECT DISTINCT C.manga_id AS mangaId, C.remote_chapter_number AS chapterNumber
 FROM chapter C
-WHERE C.remote_chapter_number >= 0
+WHERE C.unavailable_at IS NULL AND C.remote_chapter_number >= 0
 AND C.manga_id IN (
     SELECT MGM.manga_id
     FROM merge_group_manga MGM
@@ -560,7 +754,7 @@ JOIN merged_chapter_unit U2
 ON U2.group_id = U1.group_id
 AND U2.unit = U1.unit
 JOIN chapter C
-ON C.id = U2.chapter_id
+ON C.id = U2.chapter_id AND C.unavailable_at IS NULL
 JOIN manga M
 ON M.id = C.manga_id
 WHERE U1.chapter_id IN :chapterIds
@@ -593,7 +787,7 @@ JOIN merged_novel_chapter_unit U2
 ON U2.group_id = U1.group_id
 AND U2.unit = U1.unit
 JOIN novel_chapters C
-ON C._id = U2.chapter_id
+ON C._id = U2.chapter_id AND C.unavailable_at IS NULL
 JOIN novels N
 ON N._id = C.novel_id
 WHERE U1.chapter_id IN :chapterIds

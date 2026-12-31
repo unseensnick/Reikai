@@ -38,6 +38,10 @@ import java.math.RoundingMode
 import kotlin.time.Duration.Companion.minutes
 import tachiyomi.domain.track.model.Track as DomainTrack
 
+// RK --> keep integral ratings in the form the service already accepts
+internal fun Track.comickRating(): Number? = score.takeIf { it > 0 }?.let { if (it % 1 == 0.0) it.toInt() else it }
+// RK <--
+
 class ComickApi(
     private val trackerId: Long,
     baseClient: OkHttpClient,
@@ -144,7 +148,7 @@ class ComickApi(
                 .build()
 
             val body = buildJsonObject {
-                put("rating", track.score.toInt().takeIf { it > 0 })
+                put("rating", track.comickRating()) // RK
                 put("status", track.status.toApiListStatus())
                 putJsonObject("progress") {
                     put(

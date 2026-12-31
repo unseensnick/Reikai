@@ -35,11 +35,36 @@ class RestoreReportStoreTest {
         val store = restoreReportStore(folder)
         store.begin(listOf(RestoreSection.MANGA), now = 1)
         store.fail(RestoreSection.MANGA, "A [Source]: broken")
+        store.chapterConflicts(1)
 
         store.begin(listOf(RestoreSection.MANGA), now = 5)
 
         store.report.value!!.failures.shouldBeEmpty()
+        store.report.value!!.chapterConflicts shouldBe 0
         restoreReportStore(folder).apply { load() }.report.value!!.startedAt shouldBe 5
+    }
+
+    @Test
+    fun `chapter conflicts add up across batches without counting as failures`() = runTest {
+        val store = restoreReportStore(folder)
+        store.begin(listOf(RestoreSection.MANGA, RestoreSection.NOVELS))
+        store.chapterConflicts(2)
+        store.chapterConflicts(3)
+        store.finish(RestoreReport.Status.FINISHED)
+
+        val saved = restoreReportStore(folder).apply { load() }.report.value!!
+        saved.chapterConflicts shouldBe 5
+        saved.failureCount shouldBe 0
+        saved.failures.shouldBeEmpty()
+    }
+
+    @Test
+    fun `an older report opens without chapter conflicts`() = runTest {
+        File(folder, "restore-report.json").writeText("""{"status":"FINISHED","startedAt":1}""")
+
+        val saved = restoreReportStore(folder).apply { load() }.report.value!!
+
+        saved.chapterConflicts shouldBe 0
     }
 
     // The worker finishes a cancelled run from its finally, inside the cancelled job.

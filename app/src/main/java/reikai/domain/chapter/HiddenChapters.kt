@@ -8,6 +8,8 @@ import kotlin.time.Instant
 
 private const val AT = "at:"
 
+internal fun Set<String>.hasSourceMark(key: String?): Boolean = key != null && contains(key)
+
 /**
  * The key a chapter the user hid is stored under, for manga and novels alike: the source of the entry
  * that owns the copy and the chapter's url, because a backup restore keeps those where row ids change.
@@ -31,17 +33,26 @@ fun Set<String>.hiding(keys: Set<String>, at: Instant?): Set<String> =
 /** This hidden set without [keys] and their times. */
 fun Set<String>.unhiding(keys: Set<String>): Set<String> = filterNotTo(HashSet()) { it.hiddenEntryKey() in keys }
 
-/** This hidden set with [key] hidden as [others] are, at the latest of their times, when every one of them is. */
-fun Set<String>.hidingAs(key: String, others: Collection<String>): Set<String> {
-    if (!containsAll(others)) return this
+/** Copy each verified hide and its original time. A target that already has its own mark keeps it. */
+fun Set<String>.hidingAs(replacements: Map<String, String>): Set<String> {
+    val copies = replacements.filter { (from, to) -> hasSourceMark(from) && !hasSourceMark(to) }
+    if (copies.isEmpty()) return this
     val times = hiddenTimes()
-    return hiding(setOf(key), others.mapNotNull(times::get).maxOrNull()?.let(Instant::fromEpochMilliseconds))
+    return unhiding(copies.values.toSet()) + copies.values + copies.mapNotNull { (from, to) ->
+        times[from]?.let { "$AT$it|$to" }
+    }
 }
 
 /** This hidden set with each key in [moved], and its time, under the key it moved to. */
 fun Set<String>.movingHidden(moved: Map<String, String>): Set<String> = mapTo(HashSet()) { entry ->
     val key = entry.hiddenEntryKey()
     moved[key]?.let { entry.removeSuffix(key) + it } ?: entry
+}
+
+/** Only the marks of the keys in [links], and their times, under every key each one links to. */
+internal fun Set<String>.hiddenAt(links: Map<String, Set<String>>): Set<String> = flatMapTo(HashSet()) { entry ->
+    val key = entry.hiddenEntryKey()
+    links[key].orEmpty().map { entry.removeSuffix(key) + it }
 }
 
 /** When each hidden key was hidden. A time without its key is an older version's unhide, and counts for nothing. */
@@ -74,7 +85,7 @@ fun <T> Set<String>.hiddenRows(
     seenFrom: (T) -> Instant,
 ): (T) -> Boolean {
     if (isEmpty()) return { false }
-    val isKeyHidden = { copy: T -> key(copy)?.let { it in this } == true }
+    val isKeyHidden = { copy: T -> hasSourceMark(key(copy)) }
     val copies = scope.copiesIn(stitch)
     if (copies.isEmpty()) return isKeyHidden
     val times = hiddenTimes()

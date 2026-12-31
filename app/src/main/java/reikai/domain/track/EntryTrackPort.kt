@@ -47,6 +47,9 @@ interface EntryTrackPort {
     /** The title the details page shows, Edit info's override applied; null while the entry is not loaded. */
     suspend fun title(): String?
 
+    /** The entry's id on [trackerId] as its source gives it, null where it gives none. */
+    suspend fun idFromSource(trackerId: Long): String?
+
     /** Whether [tracker]'s catalogue holds this type; binding across the two binds a different work. */
     fun supports(tracker: Tracker): Boolean
 
@@ -108,6 +111,8 @@ class EntryTrackPorts(
         override suspend fun title() =
             getManga.await(mangaId)?.withCustomInfo(getEntryCustomInfo.await(EntryId.Manga(mangaId)))?.title
 
+        override suspend fun idFromSource(trackerId: Long) = getManga.await(mangaId)?.details?.idOn(trackerId)
+
         override fun supports(tracker: Tracker) = tracker.supportsContent(isNovel = false)
 
         override suspend fun search(tracker: Tracker, query: String) = tracker.search(query)
@@ -130,6 +135,8 @@ class EntryTrackPorts(
 
         override suspend fun title() =
             novelRepository.getById(novelId)?.withCustomInfo(getEntryCustomInfo.await(EntryId.Novel(novelId)))?.title
+
+        override suspend fun idFromSource(trackerId: Long) = novelRepository.getById(novelId)?.details?.idOn(trackerId)
 
         override fun supports(tracker: Tracker) = tracker.supportsContent(isNovel = true)
 

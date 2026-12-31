@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
@@ -173,7 +174,7 @@ class UnifiedViewMemberConformanceTest {
             }
             ids.forEachIndexed { i, id ->
                 harness.chapter(id, 1.0)
-                harness.updateNovel(id) { nextUpdate = Instant.fromEpochMilliseconds(dueAt(i)) }
+                harness.updateNovel(id) { nextUpdate = LocalDate.fromEpochDays(dueAt(i)) }
             }
             harness.merge(*ids.toLongArray())
             NovelEntryAdapter(
@@ -204,7 +205,7 @@ class UnifiedViewMemberConformanceTest {
     private fun EntryDetailsScreenState.Loaded.shown(ids: List<Long>) = Shown(
         downloadable = chaptersDownloadable,
         pageOf = webPage?.let { ids.indexOf(it.viewed.rawId) },
-        nextUpdateOf = ids.indices.firstOrNull { Instant.fromEpochMilliseconds(dueAt(it)) == details.nextUpdate },
+        nextUpdateOf = ids.indices.firstOrNull { LocalDate.fromEpochDays(dueAt(it)) == details.nextUpdate },
     )
 
     private fun httpSource(sourceId: Long) = mockk<HttpSource>(relaxed = true) {
@@ -218,6 +219,7 @@ class UnifiedViewMemberConformanceTest {
         const val SOURCE_EXTENSIONS_FILE = "eu.kanade.tachiyomi.source.SourceExtensionsKt"
 
         /** Each member is next due on its own day, so the interval shown names its member. */
-        fun dueAt(index: Int): Long = (index + 1) * 86_400_000L
+        // In epoch days, as the column holds it
+        fun dueAt(index: Int): Long = index + 1L
     }
 }

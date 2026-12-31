@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.datetime.TimeZone
+import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
@@ -49,7 +51,7 @@ fun EntryActionRow(
     onAddToLibraryClicked: () -> Unit,
     onTrackingClicked: () -> Unit,
     onEditCategory: (() -> Unit)?,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     isUserIntervalMode: Boolean,
     onEditIntervalClicked: (() -> Unit)?,
     onWebViewClicked: (() -> Unit)?,
@@ -60,7 +62,7 @@ fun EntryActionRow(
 
     val nextUpdateDays = remember(nextUpdate) {
         if (nextUpdate != null) {
-            Clock.System.now().daysUntil(nextUpdate, TimeZone.currentSystemDefault()).coerceAtLeast(0)
+            Clock.System.now().toLocalDate().daysUntil(nextUpdate).coerceAtLeast(0)
         } else {
             null
         }

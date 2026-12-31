@@ -32,6 +32,7 @@ import mihon.icons.materialsymbols.rounded.Group
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.components.SortItem
@@ -49,8 +50,10 @@ fun ChapterSettingsDialog(
     onBookmarkedFilterChanged: (TriState) -> Unit,
     scanlatorFilterActive: Boolean,
     onScanlatorFilterClicked: (() -> Unit),
+    offersLanguages: Boolean, // RK
     onSortModeChanged: (Long) -> Unit,
     onDisplayModeChanged: (Long) -> Unit,
+    onChapterThumbnailChanged: (Boolean) -> Unit,
     onSetAsDefault: (applyToExistingManga: Boolean) -> Unit,
     onResetToDefault: () -> Unit,
 ) {
@@ -72,6 +75,10 @@ fun ChapterSettingsDialog(
             ScanlatorFilterItem(
                 active = scanlatorFilterActive,
                 onClick = onScanlatorFilterClicked,
+                // RK
+                label = stringResource(
+                    if (offersLanguages) MR.strings.scanlator_and_language else MR.strings.scanlator,
+                ),
             )
         },
         sortPage = {
@@ -85,6 +92,8 @@ fun ChapterSettingsDialog(
             DisplayPage(
                 displayMode = manga?.displayMode ?: 0,
                 onItemSelected = onDisplayModeChanged,
+                showChapterThumbnail = manga?.showChapterThumbnail == true,
+                onChapterThumbnailChanged = onChapterThumbnailChanged,
             )
         },
     )
@@ -157,7 +166,6 @@ internal fun ColumnScope.FilterPage(
     onUnreadFilterChanged: (TriState) -> Unit,
     bookmarkedFilter: TriState,
     onBookmarkedFilterChanged: (TriState) -> Unit,
-    // RK: the scanlator parameters moved to ChapterSettingsDialog's page 0, since novels offer no scanlator filter
 ) {
     TriStateItem(
         label = stringResource(MR.strings.label_downloaded),
@@ -174,13 +182,13 @@ internal fun ColumnScope.FilterPage(
         state = bookmarkedFilter,
         onClick = onBookmarkedFilterChanged,
     )
-    // RK: ScanlatorFilterItem moved to ChapterSettingsDialog's page 0
 }
 
 @Composable
 fun ScanlatorFilterItem(
     active: Boolean,
     onClick: () -> Unit,
+    label: String = stringResource(MR.strings.scanlator), // RK: novels label their translation groups
 ) {
     Row(
         modifier = Modifier
@@ -200,7 +208,7 @@ fun ScanlatorFilterItem(
             },
         )
         Text(
-            text = stringResource(MR.strings.scanlator),
+            text = label, // RK
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -232,6 +240,8 @@ internal fun ColumnScope.SortPage(
 internal fun ColumnScope.DisplayPage(
     displayMode: Long,
     onItemSelected: (Long) -> Unit,
+    showChapterThumbnail: Boolean,
+    onChapterThumbnailChanged: (Boolean) -> Unit,
 ) {
     listOf(
         MR.strings.show_title to Manga.CHAPTER_DISPLAY_NAME,
@@ -243,6 +253,12 @@ internal fun ColumnScope.DisplayPage(
             onClick = { onItemSelected(mode) },
         )
     }
+
+    CheckboxItem(
+        label = stringResource(MR.strings.show_chapter_thumbnail),
+        checked = showChapterThumbnail,
+        onClick = { onChapterThumbnailChanged(!showChapterThumbnail) },
+    )
 }
 
 // RK: internal, so the novel chapter settings ask the same way.

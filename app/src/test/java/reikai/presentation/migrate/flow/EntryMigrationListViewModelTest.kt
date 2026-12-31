@@ -9,16 +9,19 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
 
 /**
  * The driver, the row claim and the finish gate, which had no coverage at all until the model took
@@ -35,7 +38,7 @@ class EntryMigrationListViewModelTest {
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @AfterEach
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() = resetVirtualDispatchers()
 
     private fun entry(id: Long) = migrationEntry(id)
 
@@ -60,6 +63,22 @@ class EntryMigrationListViewModelTest {
 
         model.state.value.allSearched shouldBe true
         model.state.value.searchedCount shouldBe 2
+    }
+
+    /** Taken for an abandoned row, it went back in the queue and was searched again for good. */
+    @Test
+    fun `a source that times out fails its row once and the rest are still searched`() = runTest(dispatcher.scheduler) {
+        var searches = 0
+        val adapter = FakeMigrationFlowAdapter(listOf(entry(1), entry(2)), beforeSuggest = {
+            // Bounded, so the fault fails this test rather than hanging it
+            if (it.id == EntryId.Manga(1) && ++searches < 5) withTimeout(1) { awaitCancellation() }
+        })
+        val model = EntryMigrationListViewModel(listOf(1L, 2L), adapter, extraQuery = null, io = dispatcher)
+
+        advanceUntilIdle()
+
+        searches shouldBe 1
+        model.state.value.allSearched shouldBe true
     }
 
     @Test
@@ -360,6 +379,24 @@ class EntryMigrationListViewModelTest {
         }
 
     @Test
+    fun `confirming a row previews and migrates only that pair`() = runTest(virtualDispatchers(dispatcher)) {
+        val model = model(listOf(entry(1), entry(2)))
+        advanceUntilIdle()
+        model.acceptAll()
+        model.showConfirm(replace = true, single = EntryId.Manga(2))
+        advanceUntilIdle()
+
+        val dialog = model.state.value.dialog.shouldBeInstanceOf<EntryMigrationListViewModel.Dialog.Confirm>()
+        dialog.count shouldBe 1
+        dialog.preview.single().getOrThrow() shouldBe MigrationChapterPreview(1, 0)
+        model.commit(replace = true, flags = setOf(MigrationDataFlag.CHAPTER))
+        advanceUntilIdle()
+
+        model.state.value.rows.single().entry.id shouldBe EntryId.Manga(1)
+        model.state.value.dialog.shouldBeNull()
+    }
+
+    @Test
     fun `a clean batch migrates every accepted row and finishes the screen`() = runTest(dispatcher.scheduler) {
         val model = model(listOf(entry(1), entry(2)))
         advanceUntilIdle()
@@ -388,6 +425,22 @@ class EntryMigrationListViewModelTest {
             // kept its target and cannot be un-accepted mid-commit, so it is still committable and a
             // retry has something to run.
             model.state.value.committableCount shouldBe 1
+        }
+
+    @Test
+    fun `a source that times out during a batch fails its own row and the rest are moved`() =
+        runTest(dispatcher.scheduler) {
+            val adapter = FakeMigrationFlowAdapter(listOf(entry(1), entry(2)), beforeMigrate = {
+                if (it.id == EntryId.Manga(1)) withTimeout(1) { awaitCancellation() }
+            })
+            val model = EntryMigrationListViewModel(listOf(1L, 2L), adapter, extraQuery = null, io = dispatcher)
+            advanceUntilIdle()
+
+            model.acceptAll()
+            model.commit(replace = true, flags = emptySet())
+            advanceUntilIdle()
+
+            adapter.migrated shouldBe listOf(EntryId.Manga(2))
         }
 
     @Test
@@ -622,6 +675,29 @@ class EntryMigrationListViewModelTest {
         model.toggleAccept(EntryId.Manga(1))
         model.state.value.committableCount shouldBe 0
     }
+
+    @Test
+    fun `a pick that finishes while the batch is running cannot replace the previewed target`() =
+        runTest(dispatcher.scheduler) {
+            val entries = listOf(entry(1), entry(2))
+            val adapter = FakeMigrationFlowAdapter(entries, blockOn = EntryId.Manga(1))
+            val model = EntryMigrationListViewModel(listOf(1L, 2L), adapter, io = dispatcher)
+            advanceUntilIdle()
+            model.acceptAll()
+            model.showConfirm(replace = true)
+            advanceUntilIdle()
+            model.commit(replace = true, flags = setOf(MigrationDataFlag.CHAPTER))
+            advanceUntilIdle()
+
+            val replacement = adapter.candidates(entry(2), "different", "target").single().copy(key = "replacement")
+            model.pick(EntryId.Manga(2), replacement)
+            advanceUntilIdle()
+            adapter.blocked.complete(Unit)
+            advanceUntilIdle()
+
+            adapter.migrated shouldBe listOf(EntryId.Manga(1))
+            model.state.value.rows.single().acceptance.value.candidate shouldBe replacement
+        }
 
     @Test
     fun `a row skipped while the batch works ahead of it is not migrated`() = runTest(dispatcher.scheduler) {

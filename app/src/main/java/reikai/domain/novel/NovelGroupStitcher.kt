@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.byChapterId
@@ -12,6 +13,7 @@ import reikai.domain.chapter.loadedMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
+import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupStitcher
@@ -19,9 +21,12 @@ import reikai.domain.merge.RankedMember
 import reikai.domain.merge.TrackedNumbers
 import reikai.domain.merge.rankingStamps
 import reikai.domain.merge.storedUnitsOf
+import reikai.domain.merge.trackedEdition
 import reikai.domain.merge.withCopyMarks
 import reikai.domain.merge.withCorrections
+import reikai.domain.merge.withLanguages
 import reikai.domain.novel.model.NovelChapter
+import reikai.novel.source.NovelSourceManager
 
 /**
  * The novel half of keeping a merge group's stored stitch current. Twin of
@@ -41,12 +46,14 @@ class NovelGroupStitcher(
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
     private val chapterNumberOverrides: ChapterNumberOverrideRepository,
     private val copyMarks: ChapterCopyMarkRepository,
+    private val sourceManager: NovelSourceManager,
 ) : MergedGroupStitcher {
 
     override val contentType = ContentType.NOVELS
 
     override suspend fun stitch(groupId: Long): GroupStitch {
         val group = load(groupId) ?: return GroupStitch(emptyList(), emptyMap())
+        val languages = languagesOf(group.sourceIdByNovel.values)
         val merged = NovelChapterAggregation.merge(
             group.chaptersByNovel,
             group.sourceIdByNovel,
@@ -55,6 +62,7 @@ class NovelGroupStitcher(
             group.corrections,
             copyMarks.loadedMarks(StoredType.NOVELS, group.chaptersByNovel.keys)
                 .byChapterId(group.chaptersByNovel.values.flatten(), { it.novelId }, { it.url }, { it.id }),
+            sourceLanguages = group.sourceIdByNovel.mapValues { languages.getValue(it.value) },
         )
         val units = storedUnitsOf(
             chapters = group.chaptersByNovel.values.flatten(),
@@ -68,7 +76,11 @@ class NovelGroupStitcher(
         return GroupStitch(units, recognizedCounts = emptyMap())
     }
 
-    override suspend fun trackedNumbers(groupId: Long): TrackedNumbers {
+    override suspend fun trackedNumbers(
+        groupId: Long,
+        stitch: List<ChapterUnit>,
+        wasRead: Set<Long>,
+    ): TrackedNumbers {
         val group = load(groupId) ?: return TrackedNumbers()
         val trunk = NovelChapterAggregation.ranking.walkOrder(
             group.chaptersByNovel,
@@ -76,12 +88,26 @@ class NovelGroupStitcher(
             reikaiLibraryPreferences.preferredNovelSources.get(),
             group.memberRanking,
         ).firstOrNull()?.memberId
-        val corrected = group.chaptersByNovel.values
-            .flatMap { NovelChapterAggregation.carriedCorrections(it, group.corrections).entries }
-            .mapNotNull { (id, number) -> number?.let { id to it } }.toMap()
-        return TrackedNumbers(
-            group.chaptersByNovel[trunk].orEmpty().associate { it.id to (corrected[it.id] ?: it.chapterNumber) },
-            corrected,
+        val chapters = group.chaptersByNovel[trunk].orEmpty()
+        val corrected = buildMap<Long, Double?> {
+            group.chaptersByNovel.values.forEach {
+                putAll(NovelChapterAggregation.carriedCorrections(it, group.corrections))
+            }
+        }
+        val marks = copyMarks.loadedMarks(StoredType.NOVELS)
+        val languages = languagesOf(group.sourceIdByNovel.values)
+        return trackedEdition(
+            chapters,
+            group.chaptersByNovel.values,
+            stitch,
+            NovelChapter::id,
+            NovelChapter::sourceOrder,
+            { marks[it.novelId]?.get(it.url) },
+            NovelChapter::name,
+            // An explicit null means another chapter took this position.
+            { corrected.getOrDefault(it.id, it.chapterNumber) ?: -1.0 },
+            { languages.getValue(group.sourceIdByNovel.getValue(it.novelId)).resolve(it.match) },
+            { it.read || it.id in wasRead },
         )
     }
 
@@ -101,9 +127,13 @@ class NovelGroupStitcher(
         val ids = members.map { it.memberId }
         val corrections = chapterNumberOverrides.getByOwners(StoredType.NOVELS, ids)
         return rankingStamps(members, reikaiLibraryPreferences.preferredNovelSources.get())
+            .withLanguages(members, languagesOf(members.map { it.sourceId }))
             .withCopyMarks(members, marksOf(ids))
             .withCorrections(members, corrections)
     }
+
+    private suspend fun languagesOf(ids: Collection<String>) =
+        ids.distinct().associateWith { ChapterLanguage(sourceManager.langOf(it)) }
 
     private class Inputs(
         val chaptersByNovel: Map<Long, List<NovelChapter>>,

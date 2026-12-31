@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.coil.newDecoder
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
@@ -64,6 +66,7 @@ import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.MobileRotate
 import mihon.icons.materialsymbols.rounded.Save
 import mihon.icons.materialsymbols.rounded.Share
+import reikai.presentation.reader.GpuAvailability
 import reikai.presentation.reader.WidePageShape
 import reikai.presentation.reader.reshapePixels
 import reikai.presentation.reader.rotationDegrees
@@ -88,10 +91,15 @@ fun PictureViewerDialog(
     canRotate: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    // Reading the graph in the composable body mirrors upstream's MangaCoverDialog, so this stays
-    // diffable on a sync.
-    val useNewRenderer = LocalContext.current.appGraph.basePreferences.highQualityRenderer.get()
+    val context = LocalContext.current
+    val preference = remember(context) { context.appGraph.basePreferences.highQualityRenderer }
+    var useNewRenderer by remember(picture) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(picture) {
+        useNewRenderer = preference.get() && GpuAvailability.ready()
+        if (useNewRenderer == true) GpuAvailability.lost.collect { if (it) useNewRenderer = false }
+    }
     val view = LocalView.current
+    val savePicture = rememberPictureSave()
     var turned by remember(picture) { mutableStateOf(false) }
 
     Dialog(
@@ -136,7 +144,7 @@ fun PictureViewerDialog(
                                 AppBar.Action(
                                     title = stringResource(MR.strings.action_save),
                                     icon = MaterialSymbols.Rounded.Save,
-                                    onClick = onSaveClick,
+                                    onClick = { savePicture(onSaveClick) },
                                 ),
                             ),
                         )
@@ -145,7 +153,8 @@ fun PictureViewerDialog(
                 }
             },
         ) { contentPadding ->
-            if (useNewRenderer) {
+            if (useNewRenderer == null) return@Scaffold
+            if (useNewRenderer == true) {
                 // The viewer is laid out inside the bars rather than over them, and the page
                 // is fitted to that box whenever it changes, so a fold or a rotation re-fits instead
                 // of keeping a scale measured for the old window. The library has no fit of its own,
@@ -153,11 +162,21 @@ fun PictureViewerDialog(
                 val dismiss by rememberUpdatedState(onDismissRequest)
                 // The viewer takes every touch, so a tap on the picture or around it closes here, as the old view's does.
                 val state = remember { ImageViewerState().apply { onTap = { dismiss() } } }
-                var page by remember { mutableStateOf<ImagePage?>(null) }
                 var boxSize by remember { mutableStateOf(IntSize.Zero) }
+
+                DisposableEffect(state) {
+                    state.onRenderUnavailable = { reason ->
+                        if (GpuAvailability.shouldFallBack(reason)) useNewRenderer = false
+                    }
+                    onDispose {
+                        state.onRenderUnavailable = null
+                        state.replacePicture(null)
+                    }
+                }
 
                 // The viewer draws on its own surface, which a layout rotation cannot turn, so the pixels turn.
                 LaunchedEffect(picture, turned) {
+                    val rotate = turned
                     val request = ImageRequest.Builder(view.context)
                         .data(picture)
                         .size(Size.ORIGINAL)
@@ -166,63 +185,31 @@ fun PictureViewerDialog(
                         .build()
                     val result = view.context.imageLoader.execute(request) as? SuccessResult ?: return@LaunchedEffect
                     val res = result.image as? ImageDecoder.DecodeResultImage ?: return@LaunchedEffect
-                    // Held, then freed, around the upload: its buffer alone doesn't keep
-                    // the frame's native pixels alive.
-                    page = res.frame.use {
-                        withContext(Dispatchers.Default) {
-                            // The reader's Rotate to fit turn, so the gain map turns with the picture.
-                            val shape = if (turned) {
-                                WidePageShape.Rotated(rotationDegrees(invert = false))
-                            } else {
-                                WidePageShape.Whole
+                    // Cancellation can discard the return value on the way back to Main.
+                    var pending: ImagePage? = null
+                    try {
+                        val fresh = res.frame.use {
+                            withContext(Dispatchers.Default) {
+                                res.viewerPage(rotate).also { pending = it }
                             }
-                            val shown = reshapePixels(res.image, res.width, res.height, if (res.isHdr) 8 else 4, shape)
-                            ImagePage.ImageSingle(
-                                Image(
-                                    shown.pixels,
-                                    shown.width,
-                                    shown.height,
-                                    createMipMaps = true,
-                                    backgroundColor = 0,
-                                    hdr = res.isHdr,
-                                    hdrHeadroom = res.hdrHeadroom,
-                                    gainmap = res.gainmap?.let {
-                                        val map = reshapePixels(it.pixels, it.width, it.height, it.channels, shape)
-                                        GainmapInput(
-                                            pixels = map.pixels,
-                                            width = map.width,
-                                            height = map.height,
-                                            channels = it.channels,
-                                            gamma = it.gamma,
-                                            minContentBoost = it.minContentBoost,
-                                            maxContentBoost = it.maxContentBoost,
-                                            offsetSdr = it.offsetSdr,
-                                            offsetHdr = it.offsetHdr,
-                                        )
-                                    },
-                                ),
-                            )
                         }
+                        fresh.fitPicture(boxSize)
+                        state.replacePicture(fresh)
+                        pending = null
+                        state.invalidate()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: IllegalStateException) {
+                        if (GpuAvailability.ready()) throw e
+                        useNewRenderer = false
+                    } finally {
+                        pending?.cleanup()
                     }
                 }
 
-                LaunchedEffect(page, boxSize) {
-                    val loaded = page ?: return@LaunchedEffect
-                    if (boxSize.width > 0 && boxSize.height > 0 &&
-                        loaded.trimWidth > 0 && loaded.trimHeight > 0
-                    ) {
-                        val fit = minOf(
-                            boxSize.width.toFloat() / loaded.trimWidth,
-                            boxSize.height.toFloat() / loaded.trimHeight,
-                        )
-                        // webgpuviewer 38 dropped the nullable homeScaleOverride that used to
-                        // suppress the library's own fit, so the current scale is applied here
-                        // too, the way the reader's viewer pairs the two.
-                        loaded.homeScale = fit
-                        loaded.scale = fit
-                        loaded.minScale = minOf(loaded.minScale, fit)
-                    }
-                    state.fetchPage = { index -> loaded.takeIf { index == 0 } }
+                LaunchedEffect(boxSize) {
+                    val loaded = state.fetchPage?.invoke(0) ?: return@LaunchedEffect
+                    loaded.fitPicture(boxSize)
                     state.invalidate()
                 }
 
@@ -255,6 +242,10 @@ fun PictureViewerDialog(
                             clipChildren = false
                         }
                     },
+                    onRelease = { view ->
+                        load[0]?.dispose()
+                        view.recycle()
+                    },
                     update = { view ->
                         val turn = turned
                         val request = ImageRequest.Builder(view.context)
@@ -285,6 +276,65 @@ fun PictureViewerDialog(
                 )
             }
         }
+    }
+}
+
+// A dialog owns its single page. The viewer itself allows borrowed pages and only frees its surface and tiles.
+internal fun ImageViewerState.replacePicture(page: ImagePage?) {
+    val previous = fetchPage?.invoke(0)
+    fetchPage = page?.let { loaded -> { index -> loaded.takeIf { index == 0 } } }
+    previous?.cleanup()
+}
+
+private suspend fun ImageDecoder.DecodeResultImage.viewerPage(turned: Boolean): ImagePage {
+    // The reader's Rotate to fit turn, so the gain map turns with the picture.
+    val shape = if (turned) {
+        WidePageShape.Rotated(rotationDegrees(invert = false))
+    } else {
+        WidePageShape.Whole
+    }
+    val shown = reshapePixels(image, width, height, if (isHdr) 8 else 4, shape)
+    return ImagePage.ImageSingle(
+        Image(
+            shown.pixels,
+            shown.width,
+            shown.height,
+            createMipMaps = true,
+            backgroundColor = 0,
+            hdr = isHdr,
+            hdrHeadroom = hdrHeadroom,
+            gainmap = gainmap?.let {
+                val map = reshapePixels(it.pixels, it.width, it.height, it.channels, shape)
+                GainmapInput(
+                    pixels = map.pixels,
+                    width = map.width,
+                    height = map.height,
+                    channels = it.channels,
+                    gamma = it.gamma,
+                    minContentBoost = it.minContentBoost,
+                    maxContentBoost = it.maxContentBoost,
+                    offsetSdr = it.offsetSdr,
+                    offsetHdr = it.offsetHdr,
+                )
+            },
+        ),
+    )
+}
+
+private fun ImagePage.fitPicture(boxSize: IntSize) {
+    if (boxSize.width > 0 && boxSize.height > 0 &&
+        trimWidth > 0 && trimHeight > 0
+    ) {
+        val fit = minOf(
+            boxSize.width.toFloat() / trimWidth,
+            boxSize.height.toFloat() / trimHeight,
+        )
+        // webgpuviewer 38 dropped the nullable homeScaleOverride that used to
+        // suppress the library's own fit, so the current scale is applied here
+        // too, the way the reader's viewer pairs the two.
+        homeScale = fit
+        scale = fit
+        minScale = minOf(minScale, fit)
     }
 }
 

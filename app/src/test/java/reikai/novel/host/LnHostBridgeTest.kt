@@ -3,6 +3,8 @@ package reikai.novel.host
 import com.sun.net.httpserver.HttpServer
 import eu.kanade.tachiyomi.network.HttpException
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.mockk
 import kotlinx.serialization.json.contentOrNull
@@ -116,17 +118,37 @@ class LnHostBridgeTest {
     }
 
     @Test
-    fun `a failed fetch is logged without its query or fragment`() {
+    fun `a failed fetch records the failure site without the chapter address or exception messages`() {
+        val url = "https://example.org/private-chapter?q=private-query#private-fragment"
+        val failure = IOException("private-message", IllegalStateException("private-cause"))
         val failing = LnHostBridge(
             preferenceStore = mockk(relaxed = true),
-            client = OkHttpClient.Builder().addInterceptor { throw IOException("offline") }.build(),
+            client = OkHttpClient.Builder().addInterceptor { throw failure }.build(),
         ) { "agent" }
+        var reported: Throwable? = null
 
         val logged = messagesLogged {
-            val _ = failing.runFetch("https://example.org/search?q=private+terms&token=abc#top", "{}") {}
-        }
+            val _ = failing.runFetch(url, "{}") { reported = it }
+        }.joinToString()
 
-        logged.single { it.startsWith("fetch(") }.lines().first() shouldBe "fetch(https://example.org/search) failed"
+        reported shouldBe failure
+        logged shouldNotContain "private-"
+        logged shouldContain "IOException"
+        logged shouldContain "IllegalStateException"
+        logged shouldContain "LnHostBridgeTest"
+    }
+
+    @Test
+    fun `a plugin cannot copy a chapter address into the crash log through the console`() {
+        val logged = messagesLogged { bridge.log("error", "https://example.org/private-chapter") }
+
+        logged.single() shouldNotContain "private-chapter"
+    }
+
+    @Test
+    fun `the runtime's own message reaches the log whole`() {
+        messagesLogged { bridge.logRuntime("info", "loaded plugin novelbin v1.2.3") } shouldBe
+            listOf("loaded plugin novelbin v1.2.3")
     }
 
     /**

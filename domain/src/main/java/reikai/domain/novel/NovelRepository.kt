@@ -82,6 +82,7 @@ interface NovelRepository {
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
         seriesMerging: Boolean,
+        hideExcludedScanlators: Boolean = false,
     ): Flow<List<NovelUpdateWithRelations>>
 
     /** The library by source and url, for the browse, search and feed lists; silent on a write outside it. */

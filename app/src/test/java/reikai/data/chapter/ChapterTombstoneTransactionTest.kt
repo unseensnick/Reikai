@@ -66,6 +66,7 @@ class ChapterTombstoneTransactionTest(private val type: StoredType) {
         }
 
         (count(chapterTable) to count(tombstoneTable)) shouldBe (1L to 0L)
+        (count(references) to count("${tombstoneTable}_key")) shouldBe (1L to 0L)
     }
 
     @Test
@@ -77,8 +78,16 @@ class ChapterTombstoneTransactionTest(private val type: StoredType) {
         }
 
         (count(chapterTable) to count(tombstoneTable)) shouldBe (0L to 1L)
+        (count(references) to count("${tombstoneTable}_key")) shouldBe (0L to 1L)
     }
 
+    private val references get() = if (type ==
+        StoredType.NOVELS
+    ) {
+        "novel_release_reference"
+    } else {
+        "manga_release_reference"
+    }
     private val chapterTable get() = if (type == StoredType.NOVELS) "novel_chapters" else "chapter"
     private val tombstoneTable get() = if (type ==
         StoredType.NOVELS
@@ -115,6 +124,7 @@ class ChapterTombstoneTransactionTest(private val type: StoredType) {
                     "($CHAPTER, $OWNER, 'Series/c1', 'c1', 1.0, 0, '{}', 1, 0, 0, 0)",
             )
         }
+        exec("INSERT INTO $references(chapter_id, release_key) VALUES ($CHAPTER, 'held')")
         return CHAPTER
     }
 

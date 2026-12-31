@@ -1,8 +1,10 @@
 package eu.kanade.domain.manga.interactor
 
 import dev.zacsweers.metro.Inject
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.domain.entry.EntryId // RK
 import reikai.domain.library.libraryMembershipChanged // RK
@@ -34,9 +36,9 @@ class UpdateManga(
     @IgnorableReturnValue
     suspend fun awaitUpdateFetchInterval(
         manga: Manga,
-        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+        timeZone: TimeZone = TimeZoneContext.System.currentTimeZone(),
         dateTime: LocalDateTime = Clock.System.now().toLocalDateTime(timeZone),
-        window: ClosedRange<Instant>? = fetchInterval.getWindow(dateTime.date, timeZone),
+        window: ClosedRange<LocalDate>? = fetchInterval.getWindow(dateTime.date),
     ): Boolean {
         return mangaRepository.update(
             fetchInterval.withFetchInterval(manga, dateTime, timeZone, window),
@@ -51,7 +53,7 @@ class UpdateManga(
         manga: Manga,
         timeZone: TimeZone,
         dateTime: LocalDateTime,
-        window: ClosedRange<Instant>?,
+        window: ClosedRange<LocalDate>?,
         foundRelease: Boolean,
     ): Boolean {
         return mangaRepository.update(

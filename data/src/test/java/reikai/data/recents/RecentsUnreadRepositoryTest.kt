@@ -12,7 +12,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.merge.MergeGroupRepositoryImpl
@@ -25,7 +24,7 @@ import tachiyomi.data.Novels
 /**
  * The recents surface's chapter-side reads, over a real schema. The write signal is what drops a
  * resolved continue-reading target, so it has to hear every table a target is read from: the chapter
- * rows, the entry, the group membership and the stitch a merged row resolves over, and on manga the
+ * rows, the entry, the group membership and the stitch a merged row resolves over, and the
  * excluded scanlators. Pinned once over both content types.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -122,17 +121,12 @@ class RecentsUnreadRepositoryTest {
         unread(probe) shouldBe setOf(1L)
     }
 
-    /** Novels offer no scanlator filter, so this rule has no novel case. */
-    @Test
-    fun `a manga whose only unread chapter is by an excluded scanlator has nothing left`() = runTest {
-        val manga = unreadProbes().first()
-        seed(
-            manga.entry(1, true),
-            manga.chapter(10, 1, false, "hidden"),
-            "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, 'hidden')",
-        )
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unreadProbes")
+    fun `an entry whose only unread chapter has an excluded credit has nothing left`(probe: UnreadProbe) = runTest {
+        seed(probe.entry(1, true), probe.chapter(10, 1, false, "hidden"), probe.exclude)
 
-        unread(manga) shouldBe emptySet()
+        unread(probe) shouldBe emptySet()
     }
 
     /** How many times [probe]'s signal fired, counting the one it sends on collection, across [write]. */
@@ -173,10 +167,10 @@ class RecentsUnreadRepositoryTest {
         signalsAcross(probe, probe.writeMembership) shouldBe 2
     }
 
-    /** Novels offer no scanlator filter, so this input has no novel case. */
-    @Test
-    fun `an excluded scanlator write reaches the manga signal`() = runTest {
-        signalsAcross(writeProbes().first()) { it.excluded_scanlatorQueries.insert(99L, "hidden") } shouldBe 2
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("writeProbes")
+    fun `an excluded scanlator write reaches the signal`(probe: TargetWriteProbe) = runTest {
+        signalsAcross(probe, probe.writeExclusion) shouldBe 2
     }
 
     companion object {
@@ -196,6 +190,7 @@ class RecentsUnreadRepositoryTest {
                         "'t', 0, 0, 0, 0, 0, CASE WHEN ${favorite.toSql()} = 1 THEN 0 END, 0, 0, '', " +
                         "'{}')"
                 },
+                exclude = "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, 'hidden')",
                 chapter = { id, entryId, read, scanlator ->
                     val scanlatorSql = scanlator?.let { "'$it'" } ?: "NULL"
                     "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, " +
@@ -218,10 +213,12 @@ class RecentsUnreadRepositoryTest {
                         "favorite_at) VALUES ($id, 'src', 'n-$id', 't', 0, 0, 0, " +
                         "CASE WHEN ${favorite.toSql()} = 1 THEN 0 END)"
                 },
-                chapter = { id, entryId, read, _ ->
+                exclude = "INSERT INTO novel_excluded_scanlator(novel_id, scanlator) VALUES (1, 'hidden')",
+                chapter = { id, entryId, read, scanlator ->
+                    val scanlatorSql = scanlator?.let { "'$it'" } ?: "NULL"
                     "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
-                        "chapter_number, source_order, date_fetch, date_upload) " +
-                        "VALUES ($id, $entryId, 'c-$id', 'n', ${read.toSql()}, 0, 0, 1.0, 0, 0, 0)"
+                        "chapter_number, source_order, date_fetch, date_upload, scanlator) " +
+                        "VALUES ($id, $entryId, 'c-$id', 'n', ${read.toSql()}, 0, 0, 1.0, 0, 0, 0, $scanlatorSql)"
                 },
                 unit = { chapterId, groupId, unit ->
                     "INSERT INTO merged_novel_chapter_unit(chapter_id, group_id, unit, copy_order, derived_name, " +
@@ -235,6 +232,7 @@ class RecentsUnreadRepositoryTest {
             TargetWriteProbe(
                 label = "manga",
                 signal = { it.mangaTargetWrites() },
+                writeExclusion = { it.excluded_scanlatorQueries.insert(99L, "hidden") },
                 writeChapter = { it.chapterQueries.removeChaptersWithIds(listOf(99L)) },
                 writeStitch = { it.merged_chapter_unitQueries.deleteGroup(99L) },
                 writeEntry = { it.mangaQueries.resetViewerFlags() },
@@ -243,6 +241,7 @@ class RecentsUnreadRepositoryTest {
             TargetWriteProbe(
                 label = "novels",
                 signal = { it.novelTargetWrites() },
+                writeExclusion = { it.novel_excluded_scanlatorQueries.insert(99L, "hidden") },
                 writeChapter = { it.novel_chaptersQueries.delete(99L) },
                 writeStitch = { it.merged_chapter_unitQueries.deleteNovelGroup(99L) },
                 writeEntry = { it.novelsQueries.setGenre(null, 99L) },
@@ -258,7 +257,7 @@ class UnreadProbe(
     val type: ContentType,
     val unread: (RecentsUnreadRepository, Boolean) -> Flow<Set<Long>>,
     val entry: (id: Long, favorite: Boolean) -> String,
-    /** The scanlator is ignored on novels, which have none. */
+    val exclude: String,
     val chapter: (id: Long, entryId: Long, read: Boolean, scanlator: String?) -> String,
     val unit: (chapterId: Long, groupId: Long, unit: Int) -> String,
 ) {
@@ -269,6 +268,7 @@ class UnreadProbe(
 class TargetWriteProbe(
     private val label: String,
     val signal: (RecentsUnreadRepository) -> Flow<Unit>,
+    val writeExclusion: suspend (Database) -> Unit,
     val writeChapter: suspend (Database) -> Unit,
     val writeStitch: suspend (Database) -> Unit,
     val writeEntry: suspend (Database) -> Unit,

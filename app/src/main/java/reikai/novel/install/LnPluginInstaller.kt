@@ -195,7 +195,7 @@ class LnPluginInstaller(
         rememberSeenSources(mapOf(canonical to source))
         staleUrls.forEach { val _ = loader.delete(it) }
 
-        logcat(LogPriority.INFO) { "installed plugin ${info.id} from $canonical" }
+        logcat(LogPriority.INFO) { "installed plugin ${info.id} from ${loggableUrl(canonical)}" }
         return source
     }
 
@@ -295,7 +295,7 @@ class LnPluginInstaller(
     private suspend fun refreshStylesheet(pluginUrl: String, cssUrl: String?): NovelChapterStylesheet? {
         val css = cssUrl?.let {
             runCatchingCancellable { loader.download(it) }.getOrElse { e ->
-                logcat(LogPriority.WARN, e) { "plugin stylesheet download failed: $it" }
+                logcat(LogPriority.WARN, e) { "plugin stylesheet download failed: ${loggableUrl(it)}" }
                 return loader.installedStylesheet(pluginUrl)?.let(::NovelChapterStylesheet)
             }
         }

@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,6 +65,8 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.clickableNoIndication
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+
+private const val ALT_TITLES_SHOWN = 2
 
 /**
  * Content-agnostic header data for the shared [EntryInfoBox]. [coverModel] is a coil model (a `Manga`
@@ -347,13 +352,17 @@ private fun ColumnScope.EntryContentInfo(
     )
 
     if (header.altTitles.isNotEmpty()) {
+        // A source can give a dozen, which would push the page off a phone's first screen
+        var showAll by rememberSaveable { mutableStateOf(false) }
+        val folded = header.altTitles.size > ALT_TITLES_SHOWN && !showAll
+        val shown = if (folded) header.altTitles.take(ALT_TITLES_SHOWN) else header.altTitles
         FlowRow(
             modifier = Modifier.secondaryItemAlpha(),
             horizontalArrangement = if (textAlign == TextAlign.Center) Arrangement.Center else Arrangement.Start,
         ) {
             ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                 Text(text = stringResource(MR.strings.alt_titles) + ": ")
-                header.altTitles.forEachIndexed { index, alt ->
+                shown.forEachIndexed { index, alt ->
                     if (index > 0) DotSeparatorText()
                     Text(
                         text = alt,
@@ -365,6 +374,20 @@ private fun ColumnScope.EntryContentInfo(
                             },
                             onClick = { onGlobalSearch(alt) },
                         ),
+                        maxLines = if (folded) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (header.altTitles.size > ALT_TITLES_SHOWN) {
+                    DotSeparatorText()
+                    val less = stringResource(MR.strings.manga_info_collapse)
+                    val more = stringResource(MR.strings.manga_info_expand)
+                    Text(
+                        text = if (folded) "+${header.altTitles.size - ALT_TITLES_SHOWN}" else less,
+                        modifier = Modifier
+                            .clickableNoIndication { showAll = !showAll }
+                            .semantics { contentDescription = if (folded) more else less },
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }

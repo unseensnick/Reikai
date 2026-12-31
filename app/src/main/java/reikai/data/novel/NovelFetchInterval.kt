@@ -1,7 +1,9 @@
 package reikai.data.novel
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.domain.library.ChapterDates
 import reikai.domain.library.ReleaseInterval
@@ -14,16 +16,17 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
- * Predicts when [novel] is next due from all of its [chapters] and stores it, the novel side of manga's
- * `UpdateManga.awaitUpdateFetchInterval`. An interval the user set is kept, and then [chapters] is never
- * read; no [window] means today's. [foundRelease] is whether the sync that led here found new chapters.
+ * Predicts when [novel] is next due from its [chapters], less any group the reader hides, and stores it: the
+ * novel side of manga's `UpdateManga.awaitUpdateFetchInterval`. An interval the user set is kept, and then
+ * [chapters] is never read; no [window] means today's. [foundRelease] is whether the sync that led here found
+ * new chapters.
  */
 suspend fun updateNovelFetchInterval(
     novel: Novel,
     chapters: suspend () -> List<NovelChapter>,
     novelRepository: NovelRepository,
-    window: ClosedRange<Instant>? = null,
-    zone: TimeZone = TimeZone.currentSystemDefault(),
+    window: ClosedRange<LocalDate>? = null,
+    zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
 ) {
@@ -37,12 +40,12 @@ suspend fun updateNovelFetchInterval(
 suspend fun novelFetchInterval(
     novel: Novel,
     chapters: suspend () -> List<NovelChapter>,
-    window: ClosedRange<Instant>? = null,
-    zone: TimeZone = TimeZone.currentSystemDefault(),
+    window: ClosedRange<LocalDate>? = null,
+    zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
 ): NovelUpdate {
-    val currentWindow = ReleaseInterval.windowOrToday(window, now.date, zone)
+    val currentWindow = ReleaseInterval.windowOrToday(window, now.date)
     val (interval, nextUpdate) = ReleaseInterval.predict(
         novel.fetchInterval,
         novel.nextUpdate,
@@ -73,12 +76,12 @@ suspend fun predictNovelFetchInterval(
     manualFetch: Boolean,
     novelChapterRepository: NovelChapterRepository,
     novelRepository: NovelRepository,
-    window: ClosedRange<Instant>? = null,
+    window: ClosedRange<LocalDate>? = null,
 ) {
     if (listChanged || ReleaseInterval.needsPrediction(manualFetch, novel.fetchInterval, novel.nextUpdate, window)) {
         updateNovelFetchInterval(
             novel,
-            { novelChapterRepository.getByNovelId(novel.id) },
+            { novelChapterRepository.getByNovelId(novel.id, applyScanlatorFilter = true) },
             novelRepository,
             window,
             foundRelease = foundRelease,
@@ -90,5 +93,5 @@ suspend fun predictNovelFetchInterval(
  * When this novel is next due, or null once it is completed: twin of `Manga.expectedNextUpdate`, pinned by
  * EntryUpdateTwinsConformanceTest.
  */
-fun Novel.expectedNextUpdate(): Instant? =
+fun Novel.expectedNextUpdate(): LocalDate? =
     nextUpdate?.takeIf { status != NovelStatusCode.COMPLETED.toLong() }

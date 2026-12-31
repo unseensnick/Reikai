@@ -24,20 +24,22 @@ class NovelChapterTextCache(
     /** Null when the chapter was never fetched, was evicted, or its entry cannot be read. */
     suspend fun get(chapter: NovelChapter): CachedChapterText? = runCatchingCancellable {
         chapterCache.getText(key(chapter))?.let { json.decodeFromString<CachedChapterText>(it) }
-    }.onFailure { logcat(LogPriority.WARN, it) { "Failed to read cached novel chapter text" } }.getOrNull()
+    }.onFailure {
+        logcat(LogPriority.WARN) { "Failed to read cached novel chapter text: ${it.javaClass.simpleName}" }
+    }.getOrNull()
 
     /** A failed write costs only the next open's speed, so it is logged rather than failing the read. */
     suspend fun put(chapter: NovelChapter, text: CachedChapterText) {
         runCatchingCancellable { chapterCache.putText(key(chapter), json.encodeToString(text)) }
-            .onFailure { logcat(LogPriority.WARN, it) { "Failed to cache novel chapter text" } }
+            .onFailure { logcat(LogPriority.WARN) { "Failed to cache novel chapter text: ${it.javaClass.simpleName}" } }
     }
 
     suspend fun remove(chapter: NovelChapter) {
         chapterCache.removeText(key(chapter))
     }
 
-    // The slash after the id keeps novel 1's path "2/ch" and novel 12's "/ch" apart.
-    private fun key(chapter: NovelChapter) = "${chapter.novelId}/${chapter.url}"
+    // The row's id too: a source can give a new chapter the link of one read last week.
+    private fun key(chapter: NovelChapter) = "${chapter.novelId}/${chapter.id}/${chapter.url}"
 }
 
 /** [baseUrl] is the source site the text's relative links resolve against. */

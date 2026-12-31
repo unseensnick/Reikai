@@ -2,10 +2,12 @@ package reikai.domain.track
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 /** What binding a tracker to an entry pushes from local reading, for manga and novels alike. */
@@ -17,7 +19,7 @@ class BindBackfillTest {
     private suspend fun backfill(
         chapters: List<BindChapter>,
         lastChapterRead: Double = 0.0,
-        startDate: Instant? = null,
+        startDate: TrackDate? = null,
         readAts: List<Instant?> = listOf(firstReadAt),
     ) = bindBackfill(chapters, lastChapterRead, startDate) { readAts }
 
@@ -28,7 +30,7 @@ class BindBackfillTest {
 
     @Test
     fun `a start date the tracker already has is never overwritten`() = runTest {
-        backfill(listOf(BindChapter(1.0, read = true)), startDate = Instant.fromEpochMilliseconds(1_000L))
+        backfill(listOf(BindChapter(1.0, read = true)), startDate = TrackDate.Day(LocalDate(1970, 1, 1)))
             .startDate shouldBe null
     }
 
@@ -49,7 +51,7 @@ class BindBackfillTest {
     }
 
     @Test
-    fun `the last read pushed is the end of the unbroken read run from the start`() = runTest {
+    fun `a completed chapter advances the tracker even across a deliberate gap`() = runTest {
         val chapters = listOf(
             BindChapter(3.0, read = true),
             BindChapter(1.0, read = true),
@@ -58,7 +60,12 @@ class BindBackfillTest {
             BindChapter(5.0, read = true),
         )
 
-        backfill(chapters).lastChapterRead shouldBe 3.0
+        backfill(chapters).lastChapterRead shouldBe 5.0
+    }
+
+    @Test
+    fun `a whole-number setter cannot round a later fraction down to an unread chapter`() = runTest {
+        backfill(listOf(BindChapter(44.0, true), BindChapter(46.5, true))).lastChapterRead shouldBe 44.0
     }
 
     @Test

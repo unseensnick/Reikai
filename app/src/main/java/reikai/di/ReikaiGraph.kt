@@ -19,11 +19,13 @@ import mihon.core.migration.migrations.ChapterNameFoldMigration
 import mihon.core.migration.migrations.MergedDuplicateCarryMigration
 import reikai.data.backup.RestoreReportStore
 import reikai.data.local.LocalFileJournalReplay
+import reikai.data.notification.ChapterNotice
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.task.AppTaskProgress
 import reikai.data.track.TrackerRefreshWorker
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterReview
 import reikai.domain.entry.ResetEntryViewerFlags
 import reikai.domain.extension.ExtensionUpdateCounts
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -69,6 +71,7 @@ import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.FinishedChapters
 import reikai.translate.PaidRequests
 import reikai.translate.TranslationActions
+import reikai.translate.TranslationLinks
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.engine.TranslationEngines
@@ -122,11 +125,14 @@ interface ReikaiGraph {
     val translationPreferences: TranslationPreferences
     val translationEngines: TranslationEngines
     val paidRequests: PaidRequests
+    val chapterNotice: ChapterNotice
     val translationPlanning: TranslationPlanning
     val translationActions: TranslationActions
     val mlKitTranslator: MlKitTranslator
 
     /** The local move kernel, whose translation carries a start replays when a kill cut them off. */
+    val chapterReview: ChapterReview
+    val translationLinks: TranslationLinks
     val localChapterMoves: LocalChapterMoveRepository
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can

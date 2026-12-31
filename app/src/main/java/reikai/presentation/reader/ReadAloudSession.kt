@@ -13,7 +13,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -312,7 +311,9 @@ class ReadAloudSession(
             installer = installer,
             preferences = novelPreferences,
             textCache = chapterTextCache,
-            readDownloaded = { novel, chapter -> downloadManagerProvider().getChapterText(novel, chapter) },
+            readDownloaded = { novel, chapter, fromSource ->
+                downloadManagerProvider().getChapterText(novel, chapter, fromSource)
+            },
             translation = chapterTranslation,
         )
 
@@ -345,7 +346,7 @@ class ReadAloudSession(
         @Volatile var readerView: Pair<Long, Boolean>? = null
 
         /** The time heard of the chapter being spoken, written into History on every pause and chapter end. */
-        val heard = ReadSessionClock()
+        val heard = ReadSessionClock(upsertNovelHistory.activity)
         var heardChapter: Long? = null
 
         /** History's last stamp, which a chapter reached is stamped after: on a tie History may show either. */
@@ -443,13 +444,12 @@ class ReadAloudSession(
         /** Each step of speech: the listening credit, the time heard, and what a reader is shown. */
         private fun record(speech: ReadAloudState) {
             val playing = speech.playback == TtsPlayback.Playing
-            listening = listening.next(playing, speech.progress, nowMs())
-            listening.listened?.let { (chapterId, ms) -> credit(chapterId, ms) }
+            updateListening(playing, speech.progress)
             val chapter = speech.progress?.chapterId
             if (playing && chapter != null) {
                 if (chapter != heardChapter) writeHeard()
                 heardChapter = chapter
-                heard.resume(clock.now())
+                heard.resume()
             } else if (!playing) {
                 writeHeard()
             }
@@ -500,12 +500,9 @@ class ReadAloudSession(
         suspend fun textOf(chapterId: Long, row: NovelChapter): NovelChapterText {
             val fetched = prefetch?.second?.takeIf { prefetched == chapterId || !it.isCompleted }
             if (fetched != null) {
-                val text = try {
-                    runCatchingCancellable { fetched.await() }.getOrNull()
-                } catch (_: TimeoutCancellationException) {
-                    // Its limit began as the chapter before was spoken; the one waiting now gets a fetch of its own
-                    null
-                }
+                // Null when it timed out too: its limit began as the chapter before was spoken, and the one waiting
+                // now gets a fetch of its own
+                val text = runCatchingCancellable { fetched.await() }.getOrNull()
                 // Fetched before the tap that lets it be translated, it is read again
                 if (text != null && prefetched == chapterId && !asked.reopens(chapterId, text.translation)) return text
             }
@@ -526,23 +523,32 @@ class ReadAloudSession(
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */
         fun writeHeard() {
+            val period = upsertNovelHistory.activity.current
             val chapterId = heardChapter ?: return
             val now = clock.now()
-            val duration = heard.take(now)
+            val duration = heard.take(period)
             if (duration <= 0L) return
             lastStamp = now
             appScope.launch {
                 val owner = chapterRepo.getById(chapterId)?.novelId ?: return@launch
                 if (incognito.of(owner)) return@launch
-                upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
-                readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+                period.write {
+                    upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
+                    readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+                }
             }
         }
 
-        fun credit(chapterId: Long, ms: Long) {
+        fun updateListening(playing: Boolean, progress: ReadAloudProgress?) {
+            val period = upsertNovelHistory.activity.current
+            listening = listening.next(playing, progress, nowMs())
+            val (chapterId, elapsed) = listening.listened ?: return
+            val ms = period.remaining(elapsed)
+            if (ms <= 0) return
             appScope.launch {
                 val owner = chapterRepo.getById(chapterId)?.novelId ?: return@launch
-                if (!incognito.of(owner)) paceRepository.addListenedTime(chapterId, ms)
+                if (incognito.of(owner)) return@launch
+                period.write { paceRepository.addListenedTime(chapterId, ms) }
             }
         }
 
@@ -603,6 +609,7 @@ class ReadAloudSession(
             }
 
             override fun movedTo(chapterId: Long) {
+                val period = upsertNovelHistory.activity.current
                 moves.value = ReadAloudMove(series, chapterId)
                 val stampArrival = !readerOf(series, onScreen = true)
                 val arrivedAt = clock.now().let { now -> lastStamp?.let { maxOf(now, it + 1.milliseconds) } ?: now }
@@ -613,7 +620,7 @@ class ReadAloudSession(
                     // History is what a process kill reopens on, so the chapter reached is stamped now when no
                     // reader shows it; with no read time, which the clock writes on the next pause.
                     if (stampArrival && owner != null && !incognito.of(owner)) {
-                        upsertNovelHistory.await(NovelHistoryUpdate(chapterId, arrivedAt, 0L))
+                        period.write { upsertNovelHistory.await(NovelHistoryUpdate(chapterId, arrivedAt, 0L)) }
                     }
                     reached?.let { orderResolver.downloadAhead(it, chapterId, downloadManagerProvider()) }
                 }
@@ -699,9 +706,7 @@ class ReadAloudSession(
         running = null
         session.ended = true
         session.writeHeard()
-        session.listening.next(playing = false, progress = null, nowMs = nowMs()).listened?.let { (chapterId, ms) ->
-            session.credit(chapterId, ms)
-        }
+        session.updateListening(playing = false, progress = null)
         progressSlot.flush()
         progressSlot.releaseSpokenHolds()
         if (!readerOf(session.series, onScreen = false)) {

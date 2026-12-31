@@ -263,7 +263,9 @@ class NovelBrowseViewModel(
     /** Replace the whole draft at once, which restoring a saved search does before applying it. */
     fun setFilterState(filters: NovelFilterState?) = state.update { it.copy(filterDraft = filters) }
 
-    fun resetFilters() = state.update { it.copy(filterDraft = it.source?.filters?.defaultState()) }
+    fun resetFilters() = state.update {
+        it.copy(filterDraft = it.source?.filters?.defaultState(), filterResets = it.filterResets + 1)
+    }
 
     private val suggestionLookup = FilterSuggestionLookup(viewModelScope) { key, query ->
         (state.value.source?.filters as? NovelFilters.LnSchema)?.suggestions?.suggest(key, query).orEmpty()
@@ -324,6 +326,7 @@ data class NovelBrowseState(
     /** Empty for the popular/latest listing, non-empty when a search is active. */
     val query: String = "",
     val filterDraft: NovelFilterState? = null,
+    val filterResets: Int = 0,
     /** The filters the pager last received, written by Apply; null means the source's defaults. */
     val appliedFilters: NovelFilterState? = null,
     /** Whether Apply has run since the last listing switch, which drives the Filter chip.

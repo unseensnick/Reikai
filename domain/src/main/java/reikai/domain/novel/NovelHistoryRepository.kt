@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelHistoryUpdate
 import reikai.domain.novel.model.NovelHistoryWithRelations
+import reikai.domain.readinglog.ReadingActivity
 import tachiyomi.domain.backup.model.RestoredHistory
 import kotlin.time.Instant
 
@@ -15,6 +16,8 @@ import kotlin.time.Instant
  * Pinned by HistoryFeedConformanceTest.
  */
 interface NovelHistoryRepository {
+    val activity: ReadingActivity
+
     /** Empty category lists mean no constraint, matching the manga twin. */
     fun getNovelHistory(
         query: String,

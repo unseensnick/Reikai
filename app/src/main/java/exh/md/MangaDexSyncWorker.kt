@@ -25,7 +25,6 @@ import eu.kanade.tachiyomi.util.system.workManager
 import exh.md.utils.FollowStatus
 import exh.md.utils.MdUtil
 import exh.source.MANGADEX_IDS
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
@@ -44,6 +43,7 @@ import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.source.SourceKey
 import reikai.domain.track.TrackRowLock
 import reikai.presentation.browse.MangaLibraryAdder
+import reikai.util.endsCaller
 import reikai.util.notificationIcon
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -124,9 +124,8 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
             // detail (which titles were skipped/failed) in its expanded view.
             withUIContext { context.toast("${syncTitle(target)} (${buildSummary(target, result)})") }
             Result.success()
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            if (e.endsCaller()) throw e
             logcat(LogPriority.ERROR, e) { "MangaDex sync job failed ($target)" }
             Result.failure()
         } finally {
@@ -255,13 +254,12 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
                     }.getOrThrow().manga
                     // A refused favorite write leaves the follow out of the library, so it reports as failed.
                     if (libraryAdder.addWithoutAsking(local.id) != null) imported++ else failed += name
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: NoChaptersException) {
                     // Benign: nothing to read in the chosen language, so there is nothing to import.
                     skipped += name
                     logcat(LogPriority.DEBUG) { "MangaDex follows sync: skipped ${sManga.title} (no chapters)" }
                 } catch (e: Exception) {
+                    if (e.endsCaller()) throw e
                     failed += name
                     logcat(LogPriority.WARN, e) { "MangaDex follows sync: failed ${sManga.title}" }
                 }

@@ -192,6 +192,7 @@ class DownloaderQueueRestoreTest {
     }
 
     private fun manager(downloader: Downloader) = DownloadManager(
+        fileGuard = reikai.domain.download.openDownloadGuard(),
         context = context,
         provider = provider,
         cache = mockk(relaxed = true),
@@ -211,6 +212,7 @@ class DownloaderQueueRestoreTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         return Downloader(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = provider,

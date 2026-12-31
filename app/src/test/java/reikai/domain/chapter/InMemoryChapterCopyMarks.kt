@@ -34,5 +34,19 @@ class InMemoryChapterCopyMarks : ChapterCopyMarkRepository {
         byType.getValue(type).update { it + (ownerId to (it[ownerId].orEmpty() - urls.toSet())) }
     }
 
+    private val edits = mutableMapOf<Pair<StoredType, Long>, CoverageEdit>()
+
+    override suspend fun coverage(type: StoredType, ownerId: Long, chapterId: Long, url: String): CoverageEdit =
+        edits.getOrPut(type to chapterId) {
+            CoverageEdit(type, ownerId, chapterId, url, "Chapter", chapterId.toString(), null, null, null)
+        }
+
+    override suspend fun setCoverage(expected: CoverageEdit, coverage: ChapterCoverage?): CoverageEdit? {
+        val key = expected.type to expected.chapterId
+        if (edits[key] != expected) return null
+        return expected.copy(origin = "test", revision = (expected.revision ?: 0) + 1, coverage = coverage)
+            .also { edits[key] = it }
+    }
+
     override suspend fun report(type: StoredType) = emptyList<CopyMarkReport>()
 }

@@ -86,6 +86,14 @@
     <string name="chapter_duplicate_show_only">Show only these</string>
     <string name="chapter_duplicate_show_all">Show all</string>
     <string name="chapter_copies">Copies</string>
+    <string name="action_chapter_coverage">Parts and ranges</string>
+    <string name="chapter_coverage_part">Part of a chapter</string>
+    <string name="chapter_coverage_range">Combined chapters</string>
+    <string name="chapter_coverage_first">First chapter number</string>
+    <string name="chapter_coverage_index">Part number</string>
+    <string name="chapter_coverage_count">Total parts</string>
+    <string name="chapter_coverage_saved">Parts and ranges updated</string>
+    <string name="chapter_coverage_failed">Couldn\'t update this chapter. Reopen its copies and try again.</string>
     <string name="chapter_kept_separate">Kept separate</string>
     <string name="chapter_marked_copy">Marked as the same chapter</string>
     <string name="chapter_matched_automatically">Matched automatically</string>
@@ -690,6 +698,11 @@
 
     <string name="pref_category_extensions">Extensions</string>
     <string name="pref_allowed_content_warnings">Allowed content warnings</string>
+    <string name="pref_max_content_rating">Highest content rating for extensions</string>
+    <string name="content_rating_everyone">Everyone</string>
+    <string name="content_rating_teen">Teen</string>
+    <string name="content_rating_mature">Mature</string>
+    <string name="content_rating_adults">Adults only</string>
     <string name="pref_apply_content_warnings_to_installed">Also apply to installed extensions</string>
     <string name="pref_apply_content_warnings_to_installed_summary">When off, extensions you already installed keep loading and updating regardless of their warning</string>
     <string name="content_warnings_info">Installed extensions that aren\'t loaded stay listed without their sources; ones you haven\'t installed are hidden. This does not prevent unofficial or potentially incorrectly flagged extensions from surfacing 18+ content within the app.</string>
@@ -759,6 +772,7 @@
     <string name="ext_update_all">Update all</string>
     <string name="ext_obsolete">Orphaned</string>
     <string name="ext_install">Install</string>
+    <string name="ext_unsupported">Unsupported extension</string>
     <string name="ext_pending">Pending</string>
     <string name="ext_downloading">Downloading</string>
     <string name="ext_installing">Installing</string>
@@ -1295,6 +1309,7 @@
     <string name="restore_report_section_not_reached">not reached</string>
     <string name="restore_report_section_failed">%1$d failed</string>
     <string name="restore_report_section_restored">%1$d restored</string>
+    <string name="restore_report_chapter_conflicts">Skipped conflicting chapter changes (%1$d)</string>
     <string name="restore_report_reader_fonts">Reader fonts</string>
     <string name="restore_report_problems">Problems</string>
     <string name="restore_report_unlisted">%1$d more not listed</string>
@@ -1325,6 +1340,7 @@
     <string name="non_library_settings">All read entries</string>
     <string name="creating_backup">Creating backup</string>
     <string name="creating_backup_error">Backup failed</string>
+    <string name="missing_storage_permission">Storage permissions not granted</string>
     <string name="empty_backup_error">No library entries to back up</string>
     <string name="create_backup_file_error">Couldn\'t create a backup file</string>
     <string name="restore_miui_warning">Backup/restore may not function properly if MIUI Optimization is disabled.</string>
@@ -1354,7 +1370,6 @@
     <!-- RK: adult-source page-preview thumbnail cache -->
     <string name="pref_clear_page_preview_cache">Clear page preview cache</string>
     <string name="used_cache">Used: %1$s</string>
-    <string name="cache_deleted">Cache cleared, %1$d files deleted</string>
     <string name="cache_delete_error">Error occurred while clearing</string>
     <string name="pref_auto_clear_chapter_cache">Clear chapter cache on app launch</string>
     <string name="export">Export</string>
@@ -1410,7 +1425,6 @@
     <string name="download_cache_invalidated">Recreating download index</string>
     <string name="pref_clear_database">Clear database</string>
     <string name="pref_clear_database_summary">Delete history for entries that are not saved in your library</string>
-    <string name="clear_database_source_item_count">%1$d non-library entries in database</string>
     <string name="clear_database_text">You’re about to remove entries from the database</string>
     <string name="clear_database_history_warning">Read chapters and progress of non-library entries will be lost</string>
     <string name="clear_db_exclude_read">Keep entries with read chapters</string>
@@ -1587,7 +1601,7 @@
     <string name="possible_duplicates_summary">You have entries in your library with a similar name.\n\nSelect an entry to migrate or add anyway.</string>
     <string name="manga_info_expand">More</string>
     <string name="manga_info_collapse">Less</string>
-    <string name="delete_downloads_for_manga">Delete downloaded chapters?</string>
+    <string name="delete_downloads_for_manga">Delete downloaded chapters? Protected downloads stay.</string>
     <string name="copied_to_clipboard">Copied to clipboard:\n%1$s</string>
     <string name="clipboard_copy_error">Failed to copy to clipboard</string>
     <string name="source_not_installed">Source not installed: %1$s</string>
@@ -1606,6 +1620,7 @@
     <string name="chapter_paused">Paused</string>
     <string name="show_title">Source title</string>
     <string name="show_chapter_number">Chapter number</string>
+    <string name="show_chapter_thumbnail">Chapter thumbnail</string>
     <string name="sort_by_source">By source</string>
     <string name="sort_by_number">By chapter number</string>
     <string name="sort_by_upload_date">By upload date</string>
@@ -1622,17 +1637,28 @@
     <string name="action_open_folder">Open folder</string>
     <string name="open_folder_error">No app found to open folders</string>
     <string name="open_folder_missing">Download folder not found</string>
-    <string name="confirm_clear_downloads">Delete every downloaded chapter of this series? You can download them again.</string>
-    <string name="confirm_clear_downloads_source">Delete every downloaded chapter from %1$s? You can download them again.</string>
+    <string name="confirm_clear_downloads">Delete this series’ downloads? Protected downloads stay. Manage them in Unavailable chapters.</string>
+    <string name="confirm_clear_downloads_source">Delete downloads from %1$s? Protected downloads stay. Manage them in Unavailable chapters.</string>
     <string name="chapter_settings">Chapter settings</string>
     <string name="confirm_set_chapter_settings">Are you sure you want to save these settings as default?</string>
     <string name="also_set_chapter_settings_for_library">Also apply to all entries in my library</string>
     <string name="set_chapter_settings_as_default">Set as default</string>
     <string name="no_chapters_error">No chapters found</string>
+    <string name="chapter_refresh_deferred">Chapter list changed. Refresh paused to protect reading progress.</string>
     <string name="are_you_sure">Are you sure?</string>
     <string name="exclude_scanlators">Exclude scanlators</string>
     <string name="no_scanlators_found">No scanlators found</string>
+    <string name="scanlator_unknown_summary">Chapters with no group listed</string>
+    <string name="translation_group">Translation group</string>
+    <string name="exclude_translation_groups">Exclude translation groups</string>
+    <string name="scanlator_and_language">Scanlator and language</string>
+    <string name="translation_group_and_language">Translation group and language</string>
+    <string name="exclude_scanlators_and_languages">Exclude scanlators and languages</string>
+    <string name="exclude_translation_groups_and_languages">Exclude translation groups and languages</string>
+    <string name="no_translation_groups_found">No translation groups found</string>
+    <string name="action_filter_excluded_translation_groups">Filter excluded translation groups</string>
     <string name="confirm_tracker_update">Update trackers to chapter %d?</string>
+    <string name="confirm_tracker_update_exact">Update trackers to chapter %1$s?</string>
 
     <!-- Tracking Screen -->
     <string name="manga_tracking_tab">Tracking</string>
@@ -1740,9 +1766,44 @@
 
     <!-- History -->
     <string name="recent_manga_time">Ch. %1$s - %2$s</string>
+    <string name="recovery_purge_warning">The database recovery copy will also be deleted</string>
+    <string name="recovery_purge_failed">Could not remove the recovery copy. Try again.</string>
+    <!-- RK: unavailable chapters -->
+    <string name="unavailable_chapters">Unavailable chapters</string>
+    <string name="unavailable_chapters_empty">No unavailable chapters</string>
+    <string name="unavailable_chapters_explanation">Unavailable chapters keep their own progress and bookmarks</string>
+    <string name="database_recovery">Database recovery</string>
+    <string name="recovery_retention">Keep recovery copy</string>
+    <string name="recovery_explanation">Before major database changes, keep one private copy without downloads</string>
+    <string name="recovery_one_day">1 day</string>
+    <string name="recovery_seven_days">7 days</string>
+    <string name="recovery_thirty_days">30 days</string>
+    <string name="recovery_point_details">Saved %1$s · %2$s\nExpires %3$s</string>
+    <string name="recovery_not_available">No recovery copy</string>
+    <string name="recovery_review">Review recovery copy</string>
+    <string name="recovery_review_next_start">Review this copy the next time the app starts?</string>
+    <string name="recovery_review_pending">Reopen the app after it closes to review this copy</string>
+    <string name="recovery_restore_warning">Restoring replaces your library. Later changes may be lost. Pending downloads, translations and exports will be set aside.</string>
+    <string name="recovery_delete">Delete recovery copy?</string>
+    <string name="recovery_wait">Preparing your library…</string>
+    <string name="recovery_newer_database">Your library was saved by a newer build. Install a compatible build to open it. Your data is unchanged.</string>
+    <string name="recovery_failure">Could not prepare the database. Check free space and try again.</string>
+    <string name="recovery_bad_upgrade">This update could not safely upgrade your library. Install a corrected build to continue.</string>
+    <string name="recovery_damaged">The current database cannot be read. Restore the copy and keep the damaged database until the copy expires or is deleted?</string>
+    <string name="recovery_file_conflict">Cannot verify that the same files still belong to these chapters. Your current library is unchanged.</string>
+    <string name="recovery_pending_move">A file move is unfinished in the current library or the recovery copy.</string>
+    <string name="recovery_replace_prompt">An earlier recovery copy is still available. Replace it before upgrading?</string>
+    <string name="recovery_replace">Replace copy</string>
+    <string name="recovery_skip">Continue without a new copy</string>
+    <string name="recovery_space">The upgrade needs %1$s of free space</string>
+    <string name="recovery_copy_space">The upgrade fits, but saving a recovery copy needs %1$s of free space in total</string>
+    <string name="recovery_manage_storage">Manage storage</string>
+    <string name="recovery_expire_prompt">This change will delete the existing recovery copy now</string>
     <string name="pref_clear_history">Clear history</string>
     <string name="clear_history_completed">History deleted</string>
+    <string name="clear_history_failed">Could not delete history for %1$s</string>
     <string name="clear_history_confirmation">Are you sure? All history will be lost.</string>
+    <string name="clear_history_confirmation_for">Delete all history for %1$s?</string>
 
     <!-- Source Screen -->
     <string name="source_empty_screen">No source found</string>
@@ -1798,7 +1859,6 @@
     <string name="notification_size_warning">Large updates harm sources and may lead to slower updates and also increased battery usage. Tap to learn more.</string>
     <string name="notification_new_chapters">New chapters found</string>
     <string name="notification_chapters_single">Chapter %1$s</string>
-    <string name="notification_chapters_single_and_more">Chapter %1$s and %2$d more</string>
     <string name="notification_chapters_multiple">Chapters %1$s</string>
     <string name="notification_cover_update_failed">Failed to update cover</string>
     <string name="notification_first_add_to_library">Please add the entry to your library before doing this</string>
@@ -1858,6 +1918,7 @@
     <!-- Download Notification -->
     <string name="download_notifier_downloader_title">Downloader</string>
     <string name="download_notifier_title_error">Error</string>
+    <string name="download_cbz_create_error">Couldn\'t create the CBZ file</string>
     <string name="download_notifier_unknown_error">Could not download chapter due to unexpected error</string>
     <string name="download_notifier_text_only_wifi">No Wi-Fi connection available</string>
     <string name="download_notifier_no_network">No network connection available</string>
@@ -1931,6 +1992,9 @@
     <string name="migrationListScreen.progressDialog.cancelLabel">Cancel</string>
     <string name="migrationListScreen.matchWithoutChapterToast">No chapters found, this entry cannot be used for migration</string>
     <string name="migrationFlow.tracksNote">Tracking always carries over.</string>
+    <string name="migrationFlow.chapterPreview">%1$d matched, %2$d unresolved</string>
+    <string name="migrationFlow.partialPreview">Partial preview · %1$d matched, %2$d unresolved</string>
+    <string name="migrationFlow.previewUnavailable">Chapter preview unavailable</string>
     <string name="migrationFlow.showEntry">Show</string>
     <string name="migrationFlow.acceptAllLabel">Accept all matches</string>
     <string name="migrationFlow.commitFailed">Migration failed</string>
@@ -1953,7 +2017,6 @@
     <string name="page_count">Page count</string>
     <string name="alt_title">Alt Title</string>
     <string name="alt_titles">Alternative titles</string>
-    <string name="final_chapter">Final chapter</string>
     <string name="date_posted">Date posted</string>
     <string name="total_favorites">Total favorites</string>
     <string name="total_views">Total views</string>
@@ -2354,6 +2417,7 @@
     <string name="translation_error_storage">the storage folder could not be read (Settings &gt; Data and storage)</string>
     <string name="translation_no_engine">Pick a translation engine in settings</string>
     <string name="translation_needs_high_quality_renderer">Translated pages show only with the high quality renderer, in Settings &gt; Advanced</string>
+    <string name="translation_renderer_failed">The high quality renderer isn\'t working, so translated pages can\'t show</string>
     <string name="translation_downloading">Downloading the language model</string>
     <string name="translation_model_failed">The language model could not be downloaded</string>
     <string name="translation_unsupported">This engine can't translate this language</string>
@@ -2579,4 +2643,67 @@
     <string name="glossary_export">Copy names</string>
     <string name="action_retranslate_series">Retranslate this series</string>
     <string name="retranslate_series_confirm">Each chapter is translated again as you open it. On an engine that charges, tap Translate in each to pay for it again.</string>
+    <!-- RK: Unavailable chapters -->
+    <string name="recovery_options">Chapter recovery</string>
+    <string name="recovery_title_options">Recovery notifications for this title</string>
+    <string name="recovery_notifications">Recovery notifications</string>
+    <string name="recovery_inherit">Use global setting</string>
+    <string name="recovery_quiet">Quiet · No notifications</string>
+    <string name="recovery_balanced">Balanced · Unavailable chapters and links to review</string>
+    <string name="recovery_informative">Informative · Include repaired links</string>
+    <string name="recovery_notify_unavailable">Chapters become unavailable</string>
+    <string name="recovery_notify_disputed">Links need review</string>
+    <string name="recovery_notify_repaired">Links are repaired</string>
+<string name="recovery_changed_by_source">Changed by the source</string>
+    <string name="recovery_separate">This is a new chapter</string>
+    <string name="recovery_accept">Keep progress</string>
+    <string name="recovery_bulk_link">Link matching chapters</string>
+    <string name="recovery_bulk_undo">Undo links</string>
+    <string name="recovery_bulk_remove">Remove inactive chapters</string>
+    <string name="recovery_none_eligible">No chapters qualify for this change</string>
+    <string name="recovery_cleanup_safe">Only confirmed removals without reading activity, marks or downloads are listed.</string>
+    <string name="recovery_skipped_count">Could not change %1$d chapters. Review these entries and try again.</string>
+    <string name="recovery_review_needed">Needs review</string>
+    <string name="recovery_removed">Removed by the source</string>
+    <string name="recovery_file_kept">Saved download</string>
+    <string name="unprotected_downloads">Unprotected downloads</string>
+    <string name="delete_unprotected_downloads">Delete unprotected downloads</string>
+    <string name="recovery_database_hint">Entries with protected downloads stay in the database</string>
+    <string name="recovery_database_kept">Some entries were kept for reading progress or protected downloads</string>
+    <string name="recovery_notice_skipped">Skipped chapters that changed or are no longer available</string>
+    <string name="recovery_review_moves">Review changes before repairing links in bulk</string>
+    <string name="recovery_cleanup">Automatic cleanup</string>
+    <string name="recovery_cleanup_hint">Remove confirmed unavailable chapters after this long. Keep chapters with reading activity, marks, downloads or pending work.</string>
+    <string name="recovery_ninety_days">90 days</string>
+    <string name="recovery_alert_titles">Titles with chapter changes</string>
+    <string name="recovery_alert_unavailable">Titles with unavailable chapters · %1$d</string>
+    <string name="recovery_alert_disputed">Titles to review · %1$d</string>
+    <string name="recovery_alert_repaired">Titles repaired · %1$d</string>
+    <!-- RK: end -->
+    <!-- RK: Unavailable chapter actions -->
+    <string name="recovery_read_only">Offline · Progress is not saved</string>
+    <string name="recovery_unverified">Could not open this download. Check the files and storage access.</string>
+    <string name="recovery_links">Recent chapter links</string>
+    <string name="recovery_pending">Download move unfinished</string>
+    <string name="recovery_undo_blocked">Can’t undo because a linked chapter changed again</string>
+    <string name="recovery_action_failed">Could not finish the change. Reopen the chapter to check its current status.</string>
+    <string name="recovery_undo_link">Undo chapter link?</string>
+    <string name="recovery_undo_hint">Return to the previous link and keep later reading progress</string>
+    <string name="recovery_open">Read offline</string>
+    <string name="recovery_restore_address">Restore original link</string>
+    <string name="recovery_restore_address_hint">Restore %1$s and its saved progress? Check that the link still opens the same chapter.</string>
+    <string name="recovery_choose">Choose replacement</string>
+    <string name="recovery_no_target">No available chapter can be linked safely</string>
+    <string name="recovery_keep">Review the chapter’s marks, pending work and saved files before removal</string>
+    <string name="recovery_confirm_link">Link these chapters?</string>
+    <string name="recovery_link_from">Unavailable · %1$s</string>
+    <string name="recovery_link_to">Replacement · %1$s</string>
+    <string name="recovery_link_hint">Keep the further progress and bookmarks. You can undo this link.</string>
+    <string name="recovery_move_download">The download will move with the chapter</string>
+    <string name="recovery_link">Link chapters</string>
+    <string name="recovery_remove">Remove unavailable chapter?</string>
+    <string name="recovery_remove_hint">This permanently removes the chapter from your library</string>
+    <string name="recovery_remove_activity">Delete saved progress, bookmarks and history</string>
+    <string name="recovery_remove_download">Delete the downloaded files</string>
+    <!-- RK: end -->
 </resources>

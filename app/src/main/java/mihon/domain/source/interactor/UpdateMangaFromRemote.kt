@@ -9,13 +9,18 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
+import reikai.domain.entry.sourceDetails
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalSeriesBlockedException
 import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.lockedAtCurrentAddress
 import reikai.domain.source.keptCover
+import reikai.domain.source.keptDescription
 import reikai.domain.source.keptDetail
 import reikai.domain.source.keptGenres
 import reikai.domain.source.keptStatus
@@ -50,7 +55,7 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean = false,
         fetchChapters: Boolean = false,
         manualFetch: Boolean = false,
-        fetchWindow: ClosedRange<Instant>? = null,
+        fetchWindow: ClosedRange<LocalDate>? = null,
     ): Result<RemoteMangaUpdate> {
         val source = sourceManager.getOrStub(manga.source)
         return invoke(
@@ -59,6 +64,7 @@ class UpdateMangaFromRemote(
             fetchDetails = fetchDetails,
             fetchChapters = fetchChapters,
             manualFetch = manualFetch,
+            fetchWindow = fetchWindow,
         )
     }
 
@@ -68,12 +74,13 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean = false,
         fetchChapters: Boolean = false,
         manualFetch: Boolean = false,
-        fetchWindow: ClosedRange<Instant>? = null,
+        fetchWindow: ClosedRange<LocalDate>? = null,
+        updateDetails: Boolean = fetchDetails, // RK: migration probes still fetch only chapters
         // RK --> a local series' listing and its row sync run under the series' lock as one, so a move of its
         // files cannot land between them and have the sync write rows for files that moved; the body below is
         // upstream's but for its own islands
     ): Result<RemoteMangaUpdate> = underSeriesLock(source, manga) { current ->
-        refresh(source, current, fetchDetails, fetchChapters, manualFetch, fetchWindow)
+        refresh(source, current, fetchDetails, fetchChapters, manualFetch, fetchWindow, updateDetails)
     }
 
     private suspend fun refresh(
@@ -82,11 +89,11 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean,
         fetchChapters: Boolean,
         manualFetch: Boolean,
-        fetchWindow: ClosedRange<Instant>?,
+        fetchWindow: ClosedRange<LocalDate>?,
+        updateDetails: Boolean,
     ): Result<RemoteMangaUpdate> = withIOContext {
         try {
-            // As stored now: a source asked for chapters alone hands the manga back with the details it was given, and
-            // a library update may hold a row read long before
+            // A library update may hold an old row. Keep the latest stored details when only chapters should change.
             val manga = mangaRepository.getMangaById(given.id)
             // RK <--
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
@@ -97,16 +104,34 @@ class UpdateMangaFromRemote(
                 fetchDetails = fetchDetails,
                 fetchChapters = fetchChapters,
             )
-            awaitUpdateFromSource(manga, update.manga, fetchDetails, manualFetch) // RK
-            // RK --> chapters nobody asked for are the stored rows handed back, or none at all: synced, they
-            // record a corrected number as the source's own, or fail the details just saved
+
+            // Each asks the source, so each is read once, and both have to arrive before anything is written
+            val (remoteManga, sourceChapters) = coroutineScope {
+                val listed = async { update.chapters() }
+                update.manga() to listed.await()
+            }
+
+            // RK --> Keep details-only and empty-list responses independent. For a real list, check
+            // the chapters before changing a title, moving its folder or advancing the source cursor.
+            suspend fun storeDetails() {
+                if (updateDetails) {
+                    awaitUpdateFromSource(manga, remoteManga, manualFetch)
+                } else if (remoteManga.memo != manga.memo) {
+                    mangaRepository.updateRemoteMemo(manga.id, remoteManga.memo)
+                }
+            }
+            if (!fetchChapters || sourceChapters.isEmpty()) storeDetails()
             val newChapters = if (fetchChapters) {
                 syncChaptersWithSource.await(
-                    rawSourceChapters = update.chapters,
+                    rawSourceChapters = sourceChapters,
                     manga = manga,
                     source = source,
                     manualFetch = manualFetch,
                     fetchWindow = fetchWindow,
+                    beforeWrite = {
+                        if (sourceChapters.isNotEmpty()) storeDetails()
+                        mangaRepository.getMangaById(manga.id)
+                    },
                 )
             } else {
                 emptyList()
@@ -158,14 +183,9 @@ class UpdateMangaFromRemote(
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
         remoteManga: SManga,
-        fetchDetails: Boolean, // RK
         manualFetch: Boolean,
     ): Boolean {
-        val remoteTitle = try {
-            remoteManga.title
-        } catch (_: UninitializedPropertyAccessException) {
-            ""
-        }
+        val remoteTitle = remoteManga.title
 
         // if the manga isn't a favorite (or 'update titles' preference is enabled), set its title from source and update in db
         // RK: the rule is shared with the novel refresh
@@ -181,7 +201,7 @@ class UpdateMangaFromRemote(
         val coverLastModified = Clock.System.now().takeIf { cover.stamps }
         // RK <--
 
-        val success = mangaRepository.updateRemote(
+        suspend fun write(title: String?) = mangaRepository.updateRemote( // RK
             MangaRemoteUpdate(
                 id = localManga.id,
                 title = title,
@@ -189,21 +209,24 @@ class UpdateMangaFromRemote(
                 // RK --> a blank detail or an unknown status keeps the stored one, the rule novels follow
                 author = keptDetail(null, remoteManga.author),
                 artist = keptDetail(null, remoteManga.artist),
-                description = keptDetail(null, remoteManga.description),
-                genre = keptGenres(null, remoteManga.getGenres()),
+                description = keptDescription(
+                    localManga.description,
+                    remoteManga.description,
+                    remoteManga.sourceDetails(),
+                ),
+                genre = keptGenres(null, remoteManga.genres),
                 thumbnailUrl = thumbnailUrl,
                 status = keptStatus(localManga.status, remoteManga.status.toLong()),
                 // RK <--
                 updateStrategy = remoteManga.update_strategy,
-                // RK: a chapters-only fetch brings no details, and the details page fetches them only while
-                // this is unset, so it leaves the stored flag alone; upstream sets it on every fetch
-                initialized = true.takeIf { fetchDetails },
+                initialized = true,
                 memo = remoteManga.memo,
+                details = remoteManga.sourceDetails().over(localManga.details), // RK
             ),
         )
-        if (success && title != null) {
-            downloadManager.renameManga(localManga, title)
-        }
-        return success
+        // RK --> defer just the title when a retained download needs the existing folder
+        if (title == null || title == localManga.title) return write(title)
+        return downloadManager.renameManga(localManga, title) { write(title) } ?: write(null)
+        // RK <--
     }
 }

@@ -13,16 +13,18 @@ import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.backup.mergedHistory // RK
-import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.ChapterLanguage // RK
 import reikai.domain.character.CarryCharacterSheet // RK
 import reikai.domain.db.Transactions
 import reikai.domain.entry.CarryCustomInfo // RK
 import reikai.domain.entry.EntryId // RK
 import reikai.domain.library.ContentType // RK
 import reikai.domain.library.HideSeries // RK
-import reikai.domain.library.StoredType
+import reikai.domain.library.StoredType // RK
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.migration.MigrationSwapEffects // RK
+import reikai.domain.migration.forMigration // RK
+import reikai.domain.migration.matchedSourceChapters // RK
 import reikai.domain.readinglog.ReadingLogRepository // RK
 import reikai.domain.readinglog.sessionMoves // RK
 import reikai.domain.translate.CarryTranslation // RK
@@ -109,95 +111,74 @@ class MigrateMangaUseCase(
                 val _ = updateMangaFromRemote(target, fetchChapters = true).getOrThrow()
             }
             // RK: a local target may list none without failing, and would replace a series that has them
-            if (getChaptersByMangaId.await(target.id).isEmpty()) throw NoChaptersException()
+            val mangaChapters = getChaptersByMangaId.await(target.id)
+            if (mangaChapters.isEmpty()) throw NoChaptersException() // RK
 
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
-                val prevMangaChapters = getChaptersByMangaId.await(current.id)
-                val mangaChapters = getChaptersByMangaId.await(target.id)
-
-                val maxChapterRead = prevMangaChapters
-                    .filter { it.read }
-                    .maxOfOrNull { it.chapterNumber }
-
-                // RK --> each matched chapter takes the source chapter's reading history, as
-                // Komikku's migration does, so the Last read sort and History follow the entry.
-                // Merged onto the target's own through mergedHistory, so a retry adds no time.
+                // RK --> Include retained originals, preferring listed copies when equally good matches tie.
+                val prevMangaChapters = chapterRepository.getChaptersByMangaIds(
+                    listOf(current.id),
+                    includeUnavailable = true,
+                )[current.id].orEmpty()
+                val fromLanguage = ChapterLanguage((currentSource ?: sourceManager.getOrStub(current.source)).lang)
+                val toLanguage = ChapterLanguage(targetSource.lang)
+                val transfers = matchedSourceChapters(
+                    prevMangaChapters.map { it.forMigration(fromLanguage) },
+                    mangaChapters.map { it.forMigration(toLanguage) },
+                    getChaptersByMangaId.await(current.id).mapTo(hashSetOf()) { it.id },
+                    swapEffects.hiddenIn(StoredType.MANGA, current.source.toString()),
+                )
+                val matches = transfers.filterNot { it.readOnly }
+                val period = historyRepository.activity.current
                 val prevHistory = getHistory.await(current.id).associateBy { it.chapterId }
                 val targetHistory = getHistory.await(target.id).associateBy { it.chapterId }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
-                val sessionSources = mutableListOf<Pair<Long, Long>>()
-                // RK <--
+                val sessionSources = matches.map { it.to.id to it.from.id }
 
-                val chapterUpdates = mangaChapters
-                    .filter { it.isRecognizedNumber }
-                    .map { mangaChapter ->
-                        // RK --> as merging compares them: a source's own 10.1 is a widened float, a parsed one a double
-                        val prevChapter = prevMangaChapters.find {
-                            it.isRecognizedNumber &&
-                                chapterNumberKey(it.chapterNumber) == chapterNumberKey(mangaChapter.chapterNumber)
-                        }
-                        // RK <--
-
-                        // RK --> each matched chapter takes the source chapter's reading history
-                        if (prevChapter != null) sessionSources += mangaChapter.id to prevChapter.id
-                        prevChapter?.let { prevHistory[it.id] }?.let { history ->
-                            val readAt = history.readAt ?: return@let
-                            val stored = targetHistory[mangaChapter.id]
-                            val (mergedReadAt, addedDuration) = mergedHistory(
-                                readAt,
-                                history.readDuration,
-                                stored?.readAt,
-                                stored?.readDuration ?: 0L,
-                            )
-                            // Never null here, since the incoming read has a time
-                            historyUpdates += HistoryUpdate(mangaChapter.id, mergedReadAt ?: readAt, addedDuration)
-                        }
-                        // RK <--
-
-                        ChapterUpdate(mangaChapter.id) {
-                            if (prevChapter != null) {
-                                dateFetch = prevChapter.dateFetch
-                                bookmark = prevChapter.bookmark
-                                // RK: the page position carries as the novel engine's does, and only
-                                // ever rises; MigrateEngineConformanceTest pins both engines.
-                                lastPageRead = maxOf(mangaChapter.lastPageRead, prevChapter.lastPageRead)
-                            }
-
-                            // RK: compared by the key too, so the last chapter read is reached
-                            if (maxChapterRead != null &&
-                                chapterNumberKey(mangaChapter.chapterNumber) <= chapterNumberKey(maxChapterRead)
-                            ) {
-                                read = true
-                            }
-                        }
+                matches.forEach { transfer ->
+                    val targetId = transfer.to.id
+                    prevHistory[transfer.from.id]?.let { history ->
+                        val readAt = history.readAt ?: return@let
+                        val stored = targetHistory[targetId]
+                        val (mergedReadAt, addedDuration) = mergedHistory(
+                            readAt,
+                            history.readDuration,
+                            stored?.readAt,
+                            stored?.readDuration ?: 0L,
+                        )
+                        historyUpdates += HistoryUpdate(targetId, mergedReadAt ?: readAt, addedDuration)
                     }
+                }
+                val chapterUpdates = transfers.map { transfer ->
+                    ChapterUpdate(transfer.to.id) {
+                        dateFetch = transfer.dateFetch
+                        if (transfer.bookmark && !transfer.to.bookmark) bookmark = true
+                        if (transfer.read && !transfer.to.read) read = true
+                    }
+                }
+                // RK <--
                 // RK: straight to the repository (one transaction, throws on failure) where upstream
                 // went through UpdateChapter, which logs and swallows. A half-carried read state is
                 // what the Failed row and its retry exist to prevent. Runs before the downloads are
                 // deleted, so a retry after this throws heals everything.
                 chapterRepository.updateAll(chapterUpdates)
-                historyRepository.upsertAllHistory(historyUpdates) // RK: one write that throws
-                readingLog.move(ContentType.MANGA, sessionMoves(sessionSources)) // RK
-                // RK --> wherever the fetch dates carry, the hidden marks they are read against do too
-                val prevNumbers = prevMangaChapters.associate { it.url to it.chapterNumber }
-                val numbers = mangaChapters.associate { it.url to it.chapterNumber }
-                swapEffects.hiddenCarry.await(
-                    StoredType.MANGA,
-                    current.source.toString(),
-                    prevNumbers,
-                    target.source.toString(),
-                    numbers,
-                )
-                // Only where the target takes the entry's place, which the marks are about
-                if (replace) {
-                    swapEffects.carryCopyMarks(
-                        EntryId.Manga(current.id),
-                        EntryId.Manga(target.id),
-                        prevNumbers,
-                        numbers,
-                    )
+                // RK --> a clear during the chapter carry retires the history read above
+                period.write {
+                    historyRepository.upsertAllHistory(historyUpdates)
+                    readingLog.move(ContentType.MANGA, sessionMoves(sessionSources))
                 }
+                // RK <--
+                // RK --> marks require an unambiguous match even when a tied copy receives history
+                swapEffects.carryChapterMarks(
+                    EntryId.Manga(current.id),
+                    EntryId.Manga(target.id),
+                    current.source.toString(),
+                    target.source.toString(),
+                    matches,
+                    prevMangaChapters.map { it.url },
+                    replace,
+                )
                 // RK <--
             }
 

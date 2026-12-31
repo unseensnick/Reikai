@@ -82,13 +82,21 @@ class PushNovelUnread(
         )
     }
 
+    internal suspend fun alternatives(read: List<NovelChapter>): List<Double> =
+        if (read.size > 1) trackedChapterNumber.ofNovels(read) else emptyList()
+
+    internal suspend fun stale(track: NovelTrack, queued: Double): Boolean =
+        trackedChapterNumber.staleNovel(getNovelTracks.groupIds(track.novelId), queued)
+
     private suspend fun takeBack(unread: List<NovelChapter>) = tracksFor(unread).forEach { (track, reached) ->
         delayedTrackingStore.lowerTakenBack(
             track.toDbTrack(),
-            unread = { trackedChapterNumber.ofNovels(reached) },
+            trackerManager.get(track.trackerId) ?: return@forEach,
+            coverage = reached.asSequence().map { it.match.coverage },
+            unread = { trackedChapterNumber.ofNovels(reached, beforeUnread = true) },
             stillRead = { row ->
-                val read = (getNovelTracks.groupIds(track.novelId) + libraryReachOf(row)).distinct()
-                    .flatMap { novelChapterRepository.getByNovelId(it) }.filter { it.read }
+                val owners = (getNovelTracks.groupIds(track.novelId) + libraryReachOf(row)).distinct()
+                val read = novelChapterRepository.getByNovelIds(owners).values.flatten().filter { it.read }
                 trackedChapterNumber.ofNovels(read)
             },
         )

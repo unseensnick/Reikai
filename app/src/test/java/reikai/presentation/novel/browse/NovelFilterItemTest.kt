@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.presentation.ComposeTestHost
+import tachiyomi.presentation.core.components.TextItem
 
 /** A plugin filter's row in the novel filter sheet, for the types that draw no fixed option list. */
 @RunWith(RobolectricTestRunner::class)
@@ -48,6 +50,53 @@ class NovelFilterItemTest {
         compose.onNodeWithText("Tags").performImeAction()
 
         sent.toString() shouldBe """["isekai","magic"]"""
+    }
+
+    /** A text field keeps its own text, so Reset has to start it afresh. */
+    @Test
+    fun `Reset empties a text filter that was typed into`() {
+        val filters = Json.parseToJsonElement("""{"q":{"type":"Text","label":"Author","value":""}}""").jsonObject
+        var values by mutableStateOf(emptyMap<String, JsonElement>())
+        var resets by mutableStateOf(0)
+        compose.setContent {
+            ComposeTestHost {
+                NovelSourceFilterSheet(
+                    filters = filters,
+                    values = values,
+                    onValueChange = { key, value -> values = values + (key to value) },
+                    onApply = {},
+                    onReset = {
+                        values = emptyMap()
+                        resets++
+                    },
+                    onDismiss = {},
+                    resets = resets,
+                )
+            }
+        }
+        compose.onNodeWithText("Author").performTextInput("Sanderson")
+        compose.waitForIdle()
+        values["q"].toString() shouldBe "\"Sanderson\""
+
+        compose.onNodeWithText("Reset").performClick()
+
+        compose.onNodeWithText("Sanderson").assertDoesNotExist()
+    }
+
+    /** The field brings its text back after a rotation, but what it edits may have been read afresh by then. */
+    @Test
+    fun `text brought back after a rotation is reported again`() {
+        val restoration = StateRestorationTester(compose)
+        var typed: String? = null
+        restoration.setContent { ComposeTestHost { TextItem("Server", initialValue = "") { typed = it } } }
+        compose.onNodeWithText("Server").performTextInput("home.lan")
+        compose.waitForIdle()
+        typed = null
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        typed shouldBe "home.lan"
     }
 
     @OptIn(ExperimentalTestApi::class)

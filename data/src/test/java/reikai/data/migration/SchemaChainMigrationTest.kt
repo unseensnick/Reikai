@@ -31,6 +31,48 @@ import java.sql.DriverManager
  */
 class SchemaChainMigrationTest {
 
+    @Test
+    fun `missing chapter groups share an exclusion key after upgrade`() = runTest {
+        exec(Type.MANGA.entry(1, "/m", true))
+        for (id in 1L..4L) exec(Type.MANGA.chapter(id, 1, "/c/$id", false))
+        exec("UPDATE chapters SET scanlator = '  ' WHERE _id = 2")
+        exec("UPDATE chapters SET scanlator = 'Group' WHERE _id = 3")
+        exec("UPDATE chapters SET scanlator = char(9) WHERE _id = 4")
+
+        migrate().shouldBeEmpty()
+
+        exec("INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, '')")
+        val chapters = tachiyomi.data.chapter.ChapterRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+        chapters.getChapterByMangaId(1, applyScanlatorFilter = true).map { it.id } shouldBe listOf(3L)
+        longs("SELECT id FROM chapter WHERE remote_scanlator = '' ORDER BY id") shouldBe listOf(1L, 2L, 4L)
+    }
+
+    @Test
+    fun `pre-filter credits stay whole even when the name contains a comma`() = runTest {
+        for (type in Type.entries) {
+            exec(type.entry(1, "/book", true))
+            for (id in 1L..2L) exec(type.chapter(id, 1, "/$id", false))
+        }
+        migrate(to = 90).shouldBeEmpty()
+        exec("UPDATE chapter SET remote_scanlator = char(9) || 'A, Inc.' WHERE id = 1")
+        exec("INSERT INTO excluded_scanlator VALUES (1, char(9) || 'A, Inc.'), (1, 'A, Inc.')")
+        exec("UPDATE novel_chapters SET scanlator = 'A, Inc.' || char(160) WHERE _id = 1")
+        exec("UPDATE novel_chapters SET scanlator = char(9, 160) WHERE _id = 2")
+
+        migrate(from = 90).shouldBeEmpty()
+
+        strings("SELECT scanlator FROM availableScanlatorView ORDER BY scanlator") shouldBe listOf("", "A, Inc.")
+        strings("SELECT scanlator FROM novelAvailableScanlatorView ORDER BY scanlator") shouldBe listOf("", "A, Inc.")
+        strings("SELECT scanlator FROM excluded_scanlator") shouldBe listOf("A, Inc.")
+        longs("SELECT id FROM excludedChapterView") shouldBe listOf(1L)
+        exec("INSERT INTO novel_excluded_scanlator VALUES (1, '')")
+        longs("SELECT id FROM novelExcludedChapterView") shouldBe listOf(2L)
+        // Foreign key enforcement belongs to the connection that performs the delete.
+        rewriteSchema("PRAGMA foreign_keys = ON", "DELETE FROM novels WHERE _id = 1")
+        longs("SELECT _id FROM novels WHERE _id = 1").shouldBeEmpty()
+        longs("SELECT novel_id FROM novel_excluded_scanlator").shouldBeEmpty()
+    }
+
     private lateinit var file: File
     private lateinit var driver: JdbcSqliteDriver
 
@@ -170,9 +212,13 @@ class SchemaChainMigrationTest {
     fun `a novel merge group the dedupe did not touch keeps its stitch`() = runTest {
         stitchedGroup(Type.NOVEL)
 
-        migrate()
-
+        migrate(to = 90)
         longs("SELECT chapter_id FROM ${Type.NOVEL.unitTable}") shouldBe listOf(10L)
+
+        // The identity rule invalidates every cached mapping, including this unaffected group.
+        migrate(from = 90)
+        longs("SELECT chapter_id FROM ${Type.NOVEL.unitTable}").shouldBeEmpty()
+        longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
     }
 
     @Test
@@ -249,6 +295,69 @@ class SchemaChainMigrationTest {
         longs("SELECT chapter_flags FROM novels ORDER BY _id") shouldBe listOf(16777216L or 67108864L, 256L)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a rolled back rebuild keeps the original chapter and can run again without a dispute`(
+        type: Type,
+    ) = runTest {
+        stitchedGroup(type)
+        migrate(to = 90).shouldBeEmpty()
+        val table = if (type == Type.MANGA) "chapter" else "novel_chapters"
+        val database = DatabaseBindings.providesDatabase(driver)
+        shouldThrowAny {
+            database.transaction {
+                Database.Schema.migrate(driver, 90, Database.Schema.version).await()
+                longs("SELECT rowid FROM $table WHERE unavailable_at IS NULL") shouldBe listOf(10L)
+                error("Interrupted upgrade")
+            }
+        }.message shouldBe "Interrupted upgrade"
+        longs("SELECT count(*) FROM sqlite_master WHERE name = 'chapter_dispute'") shouldBe listOf(0L)
+        longs("SELECT rowid FROM $table") shouldBe listOf(10L)
+
+        migrate(from = 90).shouldBeEmpty()
+        longs("SELECT rowid FROM $table WHERE unavailable_at IS NULL") shouldBe listOf(10L)
+        longs("SELECT count(*) FROM chapter_dispute") shouldBe listOf(0L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `the availability upgrade keeps chapter identity activity and cascades`(type: Type) = runTest {
+        stitchedGroup(type)
+        migrate(to = 90).shouldBeEmpty()
+        val manga = type == Type.MANGA
+        val chapters = if (manga) "chapter" else "novel_chapters"
+        val sessions = if (manga) "reading_session" else "novel_reading_session"
+        if (manga) {
+            exec("UPDATE chapter SET user_last_page_read = 7, page_count = 31, user_bookmark = 1 WHERE id = 10")
+            exec("INSERT INTO history(id, manga_id, chapter_id, read_at, read_duration) VALUES (21, 1, 10, 900, 60)")
+        } else {
+            exec("UPDATE novel_chapters SET last_text_progress = 700, bookmark = 1 WHERE _id = 10")
+            exec("INSERT INTO novel_history(_id, chapter_id, last_read, time_read) VALUES (21, 10, 900, 60)")
+        }
+        exec("INSERT INTO $sessions(_id, chapter_id, ended_at, duration) VALUES (32, 10, 800, 20), (33, 10, 900, 40)")
+
+        migrate(from = 90).shouldBeEmpty()
+
+        longs("SELECT rowid FROM $chapters WHERE unavailable_at IS NULL") shouldBe listOf(10L)
+        if (manga) {
+            pairs("SELECT user_last_page_read, page_count FROM chapter WHERE user_bookmark") shouldBe listOf(7L to 31L)
+        } else {
+            longs("SELECT last_text_progress FROM novel_chapters WHERE bookmark") shouldBe listOf(700L)
+        }
+        exec("DELETE FROM merged_group_pending")
+        exec("UPDATE $chapters SET unavailable_at = 1000 WHERE rowid = 10")
+        longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
+        longs("SELECT chapter_id FROM ${type.historyTable} WHERE rowid = 21") shouldBe listOf(10L)
+        pairs(type.historyNow) shouldBe listOf(900L to 60L)
+        pairs("SELECT ended_at, duration FROM $sessions WHERE chapter_id = 10 ORDER BY _id") shouldBe
+            listOf(800L to 20L, 900L to 40L)
+
+        // A clean foreign_key_check alone cannot catch a dropped constraint or a misdirected cascade.
+        rewriteSchema("PRAGMA foreign_keys = ON", "DELETE FROM $chapters WHERE rowid = 10")
+        longs("SELECT chapter_id FROM ${type.historyTable}").shouldBeEmpty()
+        longs("SELECT chapter_id FROM $sessions").shouldBeEmpty()
+    }
+
     // A later migration that rebuilds chapter, manga or novels drops their triggers with the table.
     @Test
     fun `every trigger that lists a group for the reconcile survives the chain`() = runTest {
@@ -272,11 +381,11 @@ class SchemaChainMigrationTest {
     @EnumSource(Type::class)
     fun `a stitch recorded under the older rules is dropped and listed to be made again`(type: Type) = runTest {
         stitchedGroup(type)
-        migrate(to = 109)
+        migrate(to = 90)
         exec("INSERT INTO merged_group_ranking(group_id, ranking) VALUES (1, '1,2')")
         exec("DELETE FROM merged_group_pending WHERE group_id = 1")
 
-        migrate(from = 109)
+        migrate(from = 90)
 
         longs("SELECT group_id FROM merged_group_ranking").shouldBeEmpty()
         longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)

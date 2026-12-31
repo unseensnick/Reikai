@@ -43,6 +43,8 @@ class ChapterNumberOverrideRepositoryImpl(
 
     override suspend fun set(type: StoredType, ownerId: Long, url: String, number: Double) {
         database.transaction {
+            database.release_referenceQueries.ensureWriter()
+            database.recordReleaseEdit(type, ownerId, url, "number", number.toString(), cleared = false)
             when (type) {
                 StoredType.NOVELS -> {
                     queries.setNovelOverride(number, ownerId, url)
@@ -58,6 +60,8 @@ class ChapterNumberOverrideRepositoryImpl(
 
     override suspend fun clear(type: StoredType, ownerId: Long, url: String) {
         database.transaction {
+            database.release_referenceQueries.ensureWriter()
+            database.recordReleaseEdit(type, ownerId, url, "number", null, cleared = true)
             when (type) {
                 StoredType.NOVELS -> {
                     queries.clearNovelChapterNumber(ownerId, url)
@@ -99,5 +103,20 @@ class ChapterNumberOverrideRepositoryImpl(
                 StoredType.MANGA -> queries.upsertManga(ownerId, it.url, it.number, it.sourceNumber)
             }
         }
+    }
+}
+
+internal suspend fun Database.recordReleaseEdit(
+    type: StoredType,
+    ownerId: Long,
+    url: String,
+    field: String,
+    value: String?,
+    cleared: Boolean,
+) {
+    val reset = if (cleared) 1L else 0L
+    when (type) {
+        StoredType.MANGA -> release_referenceQueries.editMangaDecision(field, reset, value, ownerId, url)
+        StoredType.NOVELS -> release_referenceQueries.editNovelDecision(field, reset, value, ownerId, url)
     }
 }

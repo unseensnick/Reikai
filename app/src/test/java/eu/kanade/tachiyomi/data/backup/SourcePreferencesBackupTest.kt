@@ -39,7 +39,9 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.backup.AppPreferenceCarry
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.DEAD_READER_AUTO_SCROLL_KEY
 import reikai.domain.novel.DEAD_READER_PADDING_KEY
 import reikai.domain.novel.DEAD_READER_TAP_TO_SCROLL_KEY
@@ -150,6 +152,8 @@ class SourcePreferencesBackupTest {
             }
         }
         val restorer = PreferenceRestorer(
+            hidden = HiddenChapterCarry(MangaPreferences(store), NovelPreferences(store)),
+            releases = mockk(relaxed = true),
             lnPluginHost = { mockk(relaxed = true) },
             context = mockk(),
             getCategories = mockk(),
@@ -180,6 +184,8 @@ class SourcePreferencesBackupTest {
     private val pluginHost = mockk<LnPluginHost>(relaxed = true)
 
     private val restorer = PreferenceRestorer(
+        hidden = HiddenChapterCarry(MangaPreferences(store), NovelPreferences(store)),
+        releases = mockk(relaxed = true),
         lnPluginHost = { pluginHost },
         context = mockk(),
         getCategories = mockk(),

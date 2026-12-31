@@ -29,6 +29,7 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.PagedSource
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.InMemoryChapterCopyMarks
@@ -79,6 +80,7 @@ import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.novel.repository.CustomNovelInfoRepository
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.track.source.SourceTrackerDispatcher
 import reikai.domain.translate.EntryTranslationSettings
@@ -125,6 +127,21 @@ import kotlin.time.Instant
  * The harness fakes storage in memory and reads back what landed, rather than which call was made.
  */
 class MigrateEngineConformanceTest {
+    @Test
+    fun `a listed upload wins an activity tie before a read unavailable copy`() {
+        fun upload(id: Long, read: Boolean) = MigrationChapter(
+            id, "/$id", "Chapter 1", 1.0, ChapterMatch.Empty, read, false, Instant.fromEpochMilliseconds(id),
+            emptyList(), "en",
+        )
+        val result = matchedSourceChapters(
+            listOf(upload(1, true), upload(2, false)),
+            listOf(upload(3, false)),
+            listed = setOf(2L),
+        ).single()
+        result.from.id shouldBe 2L
+        result.read shouldBe true
+        result.unique shouldBe false
+    }
 
     // Guards
 
@@ -403,14 +420,361 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `target chapters at or below the highest read number are marked read`(engine: MigrateEngine) = runTest {
+    fun `a unique chapter transfers when one edition adds a subtitle`(engine: MigrateEngine) = runTest {
         val setup = Setup(
-            sourceChapters = listOf(Ch(1, 1.0, read = true), Ch(2, 2.0, read = true), Ch(3, 3.0, read = true)),
-            targetChapters = listOf(Ch(10, 1.5), Ch(11, 2.5), Ch(12, 9.0)),
+            sourceChapters = listOf(Ch(1, 12.0, read = true, bookmark = true, name = "Chapter 12: Home")),
+            targetChapters = listOf(Ch(10, 12.0, name = "Ch. 12")),
+        )
+        val row = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetChapters.single()
+        row.read shouldBe true
+        row.bookmark shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `two agreeing numbers carry activity when every caption is translated`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(
+                Ch(1, 1.0, read = true, bookmark = true, dateFetch = 123, name = "Chapter 1: Rain"),
+                Ch(2, 2.0, name = "Chapter 2: Dawn"),
+            ),
+            targetChapters = listOf(Ch(11, 1.0, name = "Capitulo 1: Lluvia"), Ch(12, 2.0, name = "Capitulo 2: Alba")),
+            sourceLanguage = "en",
+            targetLanguage = "es",
+            history = listOf(Hist(1, 200, 60)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.error shouldBe null
+        outcome.targetChapters.first { it.id == 11L } shouldBe
+            setup.targetChapters.first().copy(read = true, bookmark = true, dateFetch = 123)
+        outcome.targetHistory shouldBe listOf(Hist(11, 200, 60))
+        outcome.sessionMoves shouldBe mapOf(1L to 11L, 2L to 12L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `punctuation and translation changes on aligned chapter lists preserve activity`(engine: MigrateEngine) =
+        runTest {
+            val source = listOf(
+                Ch(1, 5.0, name = "Chapter 5 Title"),
+                Ch(2, 6.0, name = "Chapter 6: The Owl’s Nest"),
+                Ch(3, 7.0, name = "Chapter 7: Return!"),
+                Ch(4, 8.0, name = "Chapter 8: Reunited"),
+            ).map { it.copy(read = true, bookmark = true) }
+            val target = listOf(
+                Ch(11, 5.0, name = "Chapter 5: Title"),
+                Ch(12, 6.0, name = "Chapter 6: The Owl's Nest"),
+                Ch(13, 7.0, name = "Chapter 7: Return"),
+                Ch(14, 8.0, name = "Chapter 8: Together again"),
+            )
+            val setup = Setup(sourceChapters = source, targetChapters = target)
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.error shouldBe null
+            outcome.targetChapters.filter { it.read && it.bookmark }.map { it.id } shouldBe target.map { it.id }
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `an exact unread upload keeps its own activity and the aligned read flag`(engine: MigrateEngine) = runTest {
+        val read = Ch(1, 1.0, read = true, name = "Chapter 1", groups = listOf("A"))
+        val exact = read.copy(id = 2, read = false, bookmark = true, dateFetch = 123, groups = listOf("B"))
+        val title = Ch(4, 2.0, name = "Chapter 2: Rain")
+        val setup = Setup(
+            sourceChapters = listOf(read, exact, Ch(3, 2.0, read = true, bookmark = true, name = "Chapter 2"), title),
+            targetChapters = listOf(exact.copy(id = 11, bookmark = false, dateFetch = 0), title.copy(id = 12)),
+            history = listOf(Hist(1, 500, 10), Hist(2, 600, 20)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.error shouldBe null
+        outcome.targetHistory shouldBe listOf(Hist(11, 600, 20))
+        outcome.targetChapters.sortedBy { it.id }.map { Triple(it.read, it.bookmark, it.dateFetch) } shouldBe
+            listOf(Triple(true, true, 123L), Triple(true, false, 0L))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `tied original uploads supply activity from the read copy first`(engine: MigrateEngine) = runTest {
+        val source = (1L..50L).flatMap {
+            val first = Ch(it, it.toDouble(), name = "Chapter $it: Morning")
+            listOf(first, first.copy(id = it + 100L, read = it < 50, bookmark = true, dateFetch = 123))
+        }
+        val target = (1L..50L).map { Ch(it + 200L, it.toDouble(), name = "Chapter $it: Matin") }
+        val setup = Setup(
+            sourceChapters = source,
+            targetChapters = target,
+            sourceLanguage = "en",
+            targetLanguage = "fr",
+            history = listOf(Hist(101, readAt = 200, duration = 60)),
+            hidden = listOf(Hide(101, at = 5)),
+        )
+
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.sortedBy { it.id } shouldBe target.map {
+            if (it.number < 50) it.copy(read = true, bookmark = true, dateFetch = 123) else it
+        }
+        outcome.targetHistory shouldBe listOf(Hist(201, 200, 60))
+        outcome.sessionMoves shouldBe (1L..50L).associate { (if (it < 50) it + 100 else it) to it + 200 }
+        outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
+    }
+
+    /** Updates lists what was fetched after the series was added, so a later date reads as a new release. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `every upload of a chapter the series had is as old as that chapter`(engine: MigrateEngine) = runTest {
+        val source = listOf(
+            Ch(1, 1.0, read = true, dateFetch = 100, name = "Chapter 1"),
+            Ch(2, 2.0, dateFetch = 200, name = "Chapter 2"),
+        )
+        val target = listOf(
+            Ch(11, 1.0, dateFetch = 900, groups = listOf("A")),
+            Ch(12, 1.0, dateFetch = 900, groups = listOf("B")),
+            Ch(13, 2.0, dateFetch = 900, groups = listOf("A")),
+            Ch(14, 2.0, dateFetch = 900, groups = listOf("B")),
+            Ch(15, 2.0, dateFetch = 900, match = ChapterMatch(explicitUnread = true)),
+            Ch(16, 3.0, dateFetch = 900),
+        )
+        val outcome = engine.migrate(
+            Setup(sourceChapters = source, targetChapters = target),
+            replace = true,
+            flags = setOf(Flag.CHAPTER),
+        )
+        outcome.error shouldBe null
+        outcome.targetChapters.sortedBy { it.id }.map { it.read to it.dateFetch } shouldBe
+            listOf(true to 100L, true to 100L, false to 200L, false to 200L, false to 200L, false to 900L)
+    }
+
+    /** Only the clear match takes the hide. An older copy beside it, not hidden, would show the merged row again. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `the extra upload of a hidden chapter does not look older than the hide`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(
+            Setup(
+                sourceChapters = listOf(Ch(1, 1.0, dateFetch = 100, groups = listOf("A"))),
+                targetChapters = listOf(
+                    Ch(11, 1.0, dateFetch = 900, groups = listOf("A")),
+                    Ch(12, 1.0, dateFetch = 900, groups = listOf("B")),
+                ),
+                hidden = listOf(Hide(1, at = 500)),
+            ),
+            replace = true,
+            flags = setOf(Flag.CHAPTER),
+        )
+        outcome.error shouldBe null
+        outcome.targetChapters.sortedBy { it.id }.map { it.dateFetch } shouldBe listOf(100L, 900L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `translated uploads share read flags but only one receives activity`(engine: MigrateEngine) =
+        runTest {
+            val source = (1L..50L).map {
+                Ch(it, it.toDouble(), read = true, bookmark = true, dateFetch = 123, name = "Chapter $it: Morning")
+            }
+            val target = source.flatMap {
+                val first = Ch(it.id + 100L, it.number, name = "Chapter ${it.id}: Matin")
+                listOf(first, first.copy(id = it.id + 200L))
+            }
+            val setup = Setup(
+                sourceChapters = source,
+                targetChapters = target,
+                sourceLanguage = "en",
+                targetLanguage = "fr",
+                history = listOf(Hist(1, readAt = 200, duration = 60)),
+                marks = mapOf(1L to CopyMark.KeepSeparate),
+                hidden = listOf(Hide(1, at = 5)),
+            )
+
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.error shouldBe null
+            outcome.targetChapters.sortedBy { it.id } shouldBe target.map {
+                if (it.id < 200) it.copy(read = true, bookmark = true, dateFetch = 123) else it.copy(read = true)
+            }.sortedBy { it.id }
+            outcome.targetHistory shouldBe listOf(Hist(101, 200, 60))
+            outcome.targetMarks shouldBe emptyMap()
+            outcome.sessionMoves shouldBe (1L..50L).associateWith { it + 100 }
+            outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `written numbers carry read marks when captions trade places`(engine: MigrateEngine) = runTest {
+        val source = (1L..4L).map { Ch(it, it.toDouble(), read = true, name = "Chapter $it: Day $it") }
+        val target = source.map { it.copy(id = 10 + it.id, read = false) }.toMutableList()
+        target[2] = target[2].copy(name = "Chapter 3: Day 4")
+        target[3] = target[3].copy(name = "Chapter 4: Day 3")
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L, 13L, 14L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `copies share read marks by number when captions trade places`(engine: MigrateEngine) = runTest {
+        val source = (1L..4L).flatMap { n ->
+            val row = Ch(n, n.toDouble(), name = "Chapter $n: Day $n")
+            listOf(row, row.copy(id = 100 + n, read = n <= 3))
+        }
+        val target = (1L..4L).map { n ->
+            Ch(10 + n, n.toDouble(), name = "Chapter $n: Day ${if (n <= 2) n else 7 - n}")
+        }
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L, 13L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a standalone oneshot carries progress`(engine: MigrateEngine) = runTest {
+        checkNamedMigration(engine, listOf(Ch(1, -1.0, name = "Oneshot")))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `unique titles survive different supplied positions`(engine: MigrateEngine) = runTest {
+        val titles = listOf(Ch(1, 1.0, name = "Rain"), Ch(2, 2.0, name = "Snow"), Ch(3, 3.0, name = "Fire"))
+        checkNamedMigration(engine, titles, titles.map { it.copy(number = it.number + 1) })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a clean numbered run carries its prologue and afterword`(engine: MigrateEngine) = runTest {
+        checkNamedMigration(
+            engine,
+            listOf(Ch(1, 0.0, name = "Prologue"), Ch(2, 1.0), Ch(3, 2.0), Ch(4, 3.0, name = "Afterword")),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `missing half the list does not contradict the chapters that remain`(engine: MigrateEngine) = runTest {
+        val original = listOf(Ch(1, 1.0), Ch(2, 2.0), Ch(3, 3.0), Ch(4, 4.0, name = "Afterword"))
+        checkNamedMigration(engine, original, original.takeLast(2))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `one matching title balances one conflict but cannot outweigh two`(engine: MigrateEngine) = runTest {
+        val title = Ch(1, -1.0, name = "Afterword", read = true, bookmark = true)
+        for (count in 1..2) {
+            val chapters = (1..count).map { Ch(it + 1L, it.toDouble(), name = "Volume 1 Chapter $it") }
+            val setup = Setup(
+                sourceChapters = chapters + title,
+                targetChapters =
+                chapters.map { it.copy(id = it.id + 10, name = "Volume 2 Chapter ${it.number.toInt()}") } +
+                    title.copy(id = 11, read = false, bookmark = false),
+                history = listOf(Hist(title.id, 200, 10)),
+            )
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+            outcome.error shouldBe null
+            val afterword = outcome.targetChapters.single { it.id == 11L }
+            afterword.read shouldBe (count == 1)
+            afterword.bookmark shouldBe (count == 1)
+            outcome.targetHistory shouldBe if (count == 1) listOf(Hist(11, 200, 10)) else emptyList()
+        }
+    }
+
+    private suspend fun checkNamedMigration(engine: MigrateEngine, before: List<Ch>, after: List<Ch> = before) {
+        val setup = Setup(
+            sourceChapters = before.map { it.copy(read = true, bookmark = true) },
+            targetChapters = after.map { it.copy(id = it.id + 10) },
+            history = before.map { Hist(it.id, 200, 10) },
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read && it.bookmark }.map { it.id } shouldBe after.map { it.id + 10 }
+        outcome.targetHistory shouldBe after.map { Hist(it.id + 10, 200, 10) }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `an unnumbered title must identify one release on each side`(engine: MigrateEngine) = runTest {
+        val source = listOf("The Glass Castle", "The Crossing", "The Crossing", "Homecoming").mapIndexed { i, name ->
+            Ch(i + 1L, -1.0, name = name, read = true, bookmark = true)
+        }
+        val target = listOf("The Glass Castle", "The Crossing", "Homecoming", "Homecoming").mapIndexed { i, name ->
+            Ch(i + 11L, -1.0, name = name)
+        }
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read || it.bookmark }.map { it.id } shouldBe listOf(11L)
+        outcome.targetChapters.first().let { it.read && it.bookmark } shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `volume labels fractions and corrections can identify the same release`(engine: MigrateEngine) = runTest {
+        val corrected = ChapterMatch(corrected = true)
+        val source = listOf(
+            Ch(1, 5.0, name = "Vol. 1 Ch. 5"),
+            Ch(2, 5.5, name = "Chapter 5.5"),
+            Ch(3, 6.5, name = "Chapter 6.5"),
+            Ch(4, 7.0, name = "Chapter 70: Home", match = corrected),
+            Ch(5, 8.0, name = "Chapter 8"),
+            Ch(6, 9.0, name = "Chapter 9: A Special Day"),
+        ).map { it.copy(read = true, bookmark = true) }
+        val target = listOf(
+            Ch(11, 5.0, name = "Volume 1 Chapter 5"),
+            Ch(12, 5.5, name = "Ch. 5.5"),
+            Ch(13, 6.5, name = "Chapter 6.5: Home"),
+            Ch(14, 7.0, name = "Ch. 7: Home"),
+            Ch(15, 8.0, name = "Chapter 80", match = corrected),
+            Ch(16, 9.0, name = "Chapter 9"),
+        )
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read && it.bookmark }.map { it.id } shouldBe target.map { it.id }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a bare chapter cannot donate activity to extras or conflicting editions`(engine: MigrateEngine) = runTest {
+        val corrected = ChapterMatch(corrected = true)
+        val source = listOf(
+            Ch(1, 5.0, name = "Chapter 5"),
+            Ch(2, 6.0, name = "Chapter 6"),
+            Ch(3, 7.0, name = "Chapter 7"),
+            Ch(4, 8.5, name = "Ch. 8.5: Bridge"),
+            Ch(5, 9.0, name = "Chapter 90: Bridge", match = corrected),
+            Ch(6, 10.0, name = "Vol. 1 Ch. 100", match = corrected),
+            Ch(7, 11.0, name = "Chapter 110 Part 1", match = corrected),
+            Ch(8, 12.0, name = "Chapter 120a", match = corrected),
+        ).map { it.copy(read = true, bookmark = true) }
+        val target = listOf(
+            Ch(11, 5.0, name = "Chapter 5: Bonus Art"),
+            Ch(12, 6.0, name = "Chapter 6: 番外"),
+            Ch(13, 7.0, name = "Chapter 7: Side Story Home"),
+            Ch(14, 8.5, name = "Chapter 8.5: Home"),
+            Ch(15, 9.0, name = "Chapter 9: Home"),
+            Ch(16, 10.0, name = "Volume 2 Chapter 10"),
+            Ch(17, 11.0, name = "Chapter 11"),
+            Ch(18, 12.0, name = "Chapter 12"),
+        )
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters shouldBe target
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a later read chapter leaves deliberate gaps and target-only releases unread`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 1.0, read = true), Ch(2, 2.0), Ch(3, 3.0, read = true)),
+            targetChapters = listOf(Ch(10, 1.5), Ch(11, 2.0), Ch(12, 3.0)),
         )
 
         engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetChapters.filter { it.read }
-            .map { it.id } shouldBe listOf(10L, 11L)
+            .map { it.id } shouldBe listOf(12L)
     }
 
     /** A join was between two exact chapters, and the target's one of that number may be another. */
@@ -500,18 +864,21 @@ class MigrateEngineConformanceTest {
             Ch(10, widened, read = true, bookmark = true, dateFetch = 1234)
     }
 
-    // The source lists the number twice, its first row unread, so only the read up to it can say it was read
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `the last chapter read counts as read whichever way each source gave its number`(engine: MigrateEngine) =
+    fun `a fractional upload tie carries the read copy's activity once`(engine: MigrateEngine) =
         runTest {
             val setup = Setup(
-                sourceChapters = listOf(Ch(1, 10.1), Ch(2, 10.1, read = true)),
+                sourceChapters = listOf(Ch(1, 10.1), Ch(2, 10.1, read = true, bookmark = true, dateFetch = 123)),
                 targetChapters = listOf(Ch(10, 10.1f.toDouble())),
+                history = listOf(Hist(2, 200, 10)),
             )
 
-            engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
-                .targetChapters.single().read shouldBe true
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+            outcome.targetChapters.single() shouldBe
+                Ch(10, 10.1f.toDouble(), read = true, bookmark = true, dateFetch = 123)
+            outcome.targetHistory shouldBe listOf(Hist(10, 200, 10))
+            outcome.sessionMoves shouldBe mapOf(2L to 10L)
         }
 
     @ParameterizedTest(name = "{0}")
@@ -557,14 +924,100 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `the further of the two reading positions wins`(engine: MigrateEngine) = runTest {
+    fun `source positions never displace the target edition's own positions`(engine: MigrateEngine) = runTest {
         val setup = Setup(
             sourceChapters = listOf(Ch(1, 1.0, position = 15), Ch(2, 2.0, position = 90)),
             targetChapters = listOf(Ch(10, 1.0, position = 80), Ch(11, 2.0, position = 2)),
         )
 
         engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetChapters.map { it.position } shouldBe
-            listOf(80L, 90L)
+            listOf(80L, 2L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `an uninstalled source's remembered language still matches the target`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceUninstalled = true,
+            sourceLanguage = "en",
+            targetLanguage = "en",
+            sourceChapters = listOf(Ch(1, 1.0, read = true)),
+            targetChapters = listOf(Ch(11, 1.0)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.single().read shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `release language wins over conflicting source languages`(engine: MigrateEngine) = runTest {
+        val french = ChapterMatch(language = "fr")
+        val setup = Setup(
+            sourceLanguage = "en",
+            targetLanguage = "ja",
+            sourceChapters = listOf(Ch(1, 1.0, read = true), Ch(2, 2.0, read = true, match = french)),
+            targetChapters = listOf(Ch(11, 1.0), Ch(12, 2.0, match = french)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(12L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `conflicting labels cannot donate history progress bookmarks or a hide`(engine: MigrateEngine) = runTest {
+        val source = listOf(
+            Ch(1, 1.0, match = ChapterMatch(volume = "1")),
+            Ch(2, 1.5, name = "Chapter 1.5a"),
+            Ch(3, 19.1, name = "Chapter 19a"),
+            Ch(4, 2.0, match = ChapterMatch(language = "en")),
+            Ch(5, 3.0, match = ChapterMatch(coverage = "3:3:1:2")),
+            Ch(6, 4.0, name = "Chapter 4 The Bridge"),
+            Ch(7, 5.0, match = ChapterMatch(exactNumber = "5a")),
+            Ch(8, 6.0, name = "Afterword"),
+        ).map { it.copy(read = true, bookmark = true, position = 12, dateFetch = 100) }
+        val target = listOf(
+            Ch(11, 1.0, match = ChapterMatch(volume = "2")),
+            Ch(12, 1.5, name = "Chapter 1.5b"),
+            Ch(13, 19.1),
+            Ch(14, 2.0, match = ChapterMatch(language = "ja")),
+            Ch(15, 3.0),
+            Ch(16, 4.0, name = "Chapter 4 Home"),
+            Ch(17, 5.0, match = ChapterMatch(exactNumber = "5b")),
+            Ch(18, 6.0, name = "Afterword"),
+        )
+        val setup = Setup(
+            sourceChapters = source,
+            targetChapters = target,
+            history = source.map { Hist(it.id, readAt = 200, duration = 10) },
+            hidden = source.map { Hide(it.id, at = 5L) },
+            marks = source.associate { it.id to CopyMark.KeepSeparate },
+        )
+
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters shouldBe target.map { if (it.id == 16L) it.copy(read = true) else it }
+        outcome.targetHistory shouldBe emptyList()
+        outcome.targetMarks shouldBe emptyMap()
+        outcome.sessionMoves shouldBe emptyMap()
+        outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `an explicit unread and existing bookmark survive a matched transfer`(engine: MigrateEngine) = runTest {
+        val target = Ch(11, 1.0, bookmark = true, match = ChapterMatch(explicitUnread = true))
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 1.0, read = true, dateFetch = 500)),
+            targetChapters = listOf(target),
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+            .targetChapters.single() shouldBe target.copy(dateFetch = 500)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -596,6 +1049,25 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a clear during migration drops stale history without discarding chapter progress`(engine: MigrateEngine) =
+        runTest {
+            val setup = Setup(
+                sourceChapters = listOf(Ch(1, 1.0, read = true)),
+                targetChapters = listOf(Ch(10, 1.0)),
+                history = listOf(Hist(1, readAt = 500, duration = 60)),
+                clearDuringHistoryRead = true,
+            )
+
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.error shouldBe null
+            outcome.targetHistory shouldBe emptyList()
+            outcome.sessionMoves shouldBe emptyMap()
+            outcome.targetChapters.single().read shouldBe true
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `without the chapter flag reading history stays behind`(engine: MigrateEngine) = runTest {
         val setup = Setup(
             sourceChapters = listOf(Ch(1, 1.0, read = true)),
@@ -617,12 +1089,9 @@ class MigrateEngineConformanceTest {
         engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).sessionMoves shouldBe mapOf(1L to 10L)
     }
 
-    /** A target listing one number twice (two releases) would otherwise count the same reading on each. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `a chapter's reading sessions move to one target even when its number repeats`(
-        engine: MigrateEngine,
-    ) = runTest {
+    fun `copying to tied targets sends the sessions to the first one only`(engine: MigrateEngine) = runTest {
         val setup = Setup(
             sourceChapters = listOf(Ch(1, 1.0, read = true)),
             targetChapters = listOf(Ch(10, 1.0), Ch(11, 1.0)),
@@ -853,6 +1322,9 @@ data class Ch(
     val bookmark: Boolean = false,
     val dateFetch: Long = 0,
     val position: Long = 0,
+    val name: String = "Chapter ${number.toFloat()}",
+    val match: ChapterMatch = ChapterMatch.Empty,
+    val groups: List<String> = emptyList(),
 )
 
 /** One history row, keyed by its chapter; [readAt] is epoch millis on both types. */
@@ -882,12 +1354,15 @@ data class Setup(
     val viewerFlags: Long = 0,
     val sourceTrackId: Long? = null,
     val targetSourceMissing: Boolean = false,
-    /** The source entry's extension is uninstalled; the novel engine asks only for the target's plugin. */
+    val sourceLanguage: String = "",
+    val targetLanguage: String = "",
+    /** The source entry's extension is uninstalled. */
     val sourceUninstalled: Boolean = false,
     val carryWriteFails: Boolean = false,
     val trackWriteFails: Boolean = false,
     val trackReadFails: Boolean = false,
     val historyWriteFails: Boolean = false,
+    val clearDuringHistoryRead: Boolean = false,
     val swapFails: Boolean = false,
     /** A write inside the migration's transaction swallows its own failure, which rolls the whole of it back. */
     val rollsBackSilently: Boolean = false,
@@ -995,6 +1470,7 @@ private class Recorder(private val type: StoredType) : Transactions {
     val tracksWritten = mutableListOf<Pair<Long, Long>>()
     val sourceTrackerCalls = mutableListOf<String>()
     val categoryWrites = mutableMapOf<Long, List<Long>>()
+    val periods = ReadingActivity()
     val sessionMoves = mutableMapOf<Long, Long>()
     val readingLog = object : ReadingLogRepository by NoReadingLog {
         override suspend fun move(contentType: ContentType, targetBySourceChapter: Map<Long, Long>) {
@@ -1085,6 +1561,12 @@ private class Recorder(private val type: StoredType) : Transactions {
         )
     }
 
+    suspend fun historyForCarry(ids: Collection<Long>, setup: Setup): List<Hist> {
+        val result = historyOf(ids)
+        if (setup.clearDuringHistoryRead && result.isNotEmpty()) periods.clear { history.clear() }
+        return result
+    }
+
     fun historyOf(chapterIds: Collection<Long>) = history.values.filter { it.chapterId in chapterIds }
 
     /** Both engines' upsert: the read time is replaced and the duration added to what is stored. */
@@ -1152,15 +1634,20 @@ class MangaEngine : MigrateEngine {
             setup.sourceChapters.map { it.toChapter(MigrateEngineConformanceTest.SOURCE) } +
                 setup.targetChapters.map { it.toChapter(MigrateEngineConformanceTest.TARGET) }
             ).associateBy { it.id }.toMutableMap()
-        val source = mockk<Source>(relaxed = true)
+        val source = mockk<Source>(relaxed = true) { every { lang } returns setup.targetLanguage }
         val sourceManager = mockk<SourceManager>()
         coEvery { sourceManager.get(any()) } returns source.takeUnless { setup.targetSourceMissing }
+        val original = mockk<Source>(relaxed = true) { every { lang } returns setup.sourceLanguage }
+        coEvery { sourceManager.get(1L) } returns original
         coEvery { sourceManager.get(UNINSTALLED_SOURCE) } returns null
-        coEvery { sourceManager.getOrStub(any()) } returns source
+        coEvery { sourceManager.getOrStub(any()) } returns original
         val getChapters = mockk<GetChaptersByMangaId> {
             coEvery { await(any(), any()) } answers { chapters.values.filter { it.mangaId == firstArg<Long>() } }
         }
         val chapterRepository = mockk<ChapterRepository> {
+            coEvery { getChaptersByMangaIds(any(), true) } answers {
+                chapters.values.filter { it.mangaId in firstArg<List<Long>>() }.groupBy { it.mangaId }
+            }
             coEvery { updateAll(any()) } answers {
                 if (setup.carryWriteFails) throw Injected()
                 firstArg<List<ChapterUpdate>>().forEach { u ->
@@ -1233,14 +1720,15 @@ class MangaEngine : MigrateEngine {
             }
         }
         val getHistory = mockk<GetHistory> {
-            coEvery { await(any<Long>()) } answers {
+            coEvery { await(any<Long>()) } coAnswers {
                 val ids = chapters.values.filter { it.mangaId == firstArg<Long>() }.map { it.id }
-                rec.historyOf(ids).map {
+                rec.historyForCarry(ids, setup).map {
                     History(it.chapterId, it.chapterId, Instant.fromEpochMilliseconds(it.readAt), it.duration)
                 }
             }
         }
         val historyRepository = mockk<HistoryRepository> {
+            every { activity } returns rec.periods
             coEvery { upsertAllHistory(any()) } answers {
                 if (setup.historyWriteFails) throw Injected()
                 firstArg<List<HistoryUpdate>>().forEach { u ->
@@ -1313,7 +1801,7 @@ class MangaEngine : MigrateEngine {
             .sortedBy { it.id }
             .map {
                 val fetched = it.dateFetch.toEpochMilliseconds()
-                Ch(it.id, it.chapterNumber, it.read, it.bookmark, fetched, it.lastPageRead.toLong())
+                Ch(it.id, it.chapterNumber, it.read, it.bookmark, fetched, it.lastPageRead.toLong(), it.name, it.match)
             }
         return rec.outcome(error, targetChapters)
     }
@@ -1322,6 +1810,9 @@ class MangaEngine : MigrateEngine {
         id = id,
         mangaId = mangaId,
         url = "u$id",
+        name = name,
+        scanlators = groups,
+        match = match,
         chapterNumber = number,
         read = read,
         bookmark = bookmark,
@@ -1370,12 +1861,19 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
                 setup.targetChapters.map { it.toChapter(MigrateEngineConformanceTest.TARGET) }
             ).associateBy { it.id }.toMutableMap()
         val source = targetSource ?: mockk<NovelSource>(relaxed = true) {
+            every { lang } returns setup.targetLanguage
             // Reached only when a case lets the refresh run, which is the case that breaks it.
             coEvery { parseNovel(any()) } throws Injected()
         }
         val sourceManager = mockk<NovelSourceManager>()
         coEvery { sourceManager.get(any<String>()) } returns source.takeUnless { setup.targetSourceMissing }
+        val original = mockk<NovelSource> { every { lang } returns setup.sourceLanguage }
+        coEvery { sourceManager.get("1") } returns original.takeUnless { setup.sourceUninstalled }
+        coEvery { sourceManager.langOf("1") } returns setup.sourceLanguage
         val chapterRepository = mockk<NovelChapterRepository>(relaxed = true) {
+            coEvery { getByNovelIds(any(), true) } answers {
+                chapters.values.filter { it.novelId in firstArg<List<Long>>() }.groupBy { it.novelId }
+            }
             coEvery { getByNovelId(any()) } answers { chapters.values.filter { it.novelId == firstArg<Long>() } }
             coEvery { updateAll(any()) } answers {
                 if (setup.carryWriteFails) {
@@ -1446,9 +1944,10 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
             }
         }
         val history = mockk<NovelHistoryRepository> {
-            coEvery { getHistoryByNovelId(any()) } answers {
+            every { activity } returns rec.periods
+            coEvery { getHistoryByNovelId(any()) } coAnswers {
                 val ids = chapters.values.filter { it.novelId == firstArg<Long>() }.map { it.id }
-                rec.historyOf(ids).map {
+                rec.historyForCarry(ids, setup).map {
                     NovelHistory(it.chapterId, Instant.fromEpochMilliseconds(it.readAt), it.duration)
                 }
             }
@@ -1537,6 +2036,8 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
                     it.bookmark,
                     it.dateFetch.toEpochMilliseconds(),
                     it.lastTextProgress,
+                    it.name,
+                    it.match,
                 )
             }
         return rec.outcome(error, targetChapters)
@@ -1546,7 +2047,9 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
         id = id,
         novelId = novelId,
         url = "u$id",
-        name = "Chapter $number",
+        name = name,
+        scanlators = groups,
+        match = match,
         read = read,
         bookmark = bookmark,
         lastTextProgress = position,

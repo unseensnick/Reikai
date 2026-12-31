@@ -114,7 +114,7 @@ class NovelRecentsAdapter(
 
     override val contentType = ContentType.NOVELS
 
-    override val typeCapabilities = emptySet<RecentsTypeCapability>()
+    override val typeCapabilities = setOf(RecentsTypeCapability.SCANLATOR_FILTER)
 
     // Lazy so a surface that renders neither lane never touches the model it was not given.
     override val readLane: Flow<RecentsLaneRows> by lazy {
@@ -212,7 +212,7 @@ class NovelRecentsAdapter(
                     ownerSource = owner.source,
                     name = copy.name,
                     number = copy.chapterNumber,
-                    scanlator = null,
+                    scanlator = copy.scanlator,
                     url = copy.url,
                     read = copy.read,
                     bookmark = copy.bookmark,
@@ -360,7 +360,7 @@ internal fun novelRowUi(item: RecentsItem): RecentsRowUi = when (val payload = i
         title = payload.update.novelTitle,
         // novelUpdatesView is favorite-gated, so a row on this lane is always in the library.
         isFavorite = true,
-        chapter = RecentsChapterUi.Named(payload.update.chapterName),
+        chapter = RecentsChapterUi.Named(payload.update.shownChapterName),
         state = chapterState(
             read = payload.update.read,
             bookmark = payload.update.bookmark,

@@ -71,6 +71,7 @@ class EHentaiUpdateHelper(
         sourceId: Long,
         chapters: List<Chapter>,
     ): Triple<ChapterChain, List<ChapterChain>, List<Chapter>>? {
+        val period = upsertHistory.activity.current
         // Find other chains
         val chains = chapters
             .flatMap { chapter ->
@@ -134,20 +135,14 @@ class EHentaiUpdateHelper(
             val (newHistory, deleteHistory) = getHistory(acceptedChapters, chainsAsChapters, chainsAsHistory)
             // Each discarded version's chapter hands its reading time to the accepted chapter its history goes to.
             val acceptedByUrl = acceptedChapters.associateBy { it.url }
-            readingLog.move(
-                ContentType.MANGA,
-                chainsAsChapters.mapNotNull { chapter ->
-                    acceptedByUrl[chapter.url]?.takeIf { it.id != chapter.id }?.let { chapter.id to it.id }
-                }.toMap(),
-            )
-
-            // Delete the duplicate history first
-            // by-id batch reset (Komikku's removeHistory(List)); see RemoveHistory.await(List).
-            removeHistory.await(deleteHistory)
-
-            // Insert new history
-            newHistory.forEach {
-                upsertHistory.await(it)
+            val moves = chainsAsChapters.mapNotNull { chapter ->
+                acceptedByUrl[chapter.url]?.takeIf { it.id != chapter.id }?.let { chapter.id to it.id }
+            }.toMap()
+            period.write {
+                readingLog.move(ContentType.MANGA, moves)
+                // History IDs may be reused after a clear. Never reset them outside the original period.
+                removeHistory.await(deleteHistory)
+                newHistory.forEach { upsertHistory.await(it) }
             }
 
             // Komikku also upserts a FavoriteEntryAlternative here for its favorites two-way
@@ -288,9 +283,11 @@ internal fun getChapterList(
                                 ChapterRemoteUpdate(
                                     id = chapter.id,
                                     name = name,
-                                    scanlator = null,
+                                    // The gallery id, part of the download folder's name.
+                                    scanlator = row.scanlator,
+                                    scanlators = row.scanlators,
                                     chapterNumber = chapterNumber,
-                                    dateUpload = null,
+                                    dateUpload = row.dateUpload,
                                     sourceOrder = sourceOrder,
                                     memo = row.memo,
                                 ),

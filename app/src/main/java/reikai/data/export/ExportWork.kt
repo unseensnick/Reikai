@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.core.migration.Migrator
+import reikai.data.recovery.DatabaseRecovery
 import reikai.data.work.runIsOver
 import reikai.translate.ExportRun
 import reikai.util.runCatchingCancellable
@@ -55,7 +56,7 @@ enum class ExportWork(
     private val running = Mutex()
     private val queueing = Mutex()
 
-    fun ids(context: Context) = ExportIds(context, folder)
+    fun ids(context: Context) = ExportIds(context, DatabaseRecovery.queueStore(folder))
 
     /**
      * Saves [ids] for [work] and enqueues it, locked with the enqueue awaited, so the next export's prune sees this one

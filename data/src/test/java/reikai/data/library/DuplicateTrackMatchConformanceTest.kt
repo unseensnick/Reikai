@@ -66,6 +66,17 @@ class DuplicateTrackMatchConformanceTest {
         type.duplicatesOfFirst(database, title = "") shouldBe emptyList()
     }
 
+    /** Entry 1 is untracked but its source names the AniList id entry 2 is tracked at. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a tracker id the source gives finds the entry tracked there`(type: Type) = runTest {
+        type.seed(driver, remoteId = 30L, secondTracker = 2L)
+        val (table, key) = if (type == Type.MANGA) "manga" to "id" else "novels" to "_id"
+        driver.execute(null, "UPDATE $table SET remote_trackers = '{\"anilist\":\"30\"}' WHERE $key = 1", 0).await()
+
+        type.duplicatesOfFirst(database) shouldBe listOf(2L)
+    }
+
     /** Two favourited entries with unrelated titles, tracked at [remoteId] on tracker 1 and [secondTracker]. */
     enum class Type {
         MANGA {

@@ -1,11 +1,56 @@
--- A chapter's own epoch, made when its translation is deleted, so its units miss even where the cache or another
--- chapter holds the same text; a chapter with none keys its units by the novel's epoch alone. By the chapter's url,
--- as the storage folder and a backup know it, so a chapter row made again keeps it.
-CREATE TABLE novel_chapter_translation(
-    novel_id INTEGER NOT NULL,
-    chapter_url TEXT NOT NULL,
-    epoch TEXT NOT NULL,
-    PRIMARY KEY(novel_id, chapter_url),
-    FOREIGN KEY(novel_id) REFERENCES novels (_id)
-    ON DELETE CASCADE
-);
+-- Tracker reading dates are a day, so they don't change with the time zone, except on Kitsu (3) and Hikka (10), which
+-- keep the exact time (mihon 25986cb2e, as columns beside the old ones rather than a rebuilt table). A day was stored
+-- as its midnight: one that is no midnight here, yet falls on a quarter of an hour, was stored in another time zone,
+-- and the nearest midnight in UTC is its day (a day early east of UTC+12). 0 is a date nobody knows. trackDateOf
+-- reads an old backup's dates by the same rule.
+ALTER TABLE manga_track ADD COLUMN started_on TEXT;
+ALTER TABLE manga_track ADD COLUMN finished_on TEXT;
+UPDATE manga_track
+SET started_on =
+    CASE
+        WHEN start_date = 0 THEN NULL
+        WHEN tracker_id IN (3, 10) THEN strftime('%Y-%m-%dT%H:%M:%fZ', start_date / 1000.0, 'unixepoch')
+        WHEN start_date % 900000 = 0 AND time(start_date / 1000, 'unixepoch', 'localtime') != '00:00:00'
+        THEN date(start_date / 1000 + 43200, 'unixepoch')
+        ELSE date(start_date / 1000, 'unixepoch', 'localtime')
+    END,
+finished_on =
+    CASE
+        WHEN finish_date = 0 THEN NULL
+        WHEN tracker_id IN (3, 10) THEN strftime('%Y-%m-%dT%H:%M:%fZ', finish_date / 1000.0, 'unixepoch')
+        WHEN finish_date % 900000 = 0 AND time(finish_date / 1000, 'unixepoch', 'localtime') != '00:00:00'
+        THEN date(finish_date / 1000 + 43200, 'unixepoch')
+        ELSE date(finish_date / 1000, 'unixepoch', 'localtime')
+    END
+WHERE start_date IS NOT NULL OR finish_date IS NOT NULL;
+
+ALTER TABLE novel_tracks ADD COLUMN started_on TEXT;
+ALTER TABLE novel_tracks ADD COLUMN finished_on TEXT;
+UPDATE novel_tracks
+SET started_on =
+    CASE
+        WHEN start_date = 0 THEN NULL
+        WHEN sync_id IN (3, 10) THEN strftime('%Y-%m-%dT%H:%M:%fZ', start_date / 1000.0, 'unixepoch')
+        WHEN start_date % 900000 = 0 AND time(start_date / 1000, 'unixepoch', 'localtime') != '00:00:00'
+        THEN date(start_date / 1000 + 43200, 'unixepoch')
+        ELSE date(start_date / 1000, 'unixepoch', 'localtime')
+    END,
+finished_on =
+    CASE
+        WHEN finish_date = 0 THEN NULL
+        WHEN sync_id IN (3, 10) THEN strftime('%Y-%m-%dT%H:%M:%fZ', finish_date / 1000.0, 'unixepoch')
+        WHEN finish_date % 900000 = 0 AND time(finish_date / 1000, 'unixepoch', 'localtime') != '00:00:00'
+        THEN date(finish_date / 1000 + 43200, 'unixepoch')
+        ELSE date(finish_date / 1000, 'unixepoch', 'localtime')
+    END
+WHERE start_date IS NOT NULL OR finish_date IS NOT NULL;
+
+-- The next expected update is a day too, stored as its midnight until now (mihon 2c2122124).
+UPDATE manga
+SET state_chapter_next_update =
+    CAST(strftime('%s', state_chapter_next_update / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+WHERE state_chapter_next_update IS NOT NULL;
+
+UPDATE novels
+SET next_update = CAST(strftime('%s', next_update / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+WHERE next_update IS NOT NULL;

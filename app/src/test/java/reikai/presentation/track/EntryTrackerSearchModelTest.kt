@@ -66,12 +66,34 @@ class EntryTrackerSearchModelTest {
             mockk {
                 every { tracks() } returns flowOf(emptyList())
                 coEvery { title() } returns "Edited title"
+                coEvery { idFromSource(any()) } returns null
                 coEvery { search(any(), any()) } returns emptyList()
             },
         )
         advanceUntilIdle()
 
         model.query.text.toString() shouldBe "Edited title"
+    }
+
+    @Test
+    fun `an unbound entry is found by the id its source gives, and by title when that finds nothing`() = runTest {
+        useTestDispatchers()
+        val byId = listOf(mockk<TrackSearch>(relaxed = true))
+        val byTitle = listOf(mockk<TrackSearch>(relaxed = true))
+        fun port(sourceId: String) = mockk<EntryTrackPort> {
+            every { tracks() } returns flowOf(emptyList())
+            coEvery { title() } returns "Title"
+            coEvery { idFromSource(TRACKER_ID) } returns sourceId
+            coEvery { search(any(), "id:30") } returns byId
+            coEvery { search(any(), "id:gone") } throws IllegalStateException("404")
+            coEvery { search(any(), "Title") } returns byTitle
+        }
+
+        val found = listOf("30", "gone").map { id ->
+            model(port(id)).also { advanceUntilIdle() }.state.value.queryResult
+        }
+
+        found shouldBe listOf(Result.success(byId), Result.success(byTitle))
     }
 
     @Test

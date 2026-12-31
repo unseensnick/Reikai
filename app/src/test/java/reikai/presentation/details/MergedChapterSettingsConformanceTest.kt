@@ -95,6 +95,17 @@ class MergedChapterSettingsConformanceTest {
         } shouldBe true
     }
 
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `thumbnails turned on through a sibling leave the number display as it was`(type: ContentType) = runTest {
+        val shown = group(type) {
+            open(SIBLING).apply { val _ = settled() }.showThumbnails()
+            open(OWNER).settled { it.chapters.thumbnails != null }
+        }
+
+        (shown.chapters.thumbnails?.ratio to shown.showChapterNumberOnly) shouldBe (1f to true)
+    }
+
     /** Two settings picked before the first one's write reaches the page both land, each over the other. */
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
@@ -138,6 +149,7 @@ class MergedChapterSettingsConformanceTest {
         val behavior: EntryDetailsBehavior
         fun selectSource(id: Long)
         fun showNumbers()
+        fun showThumbnails()
         fun filterUnread()
         fun filterBookmarked()
     }
@@ -164,6 +176,7 @@ class MergedChapterSettingsConformanceTest {
             MangaEntryAdapter(model, mockk(relaxed = true), noDuplicateMarking(), noVolumePicking(), noTagAliases())
         override fun selectSource(id: Long) = model.selectSource(id)
         override fun showNumbers() = model.setDisplayMode(Manga.CHAPTER_DISPLAY_NUMBER)
+        override fun showThumbnails() = model.setChapterThumbnail(true)
         override fun filterUnread() = model.setUnreadFilter(TriState.ENABLED_IS)
         override fun filterBookmarked() = model.setBookmarkedFilter(TriState.ENABLED_IS)
     }
@@ -173,6 +186,7 @@ class MergedChapterSettingsConformanceTest {
             NovelEntryAdapter(model, mockk(relaxed = true), noDuplicateMarking(), noVolumePicking(), noTagAliases())
         override fun selectSource(id: Long) = model.selectSource(id)
         override fun showNumbers() = model.setHideChapterTitles(true)
+        override fun showThumbnails() = model.setChapterThumbnail(true)
         override fun filterUnread() = model.setReadFilter(NovelChapterFlags.SHOW_UNREAD)
         override fun filterBookmarked() = model.setBookmarkedFilter(NovelChapterFlags.SHOW_BOOKMARKED)
     }

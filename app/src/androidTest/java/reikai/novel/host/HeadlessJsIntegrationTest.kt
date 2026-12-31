@@ -296,6 +296,36 @@ class HeadlessJsIntegrationTest {
         assertTrue("expected 42, got '$product'", product == "42" || product == "42.0")
     }
 
+    @Test
+    fun onlyAnAbsentOptionalResolverIsASuccessfulFallback() = runBlocking {
+        val q = DokarQuickJs.create(Dispatchers.IO)
+        try {
+            q.function("__lnLog") { null }
+            q.evaluate<Any?>("(function(){globalThis.self=globalThis;globalThis.window=globalThis;})()")
+            LnPluginHost.RUNTIME_ASSETS.forEach { path ->
+                q.evaluate<Any?>(context.assets.open(path).bufferedReader().use { it.readText() })
+            }
+            q.evaluate<Any?>(
+                """
+                (async function () {
+                  globalThis.__lnLoadPlugin("module.exports = globalThis.fixture = {id:'test'}");
+                  var absent = JSON.parse(await __lnCallMethod("resolveUrl", "[]"));
+                  var required = JSON.parse(await __lnCallMethod("parseChapter", "[]"));
+                  fixture.resolveUrl = function () { throw new Error("broken"); };
+                  var broken = JSON.parse(await __lnCallMethod("resolveUrl", "[]"));
+                  fixture.resolveUrl = function () { return this.id; };
+                  var present = JSON.parse(await __lnCallMethod("resolveUrl", "[]"));
+                  return [absent.ok && absent.value === null, required.ok, broken.ok, present.value].join("|");
+                })().then(function (value) { globalThis.answer = value; });
+                void 0;
+                """.trimIndent(),
+            )
+            assertEquals("true|false|false|test", q.evaluate<String>("globalThis.answer"))
+        } finally {
+            q.close()
+        }
+    }
+
     /**
      * fetchProto hands the decoded message over as LNReader does, so an enum stays a number: WuxiaWorld
      * switches on the numeric status and filed every novel as Completed when it arrived as a name.
@@ -792,6 +822,22 @@ class HeadlessJsIntegrationTest {
         assertEquals("blocked", host.parseChapter("thief-test", "/c"))
     }
 
+    // Its text is logged whole, so a plugin reaching it could write what it read into a shared crash log.
+    @Test
+    fun aPluginCannotReachTheRuntimesLog() = runBlocking {
+        val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
+        val _ = host.load(
+            """
+            module.exports.default = {
+              id: 'logger-test', name: 'L', site: 'https://a.org', version: '1',
+              parseChapter: async function () { return typeof __lnRuntimeLog; },
+            };
+            """.trimIndent(),
+        )
+
+        assertEquals("undefined", host.parseChapter("logger-test", "/c"))
+    }
+
     /**
      * An id is the prefix of its plugin's storage scope, so `a::b` would hold keys that plugin `a`'s
      * scope also matches, and `tachiyomi:5` would take an APK source's id. Inline plugin: no network.
@@ -1023,6 +1069,36 @@ class HeadlessJsIntegrationTest {
         val _ = host.load(plugin)
 
         assertEquals("true,true,true", host.parseNovel("plugin-error-test", "p").name)
+    }
+
+    @Test
+    fun appStoreRedirectsAreUnavailableContentInsteadOfCaptchas() = runBlocking {
+        val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
+        val plugin = """
+            var E = require('@libs/pluginError');
+            module.exports.default = {
+              id: 'store-test', name: 'T', site: 'https://example.org', version: '1.0.0',
+              parseNovel: async function (path) {
+                var challenge = E.isChallengeHtml('', this.site, path);
+                try {
+                  E.assertNoChallenge('', this.site, path, 'unavailable');
+                } catch (e) {
+                  var store = E.isPluginError(e) && e.code === E.PluginError.InvalidResponse &&
+                    e.url === path && e.message === 'unavailable' && e.status === undefined;
+                  var captcha = e.code === E.PluginError.Captcha && e.status === 403;
+                  var result = !challenge && store ? 'store' : challenge && captcha ? 'captcha' : 'wrong';
+                  return { path: path, name: result };
+                }
+                return { path: path, name: 'accepted' };
+              },
+            };
+        """.trimIndent()
+        withTimeout(10_000) {
+            val _ = host.load(plugin)
+            assertEquals("store", host.parseNovel("store-test", "https://play.google.com/store").name)
+            assertEquals("store", host.parseNovel("store-test", "http://APPS.APPLE.COM?app=1").name)
+            assertEquals("captcha", host.parseNovel("store-test", "https://play.google.com.example.org").name)
+        }
     }
 
     /**

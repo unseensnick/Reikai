@@ -1,0 +1,8 @@
+{
+  "uniqueId": "ca.mpreg:imagedecoder",
+  "name": "imagedecoder",
+  "description": "imagedecoder, from Reikai's fork",
+  "website": "https://github.com/unseensnick/imagedecoder",
+  "developers": [{ "name": "w" }],
+  "licenses": ["MIT"]
+}

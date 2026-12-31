@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import reikai.domain.entry.EntryCustomInfo
+import reikai.domain.entry.knownTitles
 import reikai.domain.entry.seriesAltTitles
 import reikai.domain.entry.signedKey
 import reikai.domain.entry.withCustomInfo
@@ -153,7 +154,9 @@ internal fun List<LibraryItem>.searchTitles(overlay: Map<Long, LibraryQueryOverl
         for (item in this@searchTitles) {
             val custom = overlay[item.id]
             val main = custom?.title ?: item.libraryManga.manga.title
-            val members = item.memberTitles.ifEmpty { listOf(item.libraryManga.manga.title) }
+            val members = item.memberTitles.ifEmpty {
+                listOf(item.libraryManga.manga).knownTitles({ it.title }, { it.details })
+            }
             val others = seriesAltTitles(main, members, custom?.altTitles.orEmpty())
             if (others.isNotEmpty()) put(item.id, (listOf(main) + others).joinToString("\n"))
         }

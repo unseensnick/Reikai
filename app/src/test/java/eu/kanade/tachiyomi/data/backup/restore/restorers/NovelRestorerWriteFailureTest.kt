@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
+import eu.kanade.tachiyomi.data.backup.MangaRestoreHarness
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
@@ -10,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
@@ -38,6 +40,7 @@ class NovelRestorerWriteFailureTest {
 
     class Repos {
         val novels = mockk<NovelRepository>(relaxed = true) {
+            coEvery { getById(any()) } returns Novel.create().copy(id = NOVEL_ID, url = URL, source = SOURCE)
             coEvery { getByUrlAndSource(any(), any()) } returns null
             coEvery { insert(any()) } returns NOVEL_ID
             coEvery { update(any<Novel>()) } returns true
@@ -93,18 +96,21 @@ class NovelRestorerWriteFailureTest {
 
     @Test
     fun `a restore whose writes all succeed does not throw`() = runTest {
-        restorer(Repos()).restore(backup, emptyList())
+        MangaRestoreHarness.create().use { harness ->
+            restorer(Repos(), harness).restore(backup, emptyList())
+        }
     }
 
     @ParameterizedTest
     @EnumSource(FailingWrite::class)
     fun `a failed write makes the restore throw`(write: FailingWrite) = runTest {
-        val restorer = restorer(Repos().apply(write.fail))
-
-        shouldThrow<IllegalStateException> { restorer.restore(backup, emptyList()) }
+        MangaRestoreHarness.create().use { harness ->
+            val restorer = restorer(Repos().apply(write.fail), harness)
+            shouldThrow<IllegalStateException> { restorer.restore(backup, emptyList()) }
+        }
     }
 
-    private fun restorer(repos: Repos) = NovelRestorer(
+    private fun restorer(repos: Repos, harness: MangaRestoreHarness) = NovelRestorer(
 
         tombstones = NoChapterTombstoneRepository,
         characters = FakeCharacterRepository(),
@@ -116,6 +122,7 @@ class NovelRestorerWriteFailureTest {
         novelTrackRepository = repos.tracks,
         restoreMergeGroups = mockk(relaxed = true),
         setCustomNovelInfo = mockk(relaxed = true),
+        releases = ReleaseBackupStore(harness.database),
         novelHistoryRepository = mockk(relaxed = true),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),

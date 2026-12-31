@@ -1,0 +1,115 @@
+-- Only local evidence of an observed address conflict can reverse it. Neither a backup
+-- timestamp nor a displaced target left by Undo establishes that evidence.
+CREATE TABLE chapter_dispute (
+    recovery_id INTEGER NOT NULL PRIMARY KEY REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    unavailable_at INTEGER NOT NULL,
+    listed_name TEXT NOT NULL,
+    listed_number REAL NOT NULL
+);
+
+CREATE TRIGGER invalidate_manga_dispute AFTER UPDATE OF manga_id, remote_url, unavailable_at ON chapter
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.manga_id != new.manga_id OR old.remote_url != new.remote_url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM chapter_dispute WHERE recovery_id = (
+        SELECT R.id FROM manga_release_reference K JOIN chapter_recovery R ON R.manga_key = K.release_key
+        WHERE K.chapter_id = new.id
+    );
+END;
+
+CREATE TRIGGER invalidate_novel_dispute AFTER UPDATE OF novel_id, url, unavailable_at ON novel_chapters
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.novel_id != new.novel_id OR old.url != new.url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM chapter_dispute WHERE recovery_id = (
+        SELECT R.id FROM novel_release_reference K JOIN chapter_recovery R ON R.novel_key = K.release_key
+        WHERE K.chapter_id = new._id
+    );
+END;
+
+-- Reversing A -> B -> A leaves the first move in history. Its former address must
+-- no longer authorize the return that the reader just rejected.
+CREATE TABLE chapter_return_rejection (
+    recovery_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY (recovery_id, sequence),
+    FOREIGN KEY (recovery_id, sequence) REFERENCES chapter_relink(recovery_id, sequence) ON DELETE CASCADE
+);
+
+
+-- An observed label correction is reversible until the reader accepts or separates it.
+CREATE TABLE chapter_label_change (
+    recovery_id INTEGER NOT NULL PRIMARY KEY REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    address TEXT NOT NULL,
+    previous_name TEXT NOT NULL,
+    previous_number REAL NOT NULL,
+    previous_raw REAL,
+    changed_at INTEGER NOT NULL
+);
+
+recordDispute:
+INSERT INTO chapter_dispute(recovery_id, owner_id, address, unavailable_at, listed_name, listed_number)
+VALUES (?, ?, ?, ?, ?, ?);
+
+rememberLabel:
+INSERT OR IGNORE INTO chapter_label_change(recovery_id, address, previous_name, previous_number, previous_raw, changed_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+forgetLabel:
+DELETE FROM chapter_label_change WHERE recovery_id = ?;
+
+labelForReview:
+SELECT * FROM chapter_label_change WHERE recovery_id = ?;
+
+labelChanges:
+SELECT I.manga_key, I.owner_id, I.chapter_id, COALESCE(M.remote_title, N.title, '') AS title,
+    COALESCE(C.remote_name, V.name, '') AS chapter_name, D.previous_name, D.changed_at, D.recovery_id
+FROM chapter_label_change D JOIN chapter_recovery_identity I ON I.recovery_id = D.recovery_id
+LEFT JOIN manga M ON I.manga_key IS NOT NULL AND M.id = I.owner_id
+LEFT JOIN chapter C ON M.id = C.manga_id AND C.id = I.chapter_id
+LEFT JOIN novels N ON I.novel_key IS NOT NULL AND N._id = I.owner_id
+LEFT JOIN novel_chapters V ON N._id = V.novel_id AND V._id = I.chapter_id
+WHERE I.unavailable_at IS NULL AND I.address = D.address
+ORDER BY D.changed_at DESC;
+
+separateManga:
+INSERT INTO chapter(manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
+    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark, user_last_page_read,
+    state_date_fetch, name_folded, remote_scanlators, remote_content_access, remote_unlock_at, remote_note,
+    remote_thumbnail, remote_stats, remote_has_music)
+SELECT manga_id, remote_url, remote_name, remote_scanlator, :sourceNumber, remote_date_upload,
+    remote_order, remote_memo, 0, 0, 0, state_date_fetch, name_folded, remote_scanlators,
+    remote_content_access, remote_unlock_at, remote_note, remote_thumbnail, remote_stats, remote_has_music
+FROM chapter WHERE id = :id AND unavailable_at IS NOT NULL;
+
+separateNovel:
+INSERT INTO novel_chapters(novel_id, url, name, read, bookmark, chapter_number, source_order, date_fetch,
+    date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators,
+    remote_content_access, remote_unlock_at, remote_note, remote_thumbnail, remote_stats, remote_has_music)
+SELECT novel_id, url, name, 0, 0, :sourceNumber, source_order, date_fetch,
+    date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators,
+    remote_content_access, remote_unlock_at, remote_note, remote_thumbnail, remote_stats, remote_has_music
+FROM novel_chapters WHERE _id = :id AND unavailable_at IS NOT NULL;
+
+mergeMangaReading:
+UPDATE chapter SET
+    user_last_page_read = MAX(user_last_page_read, (SELECT user_last_page_read FROM chapter WHERE id = :other)),
+    user_bookmark = user_bookmark OR (SELECT user_bookmark FROM chapter WHERE id = :other),
+    user_read = user_read OR (SELECT user_read FROM chapter WHERE id = :other)
+WHERE id = :original;
+
+mergeNovelReading:
+UPDATE novel_chapters SET
+    last_text_progress = MAX(last_text_progress, (SELECT last_text_progress FROM novel_chapters WHERE _id = :other)),
+    bookmark = bookmark OR (SELECT bookmark FROM novel_chapters WHERE _id = :other),
+    read = read OR (SELECT read FROM novel_chapters WHERE _id = :other)
+WHERE _id = :original;
+
+followLabel:
+UPDATE chapter_label_change SET address = :next
+WHERE recovery_id IN (SELECT recovery_id FROM chapter_recovery_identity
+    WHERE chapter_id = :chapterId AND (manga_key IS NOT NULL) = :mangaFlag);

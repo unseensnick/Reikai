@@ -12,12 +12,6 @@ data class NovelChapterSyncResult(
     val changed: Boolean,
     val foundRelease: Boolean,
 ) {
-    operator fun plus(other: NovelChapterSyncResult) = NovelChapterSyncResult(
-        newChapters + other.newChapters,
-        changed || other.changed,
-        foundRelease || other.foundRelease,
-    )
-
     companion object {
         val UNCHANGED = NovelChapterSyncResult(emptyList(), changed = false, foundRelease = false)
     }

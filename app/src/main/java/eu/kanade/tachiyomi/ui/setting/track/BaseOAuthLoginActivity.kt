@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import mihon.app.di.appGraph
+import reikai.data.recovery.RecoveryStartup
 import reikai.util.MainActivityTarget
 import tachiyomi.presentation.core.screens.LoadingScreen
 
@@ -20,6 +21,14 @@ abstract class BaseOAuthLoginActivity : BaseActivity() {
     abstract fun handleResult(uri: Uri)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // RK -->
+        if (!RecoveryStartup.isReady) {
+            super.onCreate(null)
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
+        // RK <--
         // RK: injected before super.onCreate, where upstream injects after, so every field is set
         //     before anything the base class starts can read one.
         appGraph.inject(this)

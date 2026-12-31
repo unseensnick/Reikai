@@ -4,7 +4,8 @@
 // sources work off-thread (background updates / downloads). Provides the `require()` shim lnreader
 // plugins expect (see refs/lnreader-main/src/plugins/pluginManager.ts) and bridges fetch / storage /
 // log to Kotlin through host functions bound by LnPluginHost.kt:
-//   __lnLog(level, message)            -- sync
+//   __lnLog(level, message)            -- sync, the plugin's console; the host keeps only the level
+//   __lnRuntimeLog(level, message)     -- sync, this file's own messages (runtime only, see below)
 //   __lnGetStorage(key)                -- sync, returns string|null (runtime only, see below)
 //   __lnSetStorage(key, val)           -- sync, val null deletes (runtime only, see below)
 //   __lnDelay(ms, id)                  -- async, resolves after ms; the setTimeout shim's clock
@@ -27,6 +28,9 @@
   var hostSetStorage = globalThis.__lnSetStorage;
   delete globalThis.__lnGetStorage;
   delete globalThis.__lnSetStorage;
+  // The host trusts this one to name nothing a plugin call read, which it cannot of the plugin's console.
+  var runtimeLog = globalThis.__lnRuntimeLog;
+  delete globalThis.__lnRuntimeLog;
 
   // QuickJS has no browser globals; plugins (and the vendor bundles) expect a handful. window and self are
   // seeded by the host before the vendors load, since a UMD bundle looks for them as it loads.
@@ -48,7 +52,7 @@
 
   function log(level, message) {
     try {
-      __lnLog(level, String(message));
+      runtimeLog(level, String(message));
     } catch (_) {
       /* ignore */
     }
@@ -583,7 +587,8 @@
           try {
             fn();
           } catch (e) {
-            log("error", "setTimeout cb: " + ((e && e.message) || e));
+            // Runs inside a plugin call, so its message can quote what the call read.
+            log("error", "setTimeout callback failed: " + (e instanceof Error && /^\w{1,40}$/.test(e.name) ? e.name : typeof e));
           }
         }
       });
@@ -977,6 +982,7 @@
     "redirecting...",
     "attention required! | cloudflare",
   ];
+  var APP_STORE_URL = /^https?:\/\/(?:play\.google\.com|apps\.apple\.com)(?:[/?#]|$)/i;
   function hostnameBase(url) {
     var match = url.match(/^https?:\/\/([^/?#]+)/i);
     var host = (match ? match[1] : "").toLowerCase().replace(/^www\./, "");
@@ -1013,6 +1019,7 @@
     throw httpError(response.status, options && options.message, response.url || undefined);
   }
   function isChallengeHtml(html, requestUrl, responseUrl) {
+    if (APP_STORE_URL.test(responseUrl)) return false;
     if (requestUrl && responseUrl) {
       var reqHost = hostnameBase(requestUrl);
       var resHost = hostnameBase(responseUrl);
@@ -1024,6 +1031,12 @@
     return CHALLENGE_TITLES.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title);
   }
   function assertNoChallenge(html, requestUrl, responseUrl, message) {
+    if (APP_STORE_URL.test(responseUrl)) {
+      throw createPluginError(PluginError.InvalidResponse, {
+        message: message || "The site redirected to an app store. This content is unavailable on the web.",
+        url: responseUrl,
+      });
+    }
     if (isChallengeHtml(html, requestUrl, responseUrl)) {
       throw createPluginError(PluginError.Captcha, {
         status: 403,
@@ -1080,7 +1093,8 @@
       if (name === "@libs/storage") return storageModule();
       var pkg = packages[name];
       if (pkg === undefined) {
-        log("warn", 'require: unknown module "' + name + '"');
+        // Only a module's shape: a plugin can pass any text it read.
+        log("warn", "require: unknown module " + (/^[@\w./-]{1,60}$/.test(name) ? name : "(not a module name)"));
         return undefined;
       }
       return pkg;
@@ -1164,9 +1178,11 @@
         webStorageUtilized: loaded.webStorageUtilized === true,
         // LNReader's optional tag lookup for filters marked `autocomplete`; most plugins lack it.
         filterSuggestions: typeof loaded.getFilterSuggestions === "function",
+        paged: typeof loaded.parsePage === "function",
       };
     } catch (e) {
-      log("error", "loadPlugin failed: " + (e && e.stack ? e.stack : e));
+      // QuickJS leaves the message out of the stack.
+      log("error", "loadPlugin failed: " + e + "\n" + ((e && e.stack) || ""));
       throw e;
     }
   }
@@ -1177,26 +1193,23 @@
   async function callMethod(method, argsJson) {
     try {
       if (!plugin) throw new Error("plugin not loaded");
-      if (typeof plugin[method] !== "function")
+      var fn = plugin[method];
+      // Without an optional resolver the caller joins the path to the plugin site.
+      if (method === "resolveUrl" && fn == null)
+        return JSON.stringify({ ok: true, value: null });
+      if (typeof fn !== "function")
         throw new Error("method " + method + " missing on " + plugin.id);
       var args = JSON.parse(argsJson || "[]");
-      var result = await plugin[method].apply(plugin, args);
+      var result = await fn.apply(plugin, args);
       return JSON.stringify({
         ok: true,
         value: result === undefined ? null : result,
       });
     } catch (e) {
       var msg = e && e.message ? e.message : String(e);
-      log(
-        "error",
-        "callMethod " +
-          method +
-          " on " +
-          (plugin && plugin.id) +
-          " failed: " +
-          (e && e.stack ? e.stack : msg),
-      );
-      return JSON.stringify({ ok: false, error: msg });
+      // The host logs the failure after checking for an expected end of listing.
+      // The host keeps only this one's frames, since a plugin can write anything into it.
+      return JSON.stringify({ ok: false, error: msg, stack: String((e && e.stack) || "") });
     }
   }
 

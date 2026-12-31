@@ -20,10 +20,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import logcat.LogPriority
 import reikai.novel.export.coverPicture
+import reikai.util.logFailure
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayInputStream
 
 /**
@@ -102,7 +101,7 @@ fun CoroutineScope.savePictureOutliving(
             savePicture(context, imageSaver, model, name, folder, forSharing)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.ERROR, e)
+            logFailure(e) { "Picture save or share failed" }
             null
         }
     },

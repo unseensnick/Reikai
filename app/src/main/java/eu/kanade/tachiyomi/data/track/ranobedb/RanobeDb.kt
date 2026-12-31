@@ -14,13 +14,16 @@ import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.ranobedb.dto.RDBSeries
 import eu.kanade.tachiyomi.data.track.ranobedb.dto.RDBSeriesListEntry
 import eu.kanade.tachiyomi.data.track.ranobedb.dto.RDBStaff
-import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.serialization.json.Json
 import reikai.data.track.MetadataAccess
 import reikai.data.track.NovelStatusTracker
 import reikai.data.track.NovelTrackerStatuses
 import reikai.data.track.TenPointScore
 import reikai.data.track.TokenTracker
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 /**
@@ -39,7 +42,10 @@ class RanobeDb(
 ) : TokenTracker(TrackerManager.RANOBEDB, "RanobeDB", dependencies),
     DeletableTracker,
     ReplacingWriteTracker,
-    NovelStatusTracker {
+    NovelStatusTracker,
+    ChapterReporting {
+
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.STATUS_ONLY
 
     companion object {
         const val READING = NovelTrackerStatuses.READING
@@ -221,7 +227,9 @@ class RanobeDb(
         else -> "Reading"
     }
 
-    private fun Long.toIsoDate(): String? = takeIf { it > 0 }?.toLocalDate()?.toString()
+    private fun TrackDate?.toIsoDate(): String? = this?.toLocalDate(
+        TimeZoneContext.System.currentTimeZone(),
+    )?.toString()
 
     private fun List<RDBStaff>.namesOfRole(role: String): String? =
         filter { it.roleType.equals(role, ignoreCase = true) }

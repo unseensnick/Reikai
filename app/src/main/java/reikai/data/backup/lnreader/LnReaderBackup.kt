@@ -265,7 +265,7 @@ internal fun LnReaderNovel.toImportedNovel(categories: List<LnReaderCategory>, z
             lastTextProgress =
             from.progress?.let { ChapterProgress.Percent.ofWhole(it.coerceIn(0, 100)).hundredths } ?: 0L,
             dateFetch = Instant.fromEpochMilliseconds(0),
-        ).toBackupNovelChapter(sourceNumber = null, words = null, copyMark = null)
+        ).toBackupNovelChapter()
     }
     val categoryOrders = userCategories(categories).withIndex()
         .filter { (_, category) -> id in category.novelIds }

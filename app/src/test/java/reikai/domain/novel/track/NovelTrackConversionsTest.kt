@@ -2,8 +2,10 @@ package reikai.domain.novel.track
 
 import eu.kanade.domain.track.model.toDomainTrack
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import reikai.domain.novel.model.NovelTrack
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 class NovelTrackConversionsTest {
@@ -20,8 +22,8 @@ class NovelTrackConversionsTest {
         status = 1,
         score = 8.0,
         remoteUrl = "https://example/999",
-        startDate = Instant.fromEpochMilliseconds(111L),
-        finishDate = Instant.fromEpochMilliseconds(222L),
+        startDate = TrackDate.Day(LocalDate(2026, 1, 2)),
+        finishDate = TrackDate.Moment(Instant.fromEpochMilliseconds(222L)),
         private = false,
     )
 

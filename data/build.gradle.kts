@@ -7,6 +7,32 @@ plugins {
     alias(libs.plugins.metro)
 }
 
+// RK: make only the historical fixture available to the instrumented migration test.
+abstract class RecoveryFixture : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val database: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copyFixture() {
+        database.get().asFile.copyTo(assets.file("43.db").get().asFile, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    variant.androidTest?.sources?.assets?.let { assets ->
+        val fixture = tasks.register<RecoveryFixture>(
+            "prepare${variant.name.replaceFirstChar(Char::uppercase)}RecoveryFixture",
+        ) {
+            database.set(layout.projectDirectory.file("src/main/sqldelight/43.db"))
+        }
+        assets.addGeneratedSourceDirectory(fixture, RecoveryFixture::assets)
+    }
+}
+
 android {
     namespace = "tachiyomi.data"
 
@@ -20,6 +46,7 @@ android {
             create("Database") {
                 packageName.set("tachiyomi.data")
                 dialect(libs.sqldelight.sqliteDialect338)
+                module(libs.sqldelight.sqliteJsonModule)
                 schemaOutputDirectory.set(project.file("./src/main/sqldelight"))
                 generateAsync.set(true)
             }
@@ -45,6 +72,7 @@ dependencies {
     implementation(projects.core.metro)
 
     implementation(libs.metro.runtime)
+    implementation(libs.unifile) // RK: chapter recovery uses the same storage roots as downloads
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.jsonOkio)
     implementation(libs.kotlinx.serialization.protobuf)

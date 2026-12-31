@@ -18,6 +18,7 @@ import reikai.presentation.RecordingResultBus
 import reikai.presentation.browse.catalogue.BrowseSearchEvent
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
+import reikai.presentation.chapter.UnavailableChaptersRoute
 import reikai.presentation.character.CharacterSheetRoute
 import reikai.presentation.migrate.flow.EntryMigrationSourcePickRoute
 import reikai.presentation.novel.notes.NovelNotesRoute
@@ -113,6 +114,14 @@ class DetailsPushesConformanceTest {
         nav.onOpenTrackSheet()
 
         stack.current.shouldBeInstanceOf<EntryTrackSheetRoute>().entry shouldBe case.anchor
+    }
+
+    @ParameterizedTest
+    @MethodSource("cases")
+    fun `unavailable chapters follow the anchor even on a member chip`(case: Case) = pushes(case) { nav, stack ->
+        nav.onUnavailableChapters()
+
+        stack.current.shouldBeInstanceOf<UnavailableChaptersRoute>().entry shouldBe case.anchor
     }
 
     @ParameterizedTest

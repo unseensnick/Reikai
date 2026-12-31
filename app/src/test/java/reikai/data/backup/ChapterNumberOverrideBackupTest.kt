@@ -76,7 +76,7 @@ class ChapterNumberOverrideBackupTest {
         type.seed(driver)
         overrides.set(type.storedType, 1, "/c5", 6.0)
 
-        type.backedUp(database, overrides) shouldBe (6.0 to 5.0)
+        type.backedUp(database) shouldBe (6.0 to 5.0)
     }
 
     @ParameterizedTest
@@ -154,7 +154,7 @@ class ChapterNumberOverrideBackupTest {
             )
             override val numberQuery = "SELECT remote_chapter_number FROM chapter WHERE id = 1"
 
-            override suspend fun backedUp(database: Database, overrides: ChapterNumberOverrideRepositoryImpl) =
+            override suspend fun backedUp(database: Database) =
                 BackupManga(source = 1L, url = "u").also { backup ->
                     MangaBackupCreator(
                         libraryHides = FakeLibraryHiddenRepository(),
@@ -166,17 +166,14 @@ class ChapterNumberOverrideBackupTest {
                         chapterRepository = ChapterRepositoryImpl(database),
                         trackRepository = mockk(),
                         categoryRepository = mockk(),
-                        historyRepository = mockk(),
+                        releases = ReleaseBackupStore(database),
                         mangaMetadataRepository = mockk(),
                         customMangaInfoRepository = mockk(),
                         getFavorites = mockk(),
                         getManga = mockk(),
                         mergeGroupRepository = mockk(),
-                        chapterNumberOverrides = overrides,
-                        copyMarks = InMemoryChapterCopyMarks(),
                         localVolumes = NoLocalVolumes,
                         volumePicks = NoVolumePicks,
-                        readingLog = NoReadingLog,
                     ).chapters(listOf(Manga.create().copy(id = 1) to backup))
                 }.chapters.single().let { it.chapterNumber.toDouble() to it.sourceChapterNumber }
 
@@ -205,7 +202,7 @@ class ChapterNumberOverrideBackupTest {
             )
             override val numberQuery = "SELECT chapter_number FROM novel_chapters WHERE _id = 1"
 
-            override suspend fun backedUp(database: Database, overrides: ChapterNumberOverrideRepositoryImpl) =
+            override suspend fun backedUp(database: Database) =
                 BackupNovel(source = "src", url = "u").also { backup ->
                     NovelBackupCreator(
                         libraryHides = FakeLibraryHiddenRepository(),
@@ -219,13 +216,10 @@ class ChapterNumberOverrideBackupTest {
                         novelTrackRepository = mockk(),
                         mergeGroupRepository = mockk(),
                         customNovelInfoRepository = mockk(),
-                        novelHistoryRepository = mockk(),
+                        releases = ReleaseBackupStore(database),
                         novelSourceManager = mockk(),
-                        chapterNumberOverrides = overrides,
-                        copyMarks = InMemoryChapterCopyMarks(),
                         localVolumes = NoLocalVolumes,
                         volumePicks = NoVolumePicks,
-                        readingLog = NoReadingLog,
                         readingPace = NoReadingPace,
                         localNovelLanguages = NoLocalNovelLanguages,
                     ).chapters(listOf(Novel.create().copy(id = 1) to backup))
@@ -248,6 +242,7 @@ class ChapterNumberOverrideBackupTest {
                         mockk(relaxed = true),
                     ),
                     setCustomNovelInfo = mockk(relaxed = true),
+                    releases = ReleaseBackupStore(database),
                     novelHistoryRepository = NovelHistoryRepositoryImpl(database),
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     copyMarks = InMemoryChapterCopyMarks(),
@@ -275,10 +270,7 @@ class ChapterNumberOverrideBackupTest {
         abstract val numberQuery: String
 
         /** The backup's one chapter as the type's creator writes it: its number and the source's. */
-        abstract suspend fun backedUp(
-            database: Database,
-            overrides: ChapterNumberOverrideRepositoryImpl,
-        ): Pair<Double, Double?>
+        abstract suspend fun backedUp(database: Database): Pair<Double, Double?>
 
         abstract suspend fun restore(database: Database)
 

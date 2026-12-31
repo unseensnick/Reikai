@@ -63,7 +63,6 @@ import exh.pagepreview.previewChapterOf
 import exh.source.ExhPreferences
 import exh.source.getMainSource
 import exh.source.isEhBasedManga
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,6 +107,7 @@ import reikai.domain.chapter.ChapterNumberHint
 import reikai.domain.chapter.DownloadCandidates
 import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.ReadingOrder
+import reikai.domain.chapter.groupsExcluded
 import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.chapter.hiddenKey
 import reikai.domain.chapter.hiddenRows
@@ -186,11 +186,11 @@ import reikai.presentation.details.groupSourceTags
 import reikai.presentation.details.headerNamesWholeGroup
 import reikai.presentation.details.hiddenChapterIdsIn
 import reikai.presentation.details.loadThenRenderOn
+import reikai.presentation.details.observeScanlatorFilter
 import reikai.presentation.details.offerToDeleteDownloads
 import reikai.presentation.details.overridesOver
 import reikai.presentation.details.resolveHiddenChapterView
-import reikai.presentation.details.scanlatorFilterView
-import reikai.presentation.details.scanlatorWrites
+import reikai.presentation.details.saveScanlatorFilter
 import reikai.presentation.details.unifiedViewMember
 import reikai.presentation.details.webPageIn
 import reikai.presentation.library.sourceKeyQuery
@@ -200,6 +200,7 @@ import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationActions
 import reikai.translate.page.MangaPagesExportWorker
 import reikai.translate.page.toPicked
+import reikai.util.endsCaller
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -441,7 +442,8 @@ class MangaViewModel(
         }
         mergeGroup.refresh(mangaId)
         val needRefreshInfo = !manga.initialized
-        val needRefreshChapter = getMangaAndChapters.awaitChapters(mangaId, applyScanlatorFilter = true).isEmpty()
+        // RK: a filter hiding every chapter does not make this a first fetch.
+        val needRefreshChapter = getMangaAndChapters.awaitChapters(mangaId).isEmpty()
         isRefreshingData.value = needRefreshInfo || needRefreshChapter
         val source = sourceManager.getOrStub(manga.source)
         if (source.getMainSource<PagePreviewSource>() != null) {
@@ -461,12 +463,12 @@ class MangaViewModel(
     private val chapterView = seeded(
         combine(
             reads.flatMapLatest { read ->
-                getMangaAndChapters.subscribe(mangaId, applyScanlatorFilter = true).map { read to it }
+                listedChapters(mangaId).map { read to it }
             }
                 .distinctUntilChanged(),
             mergeGroup.state,
         ) { (read, mangaAndChapters), group ->
-            ChapterInputs(mangaAndChapters.first, mangaAndChapters.second, group, read)
+            ChapterInputs(mangaAndChapters, group, read)
         },
     )
         // A download, the queue or a hide only re-renders the loaded rows, as upstream's combine does.
@@ -479,7 +481,9 @@ class MangaViewModel(
                 showHiddenFlow,
                 basePreferences.downloadedOnly.changes(), // RK: the filter and Resume read it per render
             ),
-        ) { (manga, ownChapters, group, read) ->
+        ) { (own, group, read) ->
+            val manga = own.manga
+            val ownChapters = own.visible
             val selectedSource = group.selected
             // Each list carries the group it was built for, so the chips drawn over it are that group's.
             when {
@@ -490,6 +494,8 @@ class MangaViewModel(
                         MergedChapters(
                             manga = manga,
                             chapters = ownChapters,
+                            evidence = own.stored,
+                            gapPresent = own.stored.gapPresent(),
                             mangaBySource = emptyMap(),
                             flags = { ownFlags(ownChapters, manga) },
                         ),
@@ -524,20 +530,11 @@ class MangaViewModel(
     // whose unified list shows all their chapters (see GroupState.viewedIds).
     private val scanlators = seeded(mergeGroup.state)
         .flatMapLatest { group ->
-            val targets = group.viewedIds(mangaId)
-            val perTarget = targets.map { id ->
-                combine(
-                    getAvailableScanlators.subscribe(id),
-                    getExcludedScanlators.subscribe(id),
-                ) { available, excluded -> Triple(id, available, excluded) }
-            }
-            combine(perTarget) { rows ->
-                scanlatorFilterView(
-                    targets,
-                    availableById = rows.associate { (id, available, _) -> id to available },
-                    excludedById = rows.associate { (id, _, excluded) -> id to excluded },
-                )
-            }
+            observeScanlatorFilter(
+                group.viewedIds(mangaId),
+                getAvailableScanlators::subscribe,
+                getExcludedScanlators::subscribe,
+            ).map { it.view }
         }
         .distinctUntilChanged()
 
@@ -658,6 +655,7 @@ class MangaViewModel(
             numberHints = view.numberHints,
             resumeChapter = view.hidden.resumeChapter,
             storedChapters = view.hidden.storedChapters,
+            duplicateEvidence = mc.evidence,
             customInfo = merge.customInfo,
             chipCustomInfo = merge.chipCustomInfo,
             seedColor = extras.seedColor,
@@ -816,10 +814,10 @@ class MangaViewModel(
             }
             firstError?.let { throw it }
             // RK <--
-        } catch (_: CancellationException) {
-            // ignore
         } catch (e: Exception) {
-            // RK --> a local series whose folder is gone may have been renamed outside the app, so the
+            // RK --> a cancelled refresh says nothing
+            if (e.endsCaller()) return
+            // a local series whose folder is gone may have been renamed outside the app, so the
             // folders holding its files are offered in place of the failure; a failure of that question
             // itself must not throw out of this handler, so it falls back to the message
             val candidates = localSeriesRelink.offerAfterFailure(StoredType.MANGA, manga.id, manga.isLocal())
@@ -1141,8 +1139,7 @@ class MangaViewModel(
 
     /** Combine inputs for the chapter flow. */
     private data class ChapterInputs(
-        val manga: Manga,
-        val ownChapters: List<Chapter>,
+        val own: ListedChapters,
         val group: EntryMergeGroupHost.GroupState,
         val read: Int,
     )
@@ -1193,6 +1190,8 @@ class MangaViewModel(
         // rows. The number markers and the missing numbers are read off these, since a merged list is restamped
         // and a copy joined to another's row is no missing number.
         val copies: List<Chapter> = chapters,
+        val evidence: List<Chapter>,
+        val gapPresent: ChapterGap.Present,
         val stitch: List<ChapterUnit> = emptyList(),
         // RK: per-source metadata shown in the info box when a source chip is active (null = unified).
         // Kept separate from [manga] so favorite / tracking / chapter-flag actions stay on the primary.
@@ -1206,8 +1205,6 @@ class MangaViewModel(
         val downloadTargets: DownloadTargets = DownloadTargets.OWN,
         val mismatchedSource: Manga? = null,
     ) {
-        val gapPresent: ChapterGap.Present = copies.gapPresent()
-
         fun hiddenIn(hidden: Set<String>): (Chapter) -> Boolean =
             hidden.hiddenRows(MergeScope.Group, copies, stitch) { mangaBySource[it.mangaId] ?: manga }
     }
@@ -1224,13 +1221,16 @@ class MangaViewModel(
         val sourceManager = sourceManager
         return combineSiblings(group) { siblings ->
             val chaptersBySource = siblings.associate { (id, _, chapters) -> id to chapters }
-            val sourceManga = siblings.first { (id, _, _) -> id == sourceMangaId }.second
+            val selected = siblings.first { it.id == sourceMangaId }
+            val sourceManga = selected.manga
             val ownChapters = chaptersBySource[sourceMangaId].orEmpty()
             val pooled = chaptersBySource.values.flatten()
             val mangaBySource = siblings.associate { (id, manga, _) -> id to manga }
             val stitch = mergedChapterProvider.stitchOf(sourceMangaId)
             MergedChapters(
-                manga = displayManga.withGroupChapterFlags(siblings.map { it.second }),
+                manga = displayManga.withGroupChapterFlags(siblings.map { it.manga }),
+                evidence = selected.stored,
+                gapPresent = selected.stored.gapPresent(),
                 chapters = ownChapters,
                 mangaBySource = mapOf(sourceManga.id to sourceManga),
                 displayManga = sourceManga,
@@ -1245,15 +1245,33 @@ class MangaViewModel(
         }
     }
 
-    /** Every grouped source's manga and chapters, one (id, manga, chapters) per member in group order. */
+    /** Keep every stored number for gap markers without loading a second copy of the chapter list. */
+    private data class ListedChapters(
+        val id: Long,
+        val manga: Manga,
+        val visible: List<Chapter>,
+        val stored: List<Chapter>,
+    )
+
+    private suspend fun listedChapters(id: Long) = combine(
+        getMangaAndChapters.subscribe(id),
+        getExcludedScanlators.subscribe(id),
+    ) { (manga, stored), hidden ->
+        val visible = if (hidden.isEmpty()) {
+            stored
+        } else {
+            stored.filterNot { groupsExcluded(it.scanlators, it.match.language, hidden) }
+        }
+        ListedChapters(id, manga, visible, stored)
+    }
+
+    /** Every grouped source's manga and chapters, in group order. */
     private suspend fun combineSiblings(
         group: EntryMergeGroupHost.GroupState,
-        transform: suspend (Array<Triple<Long, Manga, List<Chapter>>>) -> MergedChapters,
+        transform: suspend (Array<ListedChapters>) -> MergedChapters,
     ): Flow<MergedChapters> {
         val perSibling = group.ids.map { id ->
-            getMangaAndChapters.subscribe(id, applyScanlatorFilter = true)
-                .distinctUntilChanged()
-                .map { (manga, chapters) -> Triple(id, manga, chapters) }
+            listedChapters(id).distinctUntilChanged()
         }
         return combine(perSibling, transform)
     }
@@ -1282,18 +1300,25 @@ class MangaViewModel(
             duplicates,
         )
 
-    private suspend fun expandForDelete(group: EntryMergeGroupHost.GroupState, chapters: List<Chapter>) =
+    private suspend fun expandForDelete(
+        group: EntryMergeGroupHost.GroupState,
+        chapters: List<Chapter>,
+        applyScanlatorFilter: Boolean = true,
+    ) =
         mergeGroup.expandForDelete(
             group,
             chapters,
             { it.id },
             { mergedChapterProvider.stitchOf(mangaId) },
-        ) { groupChaptersIn(it, group.ids) }
+        ) { groupChaptersIn(it, group.ids, applyScanlatorFilter) }
 
     private suspend fun groupChaptersIn(
         ids: Set<Long>,
         members: LongArray = mergeGroup.relatedIds,
-    ): List<Chapter> = members.flatMap { getMangaAndChapters.awaitChapters(it) }.filter { it.id in ids }
+        applyScanlatorFilter: Boolean = false,
+    ): List<Chapter> = members.flatMap {
+        getMangaAndChapters.awaitChapters(it, applyScanlatorFilter)
+    }.filter { it.id in ids }
 
     /** An unmerged entry's rows, each answering for itself. */
     private fun ownFlags(chapters: List<Chapter>, manga: Manga) =
@@ -1334,6 +1359,7 @@ class MangaViewModel(
             // Read off the stored stitch, the same rows the library badge counts.
             val pooled = chaptersBySource.values.flatten()
             val stitch = mergedChapterProvider.stitchOf(displayManga.id)
+            val stored = siblings.flatMap { it.stored }
             val merged = mergedChapterProvider.merged(pooled, stitch)
             val sources = mangaBySource.values.associate { it.id to sourceManager.getOrStub(it.source) }
             val isInstalled = { mangaId: Long -> sources[mangaId].let { it != null && it !is StubSource } }
@@ -1343,6 +1369,8 @@ class MangaViewModel(
                 chapters = merged,
                 mangaBySource = mangaBySource,
                 copies = pooled,
+                evidence = stored,
+                gapPresent = stored.gapPresent(),
                 stitch = stitch,
                 servedManga = mangaBySource[served]?.takeIf { served != displayManga.id },
                 servedSource = sources[served]?.takeIf { served != displayManga.id },
@@ -1418,7 +1446,7 @@ class MangaViewModel(
         if (rows.isEmpty()) return
         toggleAllSelection(false)
         mergeGroup.changeHidden(appScope, hiddenChaptersPref, hides) { group ->
-            expandForDelete(group, rows)
+            expandForDelete(group, rows, applyScanlatorFilter = false)
                 .mapTo(HashSet()) { it.hiddenKey(state.mergedMangaById[it.mangaId] ?: state.manga) }
         }
     }
@@ -1538,7 +1566,9 @@ class MangaViewModel(
             // RK: awaited, so nothing more happens when nothing was queued
             val queued = appScope.async {
                 // RK: a row whose source is gone fetches an installed source's copy of it, or nothing
-                val copies = state.downloadTargets.of(chapters, { it.id }, ::groupChaptersIn)
+                val copies = state.downloadTargets.of(chapters, { it.id }) { ids ->
+                    groupChaptersIn(ids, applyScanlatorFilter = true)
+                }
                 if (startNow) {
                     val chapterId = copies.singleOrNull()?.id ?: return@async false // RK
                     downloadManager.startDownloadNow(chapterId)
@@ -1648,10 +1678,13 @@ class MangaViewModel(
         writeRead = { chapters, read ->
             setReadStatus.await(read = read, chapters = chapters.toTypedArray()) !is SetReadStatus.Result.InternalError
         },
+        ownerOf = Chapter::mangaId,
+        trackedWith = { getTracksInGroup.groupIds(it) },
         trackedNumbers = { trackedChapterNumber.ofManga(it) },
         refresh = { refreshTracks.await(it) },
-        lastReadPerTracker = { getTracksInGroup.await(it).map { track -> track.trackerId to track.lastChapterRead } },
-        pushProgress = { id, chapterNumber, read -> trackChapter.await(context, id, chapterNumber, read) },
+        pushProgress = { id, chapterNumber, read, confirm ->
+            trackChapter.await(context, id, chapterNumber, read, confirm = confirm)
+        },
     )
     // RK <--
 
@@ -1800,6 +1833,12 @@ class MangaViewModel(
         changeChapterSettings(manga) { setMangaChapterFlags.awaitSetDisplayMode(it, mode) } // RK
     }
 
+    fun setChapterThumbnail(enabled: Boolean) {
+        val manga = successState?.manga ?: return
+        val flag = if (enabled) Manga.CHAPTER_THUMBNAIL_MASK else 0L
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetChapterThumbnail(it, flag) } // RK
+    }
+
     /**
      * Sets the sorting method and requests an UI update.
      * @param sort the sorting mode.
@@ -1911,9 +1950,10 @@ class MangaViewModel(
 
     fun deleteSelectedTranslations() = translationVerbs.delete(selectedChapterRows().map { it.chapter })
 
-    /** The selected chapters on the device written into [tree], each as a CBZ of its translated pages. */
-    fun exportSelectedPages(tree: Uri) {
-        val picked = selectedChapterRows().filter { it.isDownloaded }.map { it.chapter.toPicked() }
+    /** The [selected] chapters on the device written into [tree], each as a CBZ of its translated pages. */
+    fun exportPages(selected: Collection<Long>, tree: Uri) {
+        val picked = successState?.chapters.orEmpty().filter { it.id in selected && it.isDownloaded }
+            .map { it.chapter.toPicked() }
         toggleAllSelection(false)
         if (picked.isEmpty()) {
             viewModelScope.launch {
@@ -2187,10 +2227,13 @@ class MangaViewModel(
         val shown = successState?.excludedScanlators ?: return
         val targets = mergeGroup.state.value.viewedIds(mangaId)
         appScope.launchIO {
-            val current = targets.associateWith { getExcludedScanlators.await(it) }
-            scanlatorWrites(targets, current, shown, excludedScanlators).forEach { (id, excluded) ->
-                setExcludedScanlators.await(id, excluded)
-            }
+            saveScanlatorFilter(
+                targets,
+                shown,
+                excludedScanlators,
+                getExcludedScanlators::await,
+                setExcludedScanlators::await,
+            )
         }
         // RK <--
     }
@@ -2263,6 +2306,8 @@ class MangaViewModel(
             val resumeChapter: Chapter? = null,
             // RK: every chapter before hidden rows drop, whose volumes the volume dialogs act on.
             val storedChapters: List<Chapter> = emptyList(),
+            // RK: includes excluded groups and the copies collapsed in a merged list.
+            val duplicateEvidence: List<Chapter> = storedChapters,
             // RK: the manga's custom-info overlay (null = none), applied at the display layer via
             // Manga.withCustomInfo. Never folded into the raw `manga` field above, which stays
             // source-accurate for tracker search, refresh, duplicate detection, downloads, etc.

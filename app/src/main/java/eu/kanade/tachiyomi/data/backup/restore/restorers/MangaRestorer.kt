@@ -8,12 +8,14 @@ import eu.kanade.tachiyomi.data.backup.models.BackupMangaMergeGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupMangaSourceRef
 import eu.kanade.tachiyomi.data.backup.models.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.customInfo
+import eu.kanade.tachiyomi.data.backup.models.evidence
 import eu.kanade.tachiyomi.data.backup.models.toUrlReadingSession
+import eu.kanade.tachiyomi.data.backup.models.withoutFallbackLanguage
 import exh.metadata.metadata.base.FlatMetadata
 import exh.metadata.sql.models.SearchMetadata
 import exh.metadata.sql.models.SearchTag
 import exh.metadata.sql.models.SearchTitle
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.data.backup.TranslationBackup
 import reikai.data.backup.backedUpByOrder
@@ -21,13 +23,13 @@ import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreCharacters
 import reikai.data.backup.restoreLocalVolumes
 import reikai.data.backup.restoredManualOrder
+import reikai.domain.backup.ReleaseInput
+import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.restoredNextUpdate
 import reikai.domain.category.CategoryContentType
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.VolumePickRepository
-import reikai.domain.chapter.backedUpCopyMarks
-import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.toCustomMangaInfo
@@ -63,9 +65,9 @@ class MangaRestorer(
     // RK <--
 ) {
 
-    private val timeZone = TimeZone.currentSystemDefault()
+    private val timeZone = TimeZoneContext.System.currentTimeZone()
     private val now = Clock.System.now().toLocalDateTime(timeZone)
-    private val currentFetchWindow = fetchInterval.getWindow(now.date, timeZone)
+    private val currentFetchWindow = fetchInterval.getWindow(now.date)
 
     /**
      * Restores [backupMangas] all together, so either every one of them is restored or none is.
@@ -74,33 +76,48 @@ class MangaRestorer(
         backupMangas: List<BackupManga>,
         backupCategories: List<BackupCategory>,
         keepLibraryCategories: Boolean = false, // RK
+        reportConflicts: (Int) -> Unit = {}, // RK
+        chapterLinks: (source: Long, links: Map<String, String>) -> Unit = { _, _ -> }, // RK
     ) {
         // RK: through the kernel the novel restore calls, since a universal row may share a manga row's name
         val categoryIdOf = backupCategoryIds(backupCategories.backedUpByOrder(), getCategories.await())
 
         val entries = backupMangas.map { backupManga ->
+            // RK --> preserve positions until we know which addresses are still safe
+            val encoded = (backupManga.chapters + backupManga.separateChapters).withoutFallbackLanguage()
+            val chapters = encoded.map { it.toChapterImpl() }
+            // RK <--
             RestoredManga(
                 manga = backupManga.getMangaImpl(),
-                chapters = backupManga.chapters.map { it.toChapterImpl() },
+                chapters = chapters, // RK
                 categoryIds = backupManga.categories.mapNotNull(categoryIdOf), // RK
                 keepLibraryCategories = keepLibraryCategories, // RK
                 history = backupManga.history.map {
                     val history = it.getHistoryImpl()
                     RestoredHistory(it.url, history.readAt, history.readDuration)
                 },
-                tracks = backupManga.tracking.map { it.getTrackImpl() },
+                tracks = backupManga.tracking.map { it.getTrackImpl(timeZone) },
                 excludedScanlators = backupManga.excludedScanlators,
                 // RK --> adult gallery metadata and custom info, keyed to the restored id in the repository
                 searchMetadata = (backupManga.searchMetadata ?: backupManga.flatMetadata?.toSearchMetadata())
                     ?.toFlatMetadata(),
                 customInfo = backupManga.customInfo?.toCustomMangaInfo(mangaId = 0L),
-                chapterNumberOverrides = backedUpOverrides(
-                    backupManga.chapters,
-                    urlOf = { it.url },
-                    numberOf = { it.chapterNumber.toDouble() },
-                    sourceNumberOf = { it.sourceChapterNumber },
-                ),
-                copyMarks = backedUpCopyMarks(backupManga.chapters, { it.url }, { it.copyMark }),
+                releases = chapters.mapIndexed { index, chapter ->
+                    ReleaseInput(
+                        chapter.url,
+                        encoded[index].evidence(index >= backupManga.chapters.size),
+                        RestoredChapterState(chapter.read, chapter.bookmark, chapter.lastPageRead.toLong()),
+                        chapter.chapterNumber,
+                        name = chapter.name,
+                        pageCount = chapter.pageCount,
+                        groups = chapter.scanlators,
+                    )
+                }.let {
+                    translationBackup.checkAddresses(TranslatedSeries.manga(0, backupManga.source, backupManga.url), it)
+                },
+                activity = backupManga.releaseActivity,
+                reportConflicts = reportConflicts,
+                chapterLinks = { chapterLinks(backupManga.source, it) },
                 readingSessions = backupManga.readingSessions.map { it.toUrlReadingSession() },
                 manualOrder = backupManga.restoredManualOrder(categoryIdOf),
                 chapterTombstones = backupManga.chapterTombstones.map { it.toChapterTombstone(Int.MAX_VALUE.toLong()) },

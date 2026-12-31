@@ -10,6 +10,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.source.SourceKey
 import reikai.presentation.browse.catalogue.EntryCatalogueRoute
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchRoute
+import reikai.presentation.chapter.UnavailableChaptersRoute
 import reikai.presentation.character.CharacterSheetRoute
 import reikai.presentation.migrate.flow.EntryMigrationSourcePickRoute
 import reikai.presentation.novel.notes.NovelNotesRoute
@@ -43,6 +44,7 @@ internal data class SharedDetailsPushes(
     /** The Tracking tap once a tracker is logged in. */
     val onOpenTrackSheet: () -> Unit,
     val onEditNotes: () -> Unit,
+    val onUnavailableChapters: () -> Unit,
     /** The viewed member's character sheet, as notes are its own. */
     val onOpenCharacters: () -> Unit,
     /** The viewed member's Translation page. */
@@ -82,6 +84,7 @@ internal fun EntryDetailsNavigation.withSharedPushes(
         onBrowseSource = { stack.push(EntryCatalogueRoute(viewedSource.key)) }.takeIf { viewedSource.browsable },
         onOpenTrackingSettings = { stack.openSettings(SettingsTrackingScreen, twoPane) },
         onOpenTrackSheet = { stack.push(EntryTrackSheetRoute(state.entryId)) },
+        onUnavailableChapters = { stack.push(UnavailableChaptersRoute(state.entryId)) },
         onEditNotes = {
             stack.push(
                 when (val viewed = EntryId.of(type, state.viewedEntryId)) {

@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.source.online.all.HentaiFox
 import eu.kanade.tachiyomi.source.online.all.Hitomi
 import eu.kanade.tachiyomi.source.online.all.Koharu
 import eu.kanade.tachiyomi.source.online.all.Lanraragi
+import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.source.online.all.NHentai
 import eu.kanade.tachiyomi.source.online.english.EightMuses
 import eu.kanade.tachiyomi.source.online.english.HentaiNexus
@@ -71,7 +72,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body)
 
-        updated.manga.update_strategy shouldBe UpdateStrategy.ONLY_FETCH_ONCE
+        updated.manga().update_strategy shouldBe UpdateStrategy.ONLY_FETCH_ONCE
     }
 
     @ParameterizedTest(name = "{0}")
@@ -83,7 +84,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body) { author = "Circle Name" }
 
-        updated.manga.author shouldBe "Circle Name"
+        updated.manga().author shouldBe "Circle Name"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -95,7 +96,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body)
 
-        updated.manga.title shouldBe "Stored"
+        updated.manga().title shouldBe "Stored"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -107,7 +108,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body) { title = "From the extension" }
 
-        updated.manga.title shouldBe "From the extension"
+        updated.manga().title shouldBe "From the extension"
     }
 
     /** An extension may return details and chapters whatever it was asked for; only what was asked is saved. */
@@ -122,7 +123,7 @@ class LayeredMangaUpdateTest {
             title = "From the extension"
         }
 
-        updated.manga.title shouldBe "Stored"
+        updated.manga().title shouldBe "Stored"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -139,7 +140,7 @@ class LayeredMangaUpdateTest {
             extensionChapters = listOf(SChapter.create().apply { url = "/new" }),
         )
 
-        updated.chapters.map { it.url } shouldBe listOf("/stored")
+        updated.chapters().map { it.url } shouldBe listOf("/stored")
     }
 
     @Test
@@ -152,8 +153,20 @@ class LayeredMangaUpdateTest {
             extensionChapters = listOf(SChapter.create().apply { url = "/new" }),
         ) { author = "Circle Name" }
 
-        updated.manga.author shouldBe "Circle Name"
-        updated.chapters.map { it.url } shouldBe listOf("/new")
+        updated.manga().author shouldBe "Circle Name"
+        updated.chapters().map { it.url } shouldBe listOf("/new")
+    }
+
+    @Test
+    fun `a failed metadata fetch keeps the stored tags, which carry their groups`() = runTest {
+        val updated = refreshDetails(
+            { HentaiFox(it, mockk(relaxed = true)) },
+            "<html></html>",
+            code = 503,
+            storedGenre = "artist: someone",
+        ) { genre = "someone" }
+
+        updated.manga().genre shouldBe "artist: someone"
     }
 
     @Test
@@ -183,6 +196,7 @@ class LayeredMangaUpdateTest {
         fetchChapters: Boolean = false,
         storedChapters: List<SChapter> = emptyList(),
         extensionChapters: List<SChapter> = emptyList(),
+        storedGenre: String? = null,
         fromExtension: SManga.() -> Unit = { update_strategy = UpdateStrategy.ONLY_FETCH_ONCE },
     ): SMangaUpdate {
         val delegate = mockk<HttpSource>(relaxed = true) {
@@ -210,6 +224,7 @@ class LayeredMangaUpdateTest {
         val stored = SManga.create().apply {
             url = "/reader?id=$ARCHIVE_ID"
             title = "Stored"
+            genre = storedGenre
         }
         return source.getMangaUpdate(stored, storedChapters, fetchDetails, fetchChapters)
     }
@@ -218,6 +233,11 @@ class LayeredMangaUpdateTest {
         private const val ARCHIVE_ID = "0123456789abcdef0123456789abcdef01234567"
         private const val LANRARAGI_ARCHIVE = """{"arcid":"$ARCHIVE_ID","isnew":"false","tags":null,""" +
             """"summary":null,"title":"t","pagecount":1,"filename":"f","extension":"zip"}"""
+
+        private const val MANGADEX_TITLE = """{"result":"ok","data":{"id":"uuid","type":"manga",""" +
+            """"attributes":{"title":{"en":"t"},"altTitles":[],"description":{},"links":null,""" +
+            """"originalLanguage":"ja","lastVolume":null,"lastChapter":null,"contentRating":null,""" +
+            """"publicationDemographic":null,"status":null,"year":null,"tags":[]},"relationships":[]}}"""
 
         // The gallery sites whose metadata names no author, so the extension's stands.
         @JvmStatic
@@ -240,6 +260,7 @@ class LayeredMangaUpdateTest {
         fun wrappers() = untitledGalleries() + listOf(
             Arguments.of("NHentai", { d: HttpSource -> NHentai(d, mockk(relaxed = true)) }, """{"id":1}"""),
             Arguments.of("Lanraragi", { d: HttpSource -> Lanraragi(d, mockk(relaxed = true)) }, LANRARAGI_ARCHIVE),
+            Arguments.of("MangaDex", { d: HttpSource -> MangaDex(d, mockk(relaxed = true)) }, MANGADEX_TITLE),
         )
     }
 }

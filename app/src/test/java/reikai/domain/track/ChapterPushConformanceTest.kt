@@ -26,6 +26,7 @@ import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelDelayedTrackingUpdateWorker
 import reikai.domain.novel.track.TrackNovelChapter
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -217,6 +218,7 @@ class ChapterPushConformanceTest {
             every { id } returns TRACKER_ID
             every { isLoggedIn } returns true
             every { supportsReadingDates } returns false
+            every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
             coEvery { refresh(any()) } answers { firstArg<DbTrack>().apply { last_chapter_read = remote } }
             coEvery { update(any(), any()) } coAnswers {
                 if (slow) delay(1_000)

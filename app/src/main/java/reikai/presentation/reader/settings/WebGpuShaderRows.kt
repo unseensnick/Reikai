@@ -151,6 +151,7 @@ private fun rememberShaderPicker(pref: Preference<List<WebGpuShader>>, sampler: 
 private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Preference<List<WebGpuShader>>) {
     val context = LocalContext.current
     val shader = pref.collectAsState().value.firstOrNull()
+    val scope = rememberCoroutineScope()
     val pick = rememberShaderPicker(pref, sampler = true)
     val params by produceState(emptyList<ImageFilterWgsl.Param>(), shader?.file) {
         value = shader?.let { WebGpuShaders.params(context, it, sampler = true) }.orEmpty()
@@ -186,7 +187,7 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
             }
         }
         shader?.let {
-            IconButton(onClick = { WebGpuShaders.remove(context, pref, it) }) {
+            IconButton(onClick = { scope.launch { WebGpuShaders.remove(context, pref, it) } }) {
                 Icon(
                     imageVector = MaterialSymbols.Rounded.Delete,
                     contentDescription = stringResource(MR.strings.action_remove),
@@ -200,6 +201,7 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
 @Composable
 private fun ShaderList(labelRes: StringResource, pref: Preference<List<WebGpuShader>>) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val filters by pref.collectAsState()
     val pick = rememberShaderPicker(pref, sampler = false)
 
@@ -209,11 +211,7 @@ private fun ShaderList(labelRes: StringResource, pref: Preference<List<WebGpuSha
         onSettle = { from, to ->
             // The indices are into the list as drawn, which the preference may have moved past.
             val moved = filters.toMutableList().apply { add(to, removeAt(from)) }
-            val current = pref.get()
-            val files = current.mapTo(HashSet()) { it.file }
-            val kept = moved.filter { it.file in files }
-            val keptFiles = kept.mapTo(HashSet()) { it.file }
-            pref.set(kept + current.filter { it.file !in keptFiles })
+            WebGpuShaders.reorder(pref, moved)
         },
     ) { _, shader, _ ->
         key(shader.file) {
@@ -255,7 +253,7 @@ private fun ShaderList(labelRes: StringResource, pref: Preference<List<WebGpuSha
                             }
                         }
                         IconButton(
-                            onClick = { WebGpuShaders.remove(context, pref, shader) },
+                            onClick = { scope.launch { WebGpuShaders.remove(context, pref, shader) } },
                         ) {
                             Icon(
                                 imageVector = MaterialSymbols.Rounded.Delete,
@@ -351,7 +349,8 @@ internal fun ShaderParams(
                         SelectItem(
                             label = title,
                             options = param.options.toTypedArray(),
-                            selectedIndex = value.roundToInt(),
+                            selectedIndex = value.roundToInt().takeIf { it in param.options.indices }
+                                ?: param.default.roundToInt(),
                             onSelect = { set(it.toFloat()) },
                         )
                         Text(
@@ -362,9 +361,10 @@ internal fun ShaderParams(
                         )
                     }
                 } else if (min != null && max != null && max > min) {
-                    val span = max - min
+                    val span = max.toDouble() - min
                     val positions = if (integer && span <= SLIDER_POSITIONS) span.toInt() else SLIDER_POSITIONS
-                    val position = ((value - min) / span * positions).roundToInt().coerceIn(0, positions)
+                    val fraction = (value.toDouble() - min) / span
+                    val position = (fraction.coerceIn(0.0, 1.0) * positions).roundToInt()
                     BaseSliderItem(
                         value = position,
                         valueRange = 0..positions,
@@ -372,7 +372,7 @@ internal fun ShaderParams(
                         subtitle = subtitle,
                         valueString = format.format(value),
                         onChange = {
-                            val new = min + span * it / positions
+                            val new = (min + span * it / positions).toFloat()
                             set(if (integer) new.roundToInt().toFloat() else new)
                         },
                         titleStyle = MaterialTheme.typography.bodyMedium,

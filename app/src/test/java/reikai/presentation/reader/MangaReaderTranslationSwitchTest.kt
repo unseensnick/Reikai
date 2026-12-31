@@ -2,6 +2,7 @@ package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -55,6 +56,12 @@ class MangaReaderTranslationSwitchTest {
                 pageTranslator = translator,
                 translationReplans = replans,
             ) { model, _ ->
+                // The harness opens the model without an activity to install the reader.
+                coVerify(exactly = 0) { translator.plan(any(), any(), any()) }
+                model.rendererInstalled(gpu = false)
+                testScheduler.runCurrent()
+                coVerify { translator.plan(any(), any(), any()) }
+
                 // The switch on, with no engine picked yet, plans the chapter as that
                 plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
                 harness.settle(model) { replans.emit(Replan.All) }

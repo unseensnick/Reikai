@@ -7,7 +7,9 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.list
 import reikai.storage.rename
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
+import tachiyomi.i18n.MR
 import java.io.IOException
 
 /**
@@ -39,7 +41,8 @@ object FinishedChapterFolder {
 
         val zipName = "$name.cbz$IN_FLIGHT_SUFFIX"
         mangaDir.findFile(zipName)?.delete()
-        val zip = mangaDir.createFile(zipName) ?: throw IOException("Could not create the archive of $name")
+        val zip = mangaDir.createFile(zipName)
+            ?: throw IOException(context.stringResource(MR.strings.download_cbz_create_error))
         try {
             // In reading order, so the archive reads sequentially (mihonapp/mihon#4208)
             archive(

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.addJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import logcat.LogPriority
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -18,6 +19,8 @@ import okhttp3.logging.HttpLoggingInterceptor
 import okio.Buffer
 import reikai.network.MAX_REPOSITORY_INDEX_BYTES
 import reikai.network.isRepositoryIndex
+import reikai.util.failureDetails
+import tachiyomi.core.common.util.system.logcat
 import java.util.Base64
 
 /*
@@ -179,4 +182,20 @@ internal fun webViewFetchFollowUp(
             removeHeader("Proxy-Authorization")
         }
     }.build()
+}
+
+/**
+ * Runs one step on a WebView, or says it failed: a provider can disappear between probing its features and
+ * opening or closing a view, and an error left to the main thread closes the app.
+ */
+internal inline fun Any.webViewStep(action: () -> Unit): Boolean {
+    try {
+        action()
+        return true
+    } catch (e: Exception) {
+        logcat(LogPriority.WARN) { "WebView lifecycle failure ${e.failureDetails()}" }
+    } catch (e: LinkageError) {
+        logcat(LogPriority.WARN) { "WebView provider unavailable ${e.failureDetails()}" }
+    }
+    return false
 }

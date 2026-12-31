@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +37,7 @@ import mihon.core.navigation.CategoryRoute
 import mihon.core.navigation.LocalAssistUrl
 import mihon.core.navigation.LocalNavigator
 import mihon.presentation.core.util.isTabletUi
+import reikai.domain.chapter.offersLanguages
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.withCustomInfo // RK
 import reikai.domain.library.ContentType
@@ -155,8 +157,9 @@ fun MangaScreen(
 
     // RK --> the shared details body, over the adapter built above
     // A folder for the selected chapters' translated pages, a CBZ each
+    var exportIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val pagesFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) viewModel.exportSelectedPages(tree)
+        if (tree != null) viewModel.exportPages(exportIds, tree)
     }
     val translationSetup = detailsTranslationSetup()
     // RK: tint the details screen from the cover color
@@ -220,7 +223,10 @@ fun MangaScreen(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
-                    exportSelected = { pagesFolder.launchOrToast(context, null) },
+                    exportSelected = {
+                        exportIds = viewModel.selectedChapterRows().map { it.id }
+                        pagesFolder.launchOrToast(context, null)
+                    },
                 ),
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.
@@ -299,10 +305,12 @@ fun MangaScreen(
                 onBookmarkedFilterChanged = viewModel::setBookmarkedFilter,
                 onSortModeChanged = viewModel::setSorting,
                 onDisplayModeChanged = viewModel::setDisplayMode,
+                onChapterThumbnailChanged = viewModel::setChapterThumbnail,
                 onSetAsDefault = viewModel::setCurrentSettingsAsDefault,
                 onResetToDefault = viewModel::resetToDefaultSettings,
                 scanlatorFilterActive = successState.scanlatorFilterActive,
                 onScanlatorFilterClicked = { showScanlatorsDialog = true },
+                offersLanguages = offersLanguages(successState.availableScanlators), // RK
             )
             // RK -->
             is MangaViewModel.Dialog.EhRemoveFavorite -> {

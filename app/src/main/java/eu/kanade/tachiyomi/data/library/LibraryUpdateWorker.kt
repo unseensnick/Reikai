@@ -14,19 +14,24 @@ import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.extension.model.Extension
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.nHentaiDelegatedSourceIds
+import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.source.LIBRARY_UPDATE_EXCLUDED_SOURCES
+import exh.source.getMainSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
 import mihon.app.di.AppGraph
@@ -70,6 +75,7 @@ import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.source.local.isLocal
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicInt
@@ -188,10 +194,9 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions.get()
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val fetchWindowUpperBound = fetchInterval.getWindow(
             Clock.System.now().toLocalDateTime(timeZone).date,
-            timeZone,
         ).endInclusive
 
         // RK: the delegated nHentai ids are set when the extension scan lands, so a fresh process waits for it.
@@ -260,8 +265,16 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String>>() // RK: the message is never null now
         val trackErrors = reikaiLibraryPreferences.trackUpdateErrors.get() // RK: read once per run
-        val timeZone = TimeZone.currentSystemDefault()
-        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val updateDetails = libraryPreferences.autoUpdateMetadata.get()
+        // RK: a 1.4 source makes an independent details request that can fail a working chapter list.
+        val legacySources = if (updateDetails) {
+            emptySet()
+        } else {
+            context.appGraph.extensionManager
+                .getLoadedExtensions().legacySourceIds()
+        }
+        val timeZone = TimeZoneContext.System.currentTimeZone()
+        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date)
 
         // The sources at once and the one-at-a-time within each are one rule, and the skip, the progress
         // and the error bookkeeping are one step, both shared with the novel update job
@@ -275,7 +288,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 recordError = { upsertLibraryUpdateError.await(manga.id, it) },
                 failureMessage = { with(context) { it.updateFailureMessage() } },
             ) {
-                val newChapters = updateManga(manga, fetchWindow)
+                val newChapters = updateManga(manga, legacySources, updateDetails, fetchWindow)
                     .sortedByDescending { it.sourceOrder }
 
                 if (newChapters.isNotEmpty()) {
@@ -325,13 +338,19 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      * @param manga the manga to update.
      * @return a pair of the inserted and removed chapters.
      */
-    private suspend fun updateManga(manga: Manga, fetchWindow: ClosedRange<Instant>): List<Chapter> {
+    private suspend fun updateManga(
+        manga: Manga,
+        legacySources: Set<Long>, // RK
+        updateDetails: Boolean,
+        fetchWindow: ClosedRange<LocalDate>,
+    ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
         val update = updateMangaFromRemote(
             source = source,
             manga = manga,
-            fetchDetails = libraryPreferences.autoUpdateMetadata.get(),
+            fetchDetails = updateDetails || source.canFetchDetailsForChapters(legacySources), // RK
+            updateDetails = updateDetails,
             fetchChapters = true,
             fetchWindow = fetchWindow,
         )
@@ -455,3 +474,15 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         ) = stopLibraryUpdate(context.workManager, TAG, WORK_NAME_AUTO) { setupTask(context) }
     }
 }
+
+// RK --> local and enhanced sources write details themselves before the worker can discard them
+internal fun Source.canFetchDetailsForChapters(legacySources: Set<Long>): Boolean =
+    !isLocal() && id !in legacySources && getMainSource<MetadataSource<*, *>>() == null
+
+// Snapshot once per run, not once per library row
+internal fun List<Extension.Loaded>.legacySourceIds(): Set<Long> = buildSet {
+    for (extension in this@legacySourceIds) {
+        if (extension.libVersion == 1.4) extension.sources.mapTo(this) { it.id }
+    }
+}
+// RK <--

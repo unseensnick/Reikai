@@ -20,16 +20,11 @@ SELECT id, chapter_id, read_at, read_duration
 FROM history
 WHERE manga_id = :mangaId;
 
-getHistoryByMangaIds:
-SELECT manga_id, id, chapter_id, read_at, read_duration
-FROM history
-WHERE manga_id IN :mangaIds
-ORDER BY manga_id, id;
-
 resetHistoryById:
 UPDATE history
 SET read_at = NULL
-WHERE id = :id;
+WHERE id = :id
+  AND EXISTS (SELECT 1 FROM chapter C WHERE C.id = history.chapter_id AND C.unavailable_at IS NULL); -- RK
 
 -- RK: reset a batch of history rows (EHentai gallery-version reconciliation).
 resetHistoryByIds:
@@ -40,7 +35,8 @@ WHERE id IN :historyIds;
 resetHistoryByMangaId:
 UPDATE history
 SET read_at = NULL
-WHERE manga_id = :mangaId;
+WHERE manga_id = :mangaId
+  AND EXISTS (SELECT 1 FROM chapter C WHERE C.id = history.chapter_id AND C.unavailable_at IS NULL); -- RK
 
 removeAllHistory:
 DELETE FROM history;

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.chapter.ChapterNumberHint
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.knownTitles
 import reikai.domain.entry.seriesAltTitles
 import reikai.domain.library.LabelledTag
 import reikai.domain.library.StoredType
@@ -40,6 +41,7 @@ import reikai.translate.page.translatedChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
@@ -154,8 +156,7 @@ class MangaEntryAdapter(
                             selectedSourceMangaId,
                             mergedMangaById.values.toList(),
                             shownManga,
-                        )
-                            .map { it.title },
+                        ).knownTitles({ it.title }, { it.details }),
                         customInfo?.altTitles.orEmpty(),
                     ),
                 ),
@@ -165,6 +166,7 @@ class MangaEntryAdapter(
                 nextUpdate = intervalManga.expectedNextUpdate,
                 isUserIntervalMode = intervalManga.fetchInterval < 0,
                 description = shown.description,
+                sourceFacts = shown.details.factsMarkdown(),
                 tags = labelled,
                 notes = shown.notes,
                 // Expand by default for EH/EXH galleries (tags are the content, no description).
@@ -175,6 +177,16 @@ class MangaEntryAdapter(
                     val owners = chapterOwners()
                     chapterListItems.map { it.toNeutralItem(names, owners, numberHints) }
                 },
+                thumbnails = if (manga.showChapterThumbnail) {
+                    ChapterThumbnailsUi.of(
+                        shown,
+                        chapterListItems.mapNotNull {
+                            (it as? ChapterList.Item)?.chapter?.details
+                        },
+                    )
+                } else {
+                    null
+                },
                 missingChapterCount = missingChapterCount,
                 showHidden = showHidden,
                 hasHiddenChapters = hasHiddenChapters,
@@ -183,15 +195,17 @@ class MangaEntryAdapter(
                 // The arguments the reader's skip-duplicate rule takes (ReaderViewModel.navigable)
                 duplicates = marks?.let {
                     val rows = chapters.map { item -> item.chapter }
-                    duplicatesMemo.get(rows, it) {
+                    duplicatesMemo.get(rows to duplicateEvidence, it) {
                         rows.duplicateMarks(
                             it,
+                            evidence = duplicateEvidence,
                             numberOf = { it.chapterNumber },
                             nameOf = { it.name },
                             originOf = { it.scanlator },
                             ownerOf = { it.mangaId },
                             urlOf = { it.url },
                             idOf = { it.id },
+                            matchOf = { it.match },
                         )
                     }
                 },
@@ -253,6 +267,10 @@ class MangaEntryAdapter(
     ): EntryChapterListItem = when (this) {
         is ChapterList.Item -> toEntryChapter(sourceNames[chapter.mangaId], numberHinted = id in numberHints).copy(
             volume = mangaChapterVolume(owners[chapter.mangaId], chapter.url, chapter.name),
+            // Not a library cover, so it is never kept as one
+            thumbnail = chapter.details.thumbnail?.let { picture ->
+                owners[chapter.mangaId]?.let { MangaCover(-1L, it.source, false, picture.url, null) }
+            },
         )
         is ChapterList.MissingCount -> EntryChapterListItem.Missing(id = id, count = count)
     }
@@ -504,7 +522,7 @@ private fun tagsBeyond(tags: List<String>?, own: List<String>?): List<String> {
 internal fun ChapterList.Item.toEntryChapter(sourceName: String?, numberHinted: Boolean) = EntryChapterListItem.Chapter(
     id = chapter.id,
     name = chapter.name,
-    subtitle = chapterSubtitle(sourceName, chapter.scanlator),
+    subtitle = chapterSubtitle(sourceName, chapter.scanlator, chapter.details, chapter.match.language),
     read = isRead,
     bookmark = isBookmarked,
     dateUpload = chapter.dateUpload,

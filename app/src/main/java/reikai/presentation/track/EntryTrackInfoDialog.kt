@@ -21,9 +21,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -68,13 +69,14 @@ import eu.kanade.presentation.track.TrackInfoDialogHome
 import eu.kanade.presentation.track.TrackScoreSelector
 import eu.kanade.presentation.track.TrackStatusSelector
 import eu.kanade.presentation.track.TrackerSearch
+import eu.kanade.presentation.util.rememberIs24HourSystem
 import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.ReplacingWriteTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
-import eu.kanade.tachiyomi.util.lang.convertEpochMillisZone
+import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
@@ -90,8 +92,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toJavaLocalTime
 import kotlinx.serialization.Serializable
 import logcat.LogPriority
 import mihon.app.di.appGraph
@@ -119,14 +124,14 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.AlertDialogContent
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
-import kotlin.time.Clock
-import kotlin.time.Instant
+import kotlin.math.abs
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -528,7 +533,9 @@ data class EntryTrackScoreSelectorRoute(
         }
 
         init {
-            viewModelScope.launch { state.value = port.pageFor(trackerId) { State(tracker.displayScore(it)) } }
+            viewModelScope.launch {
+                state.value = port.pageFor(trackerId) { State.of(tracker.displayScore(it), getSelections()) }
+            }
         }
 
         fun getSelections(): List<String> = tracker.getScoreList()
@@ -536,12 +543,25 @@ data class EntryTrackScoreSelectorRoute(
         fun setSelection(selection: String) = state.updateLoaded { it.copy(selection = selection) }
 
         fun setScore() {
-            val selection = state.value.loaded?.selection ?: return
-            appScope.launch { port.editTrack(trackerId) { setRemoteScore(tracker, it, selection) } }
+            val state = state.value.loaded ?: return
+            if (state.selection == state.rounded || state.selection !in getSelections()) return
+            appScope.launch { port.editTrack(trackerId) { setRemoteScore(tracker, it, state.selection) } }
         }
 
+        /** [rounded] is where the wheel opened for a score it cannot show, so an unmoved one keeps 7.5. */
         @Immutable
-        data class State(val selection: String)
+        data class State(val selection: String, val rounded: String? = null) {
+            companion object {
+                fun of(score: String, scores: List<String>): State {
+                    if (score in scores) return State(score)
+                    val value = score.toDoubleOrNull() ?: return State(score)
+                    // Never the row for no score, which the wheel opens as its middle one
+                    val nearest = scores.filter { (it.toDoubleOrNull() ?: 0.0) > 0 }
+                        .minByOrNull { abs(it.toDouble() - value) } ?: return State(score)
+                    return State(nearest, rounded = nearest)
+                }
+            }
+        }
     }
 }
 
@@ -603,27 +623,12 @@ data class EntryTrackDateSelectorRoute(
             viewModelScope.launch { track.value = port.pageFor(trackerId) { it } }
         }
 
-        // In UTC
-        fun initialSelection(track: Track): Long {
-            val date = (if (start) track.startDate else track.finishDate) ?: Clock.System.now()
-            return date.toEpochMilliseconds().convertEpochMillisZone(TimeZone.currentSystemDefault(), TimeZone.UTC)
-        }
+        fun pickerFor(track: Track) = TrackDatePicker(track, start, tracker.keepsTimeOfReadingDates)
 
-        // In UTC
-        fun setDate(millis: Long) {
-            // Convert to local time
-            val localMillis = millis.convertEpochMillisZone(TimeZone.UTC, TimeZone.currentSystemDefault())
+        fun setDate(date: TrackDate) {
             appScope.launch {
                 port.editTrack(trackerId) {
-                    if (start) {
-                        setRemoteStartDate(
-                            tracker,
-                            it,
-                            localMillis,
-                        )
-                    } else {
-                        setRemoteFinishDate(tracker, it, localMillis)
-                    }
+                    if (start) setRemoteStartDate(tracker, it, date) else setRemoteFinishDate(tracker, it, date)
                 }
             }
         }
@@ -643,7 +648,43 @@ fun EntryTrackDateSelectorScreen(serviceId: Long, start: Boolean, entry: EntryId
         }
     val page by viewModel.track.collectAsState()
     TrackPageContent(page, onGone = navigator::pop) { track ->
-        val selectableDates = remember(track, start) { trackSelectableDates(track, start) }
+        val picker = remember(track) { viewModel.pickerFor(track) }
+        val context = LocalContext.current
+        val locale = LocalLocale.current.platformLocale
+        val is24HourSystem = rememberIs24HourSystem()
+        val uiPreferences = context.appGraph.uiPreferences
+        val timeFormat = remember { uiPreferences.timeFormat.get() }
+        val dateFormatter = remember(locale) { UiPreferences.dateFormat(uiPreferences.dateFormat.get(), locale) }
+        val timeFormatter = remember(locale, is24HourSystem) {
+            UiPreferences.timeFormat(timeFormat, locale, is24HourSystem)
+        }
+
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = picker.initialDate.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
+            selectableDates = picker.selectableDates,
+        )
+        val timePickerState = if (picker.needsTime) {
+            rememberTimePickerState(
+                initialHour = picker.initialTime.hour,
+                initialMinute = picker.initialTime.minute,
+                is24Hour = UiPreferences.uses24Hours(timeFormat, locale, is24HourSystem),
+            )
+        } else {
+            null
+        }
+
+        // The picker has no selection when it can't show the year
+        val date = datePickerState.selectedDateMillis?.toLocalDate(TimeZone.UTC) ?: picker.initialDate
+        val time = timePickerState?.let { LocalTime(it.hour, it.minute) }
+        val trackDate = picker.select(date, time)
+        if (timePickerState != null) {
+            // Another day can leave out the time that was allowed before
+            LaunchedEffect(date) {
+                val closest = picker.closestTime(date, LocalTime(timePickerState.hour, timePickerState.minute))
+                timePickerState.hour = closest.hour
+                timePickerState.minute = closest.minute
+            }
+        }
 
         val canRemove = if (start) track.startDate != null else track.finishDate != null
         TrackDateSelector(
@@ -652,57 +693,18 @@ fun EntryTrackDateSelectorScreen(serviceId: Long, start: Boolean, entry: EntryId
             } else {
                 stringResource(MR.strings.track_finished_reading_date)
             },
-            initialSelectedDateMillis = remember(track) { viewModel.initialSelection(track) },
-            selectableDates = selectableDates,
+            datePickerState = datePickerState,
+            timePickerState = timePickerState,
+            formattedDate = dateFormatter.format(date.toJavaLocalDate()),
+            formattedTime = time?.let { timeFormatter.format(it.toJavaLocalTime()) }.orEmpty(),
+            canConfirm = trackDate != null,
             onConfirm = {
-                viewModel.setDate(it)
+                viewModel.setDate(trackDate!!)
                 navigator.pop()
             },
             onRemove = { viewModel.confirmRemoveDate(navigator) }.takeIf { canRemove },
             onDismissRequest = navigator::pop,
         )
-    }
-}
-
-private fun trackSelectableDates(track: Track, start: Boolean): SelectableDates = object : SelectableDates {
-    override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-        val targetDate = Instant.fromEpochMilliseconds(utcTimeMillis).toLocalDateTime(TimeZone.UTC)
-
-        // Disallow future dates
-        if (targetDate > Clock.System.now().toLocalDateTime(TimeZone.UTC)) return false
-
-        val finishDate = track.finishDate?.toLocalDateTime(TimeZone.UTC)
-        val startDate = track.startDate?.toLocalDateTime(TimeZone.UTC)
-        return when {
-            // Disallow setting start date after finish date
-            start && finishDate != null -> {
-                targetDate <= finishDate
-            }
-            // Disallow setting finish date before start date
-            !start && startDate != null -> {
-                startDate <= targetDate
-            }
-            else -> true
-        }
-    }
-
-    override fun isSelectableYear(year: Int): Boolean {
-        // Disallow future years
-        if (year > Clock.System.now().toLocalDateTime(TimeZone.UTC).year) return false
-
-        val finishDate = track.finishDate?.toLocalDateTime(TimeZone.UTC)
-        val startDate = track.startDate?.toLocalDateTime(TimeZone.UTC)
-        return when {
-            // Disallow setting start year after finish year
-            start && finishDate != null -> {
-                year <= finishDate.year
-            }
-            // Disallow setting finish year before start year
-            !start && startDate != null -> {
-                startDate.year <= year
-            }
-            else -> true
-        }
     }
 }
 
@@ -739,7 +741,7 @@ data class EntryTrackDateRemoverRoute(
         fun removeDate() {
             appScope.launch {
                 port.editTrack(trackerId) {
-                    if (start) setRemoteStartDate(tracker, it, 0) else setRemoteFinishDate(tracker, it, 0)
+                    if (start) setRemoteStartDate(tracker, it, null) else setRemoteFinishDate(tracker, it, null)
                 }
             }
         }
@@ -858,11 +860,15 @@ data class EntryTrackerSearchRoute(
                     else -> prefill.also(query::setTextAndPlaceCursorAtEnd)
                 }
                 // Run search on first launch
-                if (initialQuery.isNotBlank()) trackingSearch(initialQuery)
+                if (initialQuery.isNotBlank()) {
+                    // The user's own query, or an entry already bound, is not looked up by the source's id
+                    val sourceId = if (track == null && restored.isEmpty()) port.idFromSource(trackerId) else null
+                    trackingSearch(initialQuery, sourceId)
+                }
             }
         }
 
-        fun trackingSearch(query: String) {
+        fun trackingSearch(query: String, remoteId: String? = null) {
             // A late result from an earlier search would replace this one's
             searchJob?.cancel()
             searchJob = viewModelScope.launch {
@@ -872,7 +878,8 @@ data class EntryTrackerSearchRoute(
                 val result = withIOContext {
                     try {
                         // One row per tracker entry, so the result list's keys stay unique
-                        Result.success(port.search(tracker, query).distinctBy { it.remote_id })
+                        val results = remoteId?.let { findById(it) }.orEmpty().ifEmpty { port.search(tracker, query) }
+                        Result.success(results.distinctBy { it.remote_id })
                     } catch (e: Throwable) {
                         if (e is CancellationException) throw e
                         Result.failure(e)
@@ -886,6 +893,11 @@ data class EntryTrackerSearchRoute(
                 }
             }
         }
+
+        private suspend fun findById(remoteId: String): List<TrackSearch> =
+            runCatchingCancellable { port.search(tracker, "id:$remoteId") }
+                .onFailure { logcat(LogPriority.ERROR, it) { "No result for the id the source gives" } }
+                .getOrDefault(emptyList())
 
         fun registerTracking(item: TrackSearch) {
             appScope.launch {

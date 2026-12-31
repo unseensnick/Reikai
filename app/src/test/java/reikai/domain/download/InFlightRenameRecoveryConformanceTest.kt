@@ -183,6 +183,7 @@ class MangaRecoveryHalf : RecoveryHalf {
         // Cancelled once read: the index's delayed write reads the folders' uris, which outlive the stubs.
         val scope = testAppScope()
         val cache = DownloadCache(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = scope,
             context = mockk<Context>(relaxed = true) { every { this@mockk.cacheDir } returns cacheDir },
             provider = provider(root),
@@ -233,6 +234,7 @@ class NovelRecoveryHalf : RecoveryHalf {
 
     override suspend fun awaitIndexed(root: File, cacheDir: File): Boolean {
         val cache = NovelDownloadCache(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = mockk(relaxed = true) { every { this@mockk.cacheDir } returns cacheDir },
             storageManager = storageManager(root),

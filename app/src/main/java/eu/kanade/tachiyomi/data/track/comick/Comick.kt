@@ -16,9 +16,10 @@ import kotlinx.serialization.json.Json
 import reikai.data.track.TrackerEntryMissingException
 import reikai.data.track.exchangeLoginCode
 import reikai.data.track.isLoginState
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import reikai.util.runCatchingCancellable
 import tachiyomi.i18n.MR
-import kotlin.time.Clock
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
@@ -27,7 +28,10 @@ class Comick(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(12L, "Comick", dependencies),
-    DeletableTracker {
+    DeletableTracker,
+    ChapterReporting { // RK
+
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.HUNDREDTHS // RK
 
     private val interceptor by lazy { ComickInterceptor(this, json) }
     private val api by lazy { ComickApi(id, client, interceptor, json) }
@@ -55,7 +59,7 @@ class Comick(
 
     override fun getScoreList(): List<String> = IntRange(0, 10).map(Int::toString).toList()
 
-    override fun displayScore(track: DomainTrack): String = track.score.toInt().toString()
+    override fun displayScore(track: DomainTrack): String = track.score.toString().removeSuffix(".0") // RK
 
     override suspend fun update(
         track: Track,
@@ -63,9 +67,6 @@ class Comick(
     ): Track {
         if (track.status != COMPLETED && track.status != READING && didReadChapter) {
             track.status = READING
-            if (track.last_chapter_read == 1.0) {
-                track.started_reading_date = Clock.System.now().toEpochMilliseconds()
-            }
         }
 
         return api.updateLibManga(track)

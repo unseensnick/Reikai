@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -101,18 +102,17 @@ class LocalNovelLanguageBackupTest {
         translationBackup = noTranslationBackup(),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk(),
-        novelChapterRepository = mockk(),
+        novelChapterRepository = mockk {
+            coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+        },
         categoryRepository = mockk(),
         novelTrackRepository = mockk(),
         mergeGroupRepository = mockk(),
         customNovelInfoRepository = mockk(),
-        novelHistoryRepository = mockk(),
+        releases = ReleaseBackupStore(database),
         novelSourceManager = mockk(),
-        chapterNumberOverrides = NoChapterNumberOverrides,
-        copyMarks = InMemoryChapterCopyMarks(),
         localVolumes = NoLocalVolumes,
         volumePicks = NoVolumePicks,
-        readingLog = NoReadingLog,
         readingPace = NoReadingPace,
         localNovelLanguages = languages,
     ).base(listOf(novel)).single()
@@ -134,6 +134,7 @@ class LocalNovelLanguageBackupTest {
             mockk(relaxed = true),
         ),
         setCustomNovelInfo = mockk(relaxed = true),
+        releases = ReleaseBackupStore(database),
         novelHistoryRepository = NovelHistoryRepositoryImpl(database),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),

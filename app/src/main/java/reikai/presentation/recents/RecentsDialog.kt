@@ -1,6 +1,7 @@
 package reikai.presentation.recents
 
 import androidx.compose.runtime.Immutable
+import reikai.domain.library.ContentType
 import reikai.domain.merge.MergeScope
 
 /**
@@ -11,7 +12,7 @@ import reikai.domain.merge.MergeScope
 @Immutable
 sealed interface RecentsDialog {
     /** Wipe every read record on the surface, for whichever content types the chip is showing. */
-    data object ClearHistory : RecentsDialog
+    data class ClearHistory(val chip: ContentType) : RecentsDialog
 
     /**
      * Drop read records for the row [item] stands for. Carries the item, not just its entry, because

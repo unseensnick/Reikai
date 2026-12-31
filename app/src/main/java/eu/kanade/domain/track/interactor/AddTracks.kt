@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.EnhancedTracker // RK
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.source.Source
 import reikai.domain.track.BindChapter
@@ -13,6 +14,8 @@ import reikai.domain.track.autobind.AutoBindEntry // RK
 import reikai.domain.track.autobind.AutoBindTrackers // RK
 import reikai.domain.track.autobind.bindOnAdd // RK
 import reikai.domain.track.bindBackfill
+import reikai.domain.track.bindFinishDate
+import reikai.domain.track.canReportChapter
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
@@ -59,12 +62,16 @@ class AddTracks(
             track.lastChapterRead,
             track.startDate,
         ) { getHistory.await(mangaId).map { it.readAt } }
-        backfill.lastChapterRead?.let {
+        // Enhanced trackers receive their own source's mapping in the sync below.
+        backfill.lastChapterRead?.takeIf { tracker !is EnhancedTracker && tracker.canReportChapter(it) }?.let {
             tracker.setRemoteLastChapterRead(track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {
-            tracker.setRemoteStartDate(track.toDbTrack(), it.toEpochMilliseconds())
+            tracker.setRemoteStartDate(track.toDbTrack(), tracker.toTrackDate(it))
         }
+        tracker.bindFinishDate(track.finishDate, (stored(mangaId, tracker) ?: track).finishDate) {
+            getHistory.await(mangaId).map { it.readAt }
+        }?.let { tracker.setRemoteFinishDate(track.toDbTrack(), it) }
         // RK <--
 
         // RK --> on the stored row too, for the server trackers it writes back to

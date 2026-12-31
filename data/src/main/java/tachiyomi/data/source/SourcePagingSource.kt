@@ -6,11 +6,11 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.MetadataMangasPage
 import exh.metadata.metadata.RaisedSearchMetadata
-import kotlinx.coroutines.CancellationException
 import mihon.domain.manga.model.toDomainManga
 import reikai.domain.source.CATALOGUE_REFRESH_KEY
 import reikai.domain.source.CatalogueEnd
 import reikai.domain.source.CataloguePaging
+import reikai.util.endsCaller // RK
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
@@ -90,9 +90,8 @@ abstract class BaseSourcePagingSource(
                 //     Other sources have no carrier and fall through to the page + 1 behaviour.
                 nextKey = taken.nextKey?.let { (mangasPage as? MetadataMangasPage)?.nextKey ?: it },
             )
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            if (e.endsCaller()) throw e // RK
             LoadResult.Error(e)
         } catch (e: LinkageError) {
             // RK: an extension built against a class or method the app no longer ships throws a

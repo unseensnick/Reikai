@@ -31,6 +31,7 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -65,10 +66,14 @@ class NineHentai(delegate: HttpSource, val context: Context) :
         @SerialName("total_favorite") val totalFavorite: Int? = null,
         @SerialName("total_view") val totalView: Int? = null,
         @SerialName("total_download") val totalDownload: Int? = null,
+        @SerialName("image_server") val imageServer: String? = null,
     )
 
-    // The extension's API image host is dead for old galleries; the page's own host serves them.
-    private val imageBaseUrl get() = "https://i.${baseUrl.toHttpUrl().host}/images"
+    private fun String?.galleryImageUrl() = this?.toHttpUrlOrNull()?.takeIf {
+        it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+    }
+
+    private fun legacyCover(id: Int?) = id?.let { "https://i.${baseUrl.toHttpUrl().host}/images/$it/cover.jpg" }
 
     override suspend fun getMangaUpdate(
         manga: SManga,
@@ -106,7 +111,9 @@ class NineHentai(delegate: HttpSource, val context: Context) :
 
         with(metadata) {
             nhId = galleryId(input.document.location()) ?: input.book?.id
-            thumbnailUrl = nhId?.let { "$imageBaseUrl/$it/cover.jpg" }
+            thumbnailUrl = input.book?.imageServer.galleryImageUrl()?.let { "${it.toString().trimEnd('/')}/1.jpg" }
+                ?: thumbnailUrl?.galleryImageUrl()?.toString()
+                ?: legacyCover(nhId)
             title = info?.selectFirst("h1")?.text()
             altTitle = info?.selectFirst("h2")?.text()?.ifBlank { null } ?: input.book?.altTitle
             pageCount = info?.select("> div")
@@ -146,14 +153,11 @@ class NineHentai(delegate: HttpSource, val context: Context) :
         val metadata = fetchOrLoadMetadata(manga.id()) {
             galleryInput(manga, client.newCall(mangaDetailsRequest(manga)).awaitSuccess())
         }
-        val id = metadata.nhId
-        val previews = if (id == null) {
-            emptyList()
-        } else {
-            (1..(metadata.pageCount ?: 0)).map {
-                PagePreviewInfo(it, imageUrl = "$imageBaseUrl/$id/preview/${it}t.jpg")
-            }
-        }
+        // Both the API's first page and older cached covers sit beside the preview directory.
+        val cover = metadata.thumbnailUrl.galleryImageUrl() ?: legacyCover(metadata.nhId)?.toHttpUrl()
+        val previews = cover?.resolve("preview/")?.let { directory ->
+            (1..(metadata.pageCount ?: 0)).map { PagePreviewInfo(it, imageUrl = "$directory${it}t.jpg") }
+        }.orEmpty()
         return PagePreviewPage(page, previews, false, 1)
     }
 

@@ -85,6 +85,9 @@ sealed interface TranslationStatus {
 
         /** A manga page is drawn by the classic renderer, which shows no translated page; nothing is read for it. */
         CLASSIC_RENDERER,
+
+        /** As [CLASSIC_RENDERER], though the high quality one is switched on: it isn't working on this device now. */
+        RENDERER_FAILED,
     }
 }
 

@@ -57,7 +57,16 @@ readAt,
 readDuration
 FROM novelHistoryView
 WHERE novelHistoryView.readAt IS NOT NULL
-AND maxReadAtChapterId = novelHistoryView.chapterId
+-- Only look past the indexed maximum when its chapter has gone unavailable.
+AND novelHistoryView.chapterId = CASE WHEN EXISTS (
+    SELECT 1 FROM novel_chapters C
+    WHERE C._id = novelHistoryView.maxReadAtChapterId AND C.unavailable_at IS NOT NULL
+) THEN (
+    SELECT H.chapter_id FROM novel_chapters C
+    JOIN novel_history H ON H.chapter_id = C._id
+    WHERE C.novel_id = novelHistoryView.novelId AND C.unavailable_at IS NULL AND H.last_read IS NOT NULL
+    ORDER BY H.last_read DESC, C._id LIMIT 1
+) ELSE novelHistoryView.maxReadAtChapterId END
 AND lower(novelHistoryView.title) LIKE ('%' || :query || '%')
 -- Same category blocks as the manga twin, so the two history feeds filter identically. Like it, this
 -- view has no favorite gate, so a novel read but never added has no membership rows and reads as
@@ -109,5 +118,6 @@ readAt,
 readDuration
 FROM novelHistoryView
 WHERE novelHistoryView.readAt IS NOT NULL
+AND EXISTS (SELECT 1 FROM novel_chapters C WHERE C._id = novelHistoryView.chapterId AND C.unavailable_at IS NULL)
 ORDER BY readAt DESC
 LIMIT 1;

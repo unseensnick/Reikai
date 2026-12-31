@@ -9,10 +9,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.json.JsonObject
 import logcat.LogPriority
+import reikai.data.entry.setDetails
 import reikai.data.readInChunks
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.system.logcat
@@ -111,11 +113,10 @@ class MangaRepositoryImpl(
         excludedCategories: List<Long>,
         includedCategories: List<Long>,
     ): Flow<List<Manga>> {
-        val timeZone = TimeZone.currentSystemDefault()
-        val startOfDay = Clock.System.now().toLocalDateTime(timeZone).date.atStartOfDayIn(timeZone)
+        val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
         return database.mangaQueries
             .getUpcomingManga(
-                startOfDay = startOfDay,
+                today = today,
                 statuses = statuses,
                 includedEmpty = includedCategories.isEmpty(),
                 includedCategories = includedCategories,
@@ -248,26 +249,31 @@ class MangaRepositoryImpl(
                     mapper = MangaMapper::mapManga,
                 )
                     .awaitAsOne()
+                    .withNetworkDetails(it) // RK
             }
         }
     }
 
     override suspend fun updateRemote(update: MangaRemoteUpdate): Boolean {
         return try {
-            database.mangaQueries.updateRemote(
-                remoteArtist = update.artist,
-                remoteAuthor = update.author,
-                remoteDescription = update.description,
-                remoteGenre = update.genre,
-                remoteTitle = update.title,
-                remoteStatus = update.status,
-                remoteCover = update.thumbnailUrl,
-                stateInitialized = update.initialized,
-                stateCoverLastModified = update.coverLastModified,
-                remoteUpdateStrategy = update.updateStrategy,
-                remoteMemo = update.memo,
-                id = update.id,
-            )
+            database.transaction {
+                // RK: with the details below
+                database.mangaQueries.updateRemote(
+                    remoteArtist = update.artist,
+                    remoteAuthor = update.author,
+                    remoteDescription = update.description,
+                    remoteGenre = update.genre,
+                    remoteTitle = update.title,
+                    remoteStatus = update.status,
+                    remoteCover = update.thumbnailUrl,
+                    stateInitialized = update.initialized,
+                    stateCoverLastModified = update.coverLastModified,
+                    remoteUpdateStrategy = update.updateStrategy,
+                    remoteMemo = update.memo,
+                    id = update.id,
+                )
+                update.details?.let { database.mangaQueries.setDetails(update.id, it) } // RK
+            }
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
@@ -276,6 +282,18 @@ class MangaRepositoryImpl(
     }
 
     // RK -->
+    // Under the rule the insert follows: a library entry keeps what it has
+    private suspend fun Manga.withNetworkDetails(listed: Manga): Manga {
+        val fresh = listed.details.over(details)
+        if (favorite || fresh == details) return this
+        database.mangaQueries.setDetails(id, fresh)
+        return copy(details = fresh)
+    }
+
+    override suspend fun updateRemoteMemo(id: Long, memo: JsonObject) {
+        database.mangaQueries.updateRemoteMemo(remoteMemo = memo, id = id)
+    }
+
     override suspend fun updateRemoteCover(id: Long, cover: String): Boolean = try {
         database.mangaQueries.updateRemoteCover(remoteCover = cover, id = id)
         true

@@ -35,7 +35,7 @@ class ReleasePredictionConformanceTest {
         novel(case) shouldBe manga(case)
     }
 
-    private suspend fun manga(case: Case): Pair<Int?, Instant?> {
+    private suspend fun manga(case: Case): Pair<Int?, LocalDate?> {
         val chapters = case.days.zip(case.fetchDays) { day, fetched ->
             Chapter.create().copy(dateUpload = case.uploadOf(day), dateFetch = noon(fetched))
         }
@@ -50,7 +50,7 @@ class ReleasePredictionConformanceTest {
         return update.fetchInterval to update.nextUpdate
     }
 
-    private suspend fun novel(case: Case): Pair<Int?, Instant?> {
+    private suspend fun novel(case: Case): Pair<Int?, LocalDate?> {
         val chapters = case.days.zip(case.fetchDays).mapIndexed { index, (day, fetched) ->
             NovelChapter(
                 id = index.toLong(), novelId = 1L, url = "/c$index", name = "c", read = false, bookmark = false,
@@ -72,7 +72,7 @@ class ReleasePredictionConformanceTest {
         val days: List<LocalDate>,
         val today: LocalDate,
         val fetchInterval: Int = 0,
-        val nextUpdate: Instant? = null,
+        val nextUpdate: LocalDate? = null,
         val lastUpdate: Instant? = null,
         // When each chapter was fetched, apart from its upload day, so a type reading the two lists
         // the other way round predicts differently.
@@ -98,12 +98,12 @@ class ReleasePredictionConformanceTest {
         KEPT_IN_WINDOW(
             everyDays("2019-12-04", "2019-12-25", 7),
             LocalDate.parse("2020-01-02"),
-            nextUpdate = LocalDate.parse("2020-01-01").atStartOfDayIn(ZONE),
+            nextUpdate = LocalDate.parse("2020-01-01"),
         ),
         UNDATED_UPDATED_ON_THE_EXPECTED_DAY(
             emptyList(),
             LocalDate.parse("2020-01-01"),
-            nextUpdate = LocalDate.parse("2020-01-01").atStartOfDayIn(ZONE),
+            nextUpdate = LocalDate.parse("2020-01-01"),
             lastUpdate = LocalDate.parse("2020-01-01").atStartOfDayIn(ZONE) + 9.hours,
         ),
         USER_SET(
@@ -133,7 +133,7 @@ class ReleasePredictionConformanceTest {
         EARLY_RELEASE(
             everyDays("2019-10-02", "2019-12-25", 7) + LocalDate.parse("2019-12-30"),
             LocalDate.parse("2019-12-31"),
-            nextUpdate = LocalDate.parse("2020-01-01").atStartOfDayIn(ZONE),
+            nextUpdate = LocalDate.parse("2020-01-01"),
             foundRelease = true,
         ),
 
@@ -146,7 +146,7 @@ class ReleasePredictionConformanceTest {
         BACKDATED_RELEASE(
             everyDays("2019-10-02", "2019-12-25", 7) + LocalDate.parse("2019-12-31"),
             LocalDate.parse("2020-01-01"),
-            nextUpdate = LocalDate.parse("2020-01-01").atStartOfDayIn(ZONE),
+            nextUpdate = LocalDate.parse("2020-01-01"),
             foundRelease = true,
         ),
 
@@ -173,12 +173,12 @@ class ReleasePredictionConformanceTest {
             emptyList(),
             LocalDate.parse("2019-12-31"),
             fetchInterval = -7,
-            nextUpdate = LocalDate.parse("2020-01-01").atStartOfDayIn(ZONE),
+            nextUpdate = LocalDate.parse("2020-01-01"),
             foundRelease = true,
         ),
         ;
 
-        val window get() = ReleaseInterval.window(today, ZONE)
+        val window get() = ReleaseInterval.window(today)
 
         fun uploadOf(day: LocalDate) = if (undatedUploads) null else noon(day)
     }

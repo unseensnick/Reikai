@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import reikai.data.recovery.RecoveryStartup
 import reikai.presentation.track.TrackerError
 import reikai.presentation.track.trackerErrorMessage
 import reikai.util.runCatchingCancellable
@@ -35,6 +36,12 @@ class TrackerWebViewLoginActivity : BaseActivity() {
     private var captured = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (!RecoveryStartup.isReady) {
+            super.onCreate(null)
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
         super.onCreate(savedInstanceState)
 
         if (!WebViewUtil.supportsWebView(this)) {
@@ -97,7 +104,7 @@ class TrackerWebViewLoginActivity : BaseActivity() {
         getString(MR.strings.login_title.resourceId, tracker.name)
 
     companion object {
-        private const val TRACKER_ID = "tracker_id"
+        internal const val TRACKER_ID = "tracker_id"
 
         fun newIntent(context: Context, trackerId: Long): Intent =
             Intent(context, TrackerWebViewLoginActivity::class.java).apply {

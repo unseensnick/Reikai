@@ -6,7 +6,6 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.novel.NovelHistoryRepositoryImpl
@@ -56,14 +55,13 @@ class LastReadSortConformanceTest {
         type.lastRead(database) shouldBe null
     }
 
-    // Novels offer no scanlator filter, so there is no novel case.
-    @Test
-    fun `a manga chapter from an excluded scanlator does not count for Last read`() = runTest {
-        Type.MANGA.seed(driver)
-        driver.execute(null, "UPDATE chapter SET remote_scanlator = 'x' WHERE id = 2", 0).await()
-        driver.execute(null, "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, 'x')", 0).await()
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an excluded credit does not count for Last read`(type: Type) = runTest {
+        type.seed(driver)
+        type.hideLatest(driver)
 
-        Type.MANGA.lastRead(database) shouldBe Instant.fromEpochMilliseconds(300L)
+        type.lastRead(database) shouldBe Instant.fromEpochMilliseconds(300L)
     }
 
     /** One library entry with two chapters, read at 300 and 500. */
@@ -85,6 +83,11 @@ class LastReadSortConformanceTest {
                     "(SELECT manga_id FROM chapter WHERE id = 2))",
             ),
         ) {
+            override suspend fun hideLatest(driver: JdbcSqliteDriver) {
+                driver.execute(null, "UPDATE chapter SET remote_scanlator = 'x' WHERE id = 2", 0).await()
+                driver.execute(null, "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, 'x')", 0).await()
+            }
+
             override suspend fun lastRead(database: Database) =
                 database.libraryViewQueries.library(MangaMapper::mapLibraryManga).awaitAsList().single().lastRead
 
@@ -101,6 +104,12 @@ class LastReadSortConformanceTest {
                 "INSERT INTO novel_history(chapter_id, last_read, time_read) VALUES (1, 300, 0), (2, 500, 0)",
             ),
         ) {
+            override suspend fun hideLatest(driver: JdbcSqliteDriver) {
+                driver.execute(null, "UPDATE novel_chapters SET scanlator = 'x' WHERE _id = 2", 0).await()
+                val exclusion = "INSERT INTO novel_excluded_scanlator(novel_id, scanlator) VALUES (1, 'x')"
+                driver.execute(null, exclusion, 0).await()
+            }
+
             override suspend fun lastRead(database: Database) =
                 database.novelLibraryViewQueries.novelLibrary(::mapLibraryNovel).awaitAsList().single().lastRead
 
@@ -110,6 +119,8 @@ class LastReadSortConformanceTest {
         ;
 
         suspend fun seed(driver: JdbcSqliteDriver) = statements.forEach { driver.execute(null, it, 0).await() }
+
+        abstract suspend fun hideLatest(driver: JdbcSqliteDriver)
 
         abstract suspend fun lastRead(database: Database): Instant?
 

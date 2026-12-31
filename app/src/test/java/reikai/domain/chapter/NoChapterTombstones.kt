@@ -21,5 +21,5 @@ object NoChapterTombstones : LocalChapterTombstones {
         removed: List<SyncedChapter>,
         arriving: List<SyncedChapter>,
         write: suspend () -> T,
-    ) = Revived(write(), emptySet<String>())
+    ) = Revived(write(), emptyMap())
 }

@@ -150,6 +150,8 @@ class VolumePicking(
 
     suspend fun seriesFolder(entry: EntryId) = combine.folderOf(entry.storedType, entry.rawId)
 
+    fun hasRecoveryCopy(): Boolean = combine.hasRecoveryCopy()
+
     /** Deletes [entry]'s volumes [keys] from the device, for good. */
     suspend fun deleteVolumes(entry: EntryId, keys: List<String>): LocalMoveResult =
         combine.deleteVolumes(entry.storedType, entry.rawId, keys)

@@ -57,6 +57,7 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.domain.translate.carryTranslation
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.MangaLibraryAdder
@@ -90,6 +91,7 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 @RunWith(RobolectricTestRunner::class)
 class LocalMovesUnderLockTest {
+    private val recoveryPurge = FakeRecoveryPurge()
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -147,7 +149,7 @@ class LocalMovesUnderLockTest {
         journal = FlakyJournal(LocalFileJournalRepositoryImpl(database))
         val storage = mockk<StorageManager> {
             every { getLocalSourceDirectory() } answers
-                { FakeSafProvider.picked(context, local) }
+                { FakeSafProvider.picked(context, local.parentFile!!).findFile(local.name) }
         }
         val fileSystem = LocalSourceFileSystem(storage)
         val mangaRepository = MangaRepositoryImpl(database)
@@ -206,6 +208,7 @@ class LocalMovesUnderLockTest {
         val mangaAdder = mockk<MangaLibraryAdder> { coEvery { addToBatch(any(), any()) } returns AddOutcome.Added }
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         combine = CombineLocalVolumes(
+            recoveryPurge = recoveryPurge,
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
@@ -364,6 +367,20 @@ class LocalMovesUnderLockTest {
     }
 
     @Test
+    fun `a blocked recovery purge leaves the first volume and its reading state in place`() = runTest {
+        chapterFolder("Kept", "Vol 2", "Ch 2")
+        val _ = refreshed(KEPT)
+        markRead("Kept/Vol 2/Ch 2")
+        recoveryPurge.blocked = true
+
+        val result = combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 2", "Vol 1"))
+
+        ((result as LocalMoveResult.Failed).error is LocalMoveResult.RecoveryBlocked) shouldBe true
+        File(local, "Kept/Vol 2/Ch 2/001.jpg").exists() shouldBe true
+        allReadUrls() shouldBe listOf("Kept/Vol 2/Ch 2")
+    }
+
+    @Test
     fun `deleting volumes lists the series it holds without waiting on itself`() = runTest {
         chapterFolder("Kept", "Vol 2", "Ch 2")
         val _ = refreshed(KEPT)
@@ -436,6 +453,42 @@ class LocalMovesUnderLockTest {
         withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Ch 5")) }
 
         tombstoneUrls(KEPT) shouldBe listOf("Kept/Ch 50")
+    }
+
+    /** A restored backup supplies chapter addresses, and one that names the folder above would take every series. */
+    @Test
+    fun `deleting a volume whose name leads out of its series deletes nothing`() = runTest {
+        val _ = refreshed(KEPT)
+        val before = files()
+
+        val results = listOf("..", "../local", "Kept/..", "../..").map {
+            withTimeout(20_000) { combine.deleteVolumes(StoredType.MANGA, KEPT, listOf(it)) }
+        }
+
+        results.all { it is LocalMoveResult.Failed } to files() shouldBe (true to before)
+    }
+
+    @Test
+    fun `organizing a series whose address leads out of the local folder moves nothing`() = runTest {
+        // A chapter straight in a series folder is what makes the local folder read as a volume of the one above.
+        File(local, "Kept/Ch 5.cbz").writeBytes(byteArrayOf(5))
+        addSeries(THIRD, "..")
+        driver.exec(
+            "INSERT INTO chapter(manga_id, remote_url, remote_name, remote_chapter_number, remote_order, " +
+                "remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch) " +
+                "VALUES ($THIRD, '../local/Kept', 'c', 1, 0, '{}', 0, 0, 0, 0)",
+        )
+        val before = files()
+        val names =
+            LocalFileNames(LocalFileNames.Rename("..", "Saga"), listOf(LocalFileNames.Rename("local", "Vol. 1")))
+
+        val move = withTimeout(20_000) {
+            combine.organizeFiles(StoredType.MANGA, CombinableSeries(THIRD, "c", ".."), names)
+        }
+        // One that got half way retries for as long as the app runs, which virtual time would never see the end of.
+        appScope.coroutineContext.job.cancelAndJoin()
+
+        (move.result is LocalMoveResult.Failed) to files() shouldBe (true to before)
     }
 
     /** A backup made after Other was combined into Kept, restored where Other is still a series of its own. */

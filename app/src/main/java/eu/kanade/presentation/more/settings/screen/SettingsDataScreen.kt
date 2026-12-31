@@ -32,6 +32,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,9 +65,11 @@ import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.RestoreBackupRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
-import reikai.domain.library.LibraryExportRow
 import reikai.presentation.backup.RestoreReportRoute
+import reikai.util.logFailure
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.Constants
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
 import tachiyomi.core.common.util.lang.launchUI
@@ -389,7 +393,9 @@ data object SettingsDataScreen : SearchableSettings {
                         scope.launch {
                             try {
                                 val deletedFiles = chapterCache.clear()
-                                context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
+                                context.toast(
+                                    context.pluralStringResource(MR.plurals.cache_deleted, deletedFiles, deletedFiles),
+                                )
                                 cacheReadableSizeSema++
                             } catch (e: Exception) {
                                 if (e is CancellationException) throw e
@@ -411,7 +417,10 @@ data object SettingsDataScreen : SearchableSettings {
                         scope.launch {
                             try {
                                 val deletedFiles = withIOContext { pagePreviewCache.clear() }
-                                context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
+                                context.toast(
+                                    // RK
+                                    context.pluralStringResource(MR.plurals.cache_deleted, deletedFiles, deletedFiles),
+                                )
                                 pagePreviewCacheSizeSema++
                             } catch (e: Exception) {
                                 if (e is CancellationException) throw e
@@ -428,7 +437,8 @@ data object SettingsDataScreen : SearchableSettings {
     @Composable
     private fun getExportGroup(): Preference.PreferenceGroup {
         var showDialog by remember { mutableStateOf(false) }
-        var exportOptions by remember {
+        // RK: saved, and the library read once a file is picked, as Android can close the app behind the picker
+        var exportOptions by rememberSaveable(stateSaver = exportOptionsSaver) {
             mutableStateOf(
                 ExportOptions(
                     includeTitle = true,
@@ -442,29 +452,33 @@ data object SettingsDataScreen : SearchableSettings {
         val scope = rememberCoroutineScope()
         // RK --> novels too, and a merged series once
         val getFavorites = remember { context.appGraph.getLibraryExportRows }
-        var favorites by remember { mutableStateOf<List<LibraryExportRow>>(emptyList()) }
         // RK <--
-        LaunchedEffect(Unit) {
-            favorites = getFavorites.await()
-        }
 
         val saveFileLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument("text/csv"),
+            contract = CreateCsvDocument, // RK
         ) { uri ->
             uri?.let {
                 scope.launch {
-                    LibraryExporter.exportToCsv(
-                        context = context,
-                        uri = it,
-                        favorites = favorites,
-                        options = exportOptions,
-                        onExportComplete = {
-                            // RK: coroutine helper in place of upstream's raw dispatcher
-                            scope.launchUI {
-                                context.toast(MR.strings.library_exported)
-                            }
-                        },
-                    )
+                    // RK --> a file that can't be written says so instead of closing the app
+                    runCatchingCancellable {
+                        LibraryExporter.exportToCsv(
+                            context = context,
+                            uri = it,
+                            favorites = getFavorites.await(),
+                            options = exportOptions,
+                            onExportComplete = {
+                                // RK: coroutine helper in place of upstream's raw dispatcher
+                                scope.launchUI {
+                                    context.toast(MR.strings.library_exported)
+                                }
+                            },
+                        )
+                    }.onFailure { error ->
+                        logFailure(error) { "Library list export failed" }
+                        val list = context.stringResource(MR.strings.library_list)
+                        context.toast(context.stringResource(MR.strings.export_epub_failed, list))
+                    }
+                    // RK <--
                 }
             }
         }
@@ -490,6 +504,20 @@ data object SettingsDataScreen : SearchableSettings {
             ),
         )
     }
+
+    // RK -->
+
+    /** The picker greys out a file of a type not asked for, and Android gives a .csv file the older second one. */
+    private object CreateCsvDocument : ActivityResultContracts.CreateDocument("text/csv") {
+        override fun createIntent(context: Context, input: String): Intent = super.createIntent(context, input)
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/csv", "text/comma-separated-values"))
+    }
+
+    private val exportOptionsSaver = listSaver<ExportOptions, Boolean>(
+        save = { listOf(it.includeTitle, it.includeAuthor, it.includeArtist) },
+        restore = { ExportOptions(includeTitle = it[0], includeAuthor = it[1], includeArtist = it[2]) },
+    )
+    // RK <--
 
     @Composable
     private fun ColumnSelectionDialog(

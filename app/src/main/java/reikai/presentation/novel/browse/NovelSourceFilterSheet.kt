@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
@@ -52,6 +53,8 @@ internal fun NovelSourceFilterSheet(
     onApply: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    // Counts the resets, since a text field keeps its own text and only starts from its value
+    resets: Int = 0,
     suggestions: FilterSuggestions? = null,
     // Null when the plugin has no lookup, so its filters stay plain text fields.
     onSuggestionQuery: ((key: String, text: String) -> Unit)? = null,
@@ -83,13 +86,15 @@ internal fun NovelSourceFilterSheet(
             items(items = entries, key = { it.first }) { (key, schema) ->
                 val looksUp =
                     onSuggestionQuery != null && (schema["autocomplete"] as? JsonPrimitive)?.booleanOrNull == true
-                NovelFilterItem(
-                    schema = schema,
-                    current = values[key] ?: schema["value"],
-                    onValueChange = { value -> onValueChange(key, value) },
-                    suggestions = suggestions?.takeIf { it.filterKey == key }?.values.orEmpty(),
-                    onQuery = if (looksUp) { text -> onSuggestionQuery(key, text) } else null,
-                )
+                key(resets) {
+                    NovelFilterItem(
+                        schema = schema,
+                        current = values[key] ?: schema["value"],
+                        onValueChange = { value -> onValueChange(key, value) },
+                        suggestions = suggestions?.takeIf { it.filterKey == key }?.values.orEmpty(),
+                        onQuery = if (looksUp) { text -> onSuggestionQuery(key, text) } else null,
+                    )
+                }
             }
         }
     }
@@ -111,7 +116,7 @@ internal fun NovelFilterItem(
         }
         LnFilterType.Text -> TextItem(
             label = label,
-            value = (current as? JsonPrimitive)?.contentOrNull ?: "",
+            initialValue = (current as? JsonPrimitive)?.contentOrNull ?: "",
             onChange = { onValueChange(JsonPrimitive(it)) },
         )
         LnFilterType.Picker -> SchemaPickerRow(label, schema, current, onValueChange)

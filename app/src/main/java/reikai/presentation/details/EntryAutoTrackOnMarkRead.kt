@@ -10,10 +10,14 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
 import reikai.domain.track.ChapterPushOutcome
+import reikai.domain.track.ConfirmChapterUpdate
 import reikai.presentation.track.trackerFailuresMessage
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -24,7 +28,7 @@ import tachiyomi.i18n.MR
  * for both content types. Refreshes first, so the ask / always decision is made against current values.
  *
  * The per-type halves come in as lambdas, since manga and novel tracks live in different tables. Both
- * [refresh] and [lastReadPerTracker] must read the whole merge group, so a tracker bound on one source
+ * [refresh] and [pushProgress] read the whole merge group, so a tracker bound on one source
  * still advances when a chapter of a sibling source is read.
  */
 class EntryAutoTrackOnMarkRead<C>(
@@ -36,12 +40,18 @@ class EntryAutoTrackOnMarkRead<C>(
     private val expandToGroup: suspend (chapters: List<C>) -> List<C>,
     // Whether the write landed, which a tracker push rests on.
     private val writeRead: suspend (chapters: List<C>, read: Boolean) -> Boolean,
-    // The numbers a push sends for chapters, the trunk's copy's on a merged series (TrackedChapterNumber).
+    // The entry a chapter is of, and those whose trackers one push reaches, which sharing switched off makes one each
+    private val ownerOf: (C) -> Long,
+    private val trackedWith: suspend (entryId: Long) -> List<Long>,
+    // Trunk numbers for shared services. The push also checks source numbers for server trackers.
     private val trackedNumbers: suspend (List<C>) -> List<Double>,
     private val refresh: suspend (entryId: Long) -> List<Pair<Tracker?, Throwable>>,
-    // Each of the group's trackers by id, with the last chapter it has read.
-    private val lastReadPerTracker: suspend (entryId: Long) -> List<Pair<Long, Double>>,
-    private val pushProgress: suspend (entryId: Long, chapterNumber: Double, chapters: List<C>) -> ChapterPushOutcome,
+    private val pushProgress: suspend (
+        entryId: Long,
+        chapterNumber: Double,
+        chapters: List<C>,
+        confirm: ConfirmChapterUpdate,
+    ) -> ChapterPushOutcome,
 ) {
 
     /**
@@ -54,7 +64,18 @@ class EntryAutoTrackOnMarkRead<C>(
         var stored = false
         appScope.launch { stored = writeRead(expandToGroup(chapters), read) }.join()
         // Never told of a chapter still unread here: nothing would bring the tracker back
-        if (read && stored) reportFailures(push(entryId, chapters))
+        if (!read || !stored) return
+        val together = trackedWith(entryId).toSet()
+        val apart = chapters.groupBy { chapter -> ownerOf(chapter).takeIf { it !in together } ?: entryId }
+        // At once, so a slow service or an open prompt of one keeps no other from being told
+        val failed = supervisorScope {
+            apart.map { (id, own) -> async { push(id, own) } }.map { pushing ->
+                runCatchingCancellable { pushing.await() }
+                    .onFailure { logcat(LogPriority.ERROR, it) { "Trackers of entryId=$entryId could not be told" } }
+                    .getOrDefault(emptyList())
+            }
+        }
+        reportFailures(failed.flatten())
     }
 
     /** Every tracker that failed along the way, at the refresh or at the push. */
@@ -62,30 +83,36 @@ class EntryAutoTrackOnMarkRead<C>(
         if (chapters.isEmpty() || trackerManager.loggedInTrackers().isEmpty()) return emptyList()
         val autoTrackState = trackPreferences.autoUpdateTrackOnMarkRead.get()
         if (autoTrackState == AutoTrackState.NEVER) return emptyList()
-        val chapterNumbers = trackedNumbers(chapters)
-
         val refreshFailed = refresh(entryId).mapNotNull { (tracker, e) -> tracker?.let { it to e } }
         refreshFailed.forEach { (tracker, e) ->
             logcat(LogPriority.ERROR, e) { "Failed to refresh track data entryId=$entryId for ${tracker.id}" }
         }
 
-        val furthestRead = chapterNumbers.max()
-        // Only a tracker the push can reach counts as behind, as the push kernels skip a logged-out one.
-        val reachable = trackerManager.loggedInTrackers().mapTo(HashSet()) { it.id }
-        if (lastReadPerTracker(entryId).none { (tracker, last) -> tracker in reachable && furthestRead > last }) {
-            return refreshFailed
-        }
+        // A source can have an exact number even when the trunk cannot map this release.
+        val furthest = trackedNumbers(chapters).filter { it.isFinite() && it > 0 }.maxOrNull() ?: -1.0
+        return refreshFailed + pushProgress(entryId, furthest, chapters) { targets ->
+            autoTrackState != AutoTrackState.ASK || confirm(targets)
+        }.failed
+    }
 
-        if (autoTrackState == AutoTrackState.ASK) {
-            val result = snackbarHostState.showSnackbar(
-                message = context.stringResource(MR.strings.confirm_tracker_update, furthestRead.toInt()),
-                actionLabel = context.stringResource(MR.strings.action_ok),
-                duration = SnackbarDuration.Short,
-                withDismissAction = true,
-            )
-            if (result != SnackbarResult.ActionPerformed) return refreshFailed
+    private suspend fun confirm(targets: List<Pair<Tracker, Double>>): Boolean {
+        val byChapter = targets.groupBy({ it.second }, { it.first })
+        val only = byChapter.keys.singleOrNull()
+        val message = if (only != null && only.toInt().toDouble() == only) {
+            context.stringResource(MR.strings.confirm_tracker_update, only.toInt())
+        } else {
+            val labels = byChapter.entries.joinToString { (number, services) ->
+                val exact = number.toBigDecimal().stripTrailingZeros().toPlainString()
+                if (only != null) exact else "$exact (${services.joinToString { it.name }})"
+            }
+            context.stringResource(MR.strings.confirm_tracker_update_exact, labels)
         }
-        return refreshFailed + pushProgress(entryId, furthestRead, chapters).failed
+        return snackbarHostState.showSnackbar(
+            message = message,
+            actionLabel = context.stringResource(MR.strings.action_ok),
+            duration = SnackbarDuration.Short,
+            withDismissAction = true,
+        ) == SnackbarResult.ActionPerformed
     }
 
     // Upstream toasts "updated" after an Always push and each refresh failure on its own. Here a push that

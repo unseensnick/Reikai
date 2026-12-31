@@ -1,3 +1,156 @@
--- A sheet is read by its entry, which the dropped entry-key indexes led with.
-CREATE INDEX manga_character_entry_index ON manga_character(manga_id);
-CREATE INDEX novel_character_entry_index ON novel_character(novel_id);
+-- The details an extension gives under API 1.7 (mihon f8d0357e2), added as columns so no table is rebuilt
+ALTER TABLE manga ADD COLUMN remote_alt_titles TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE manga ADD COLUMN remote_banner TEXT;
+ALTER TABLE manga ADD COLUMN remote_language TEXT;
+ALTER TABLE manga ADD COLUMN remote_original_language TEXT;
+ALTER TABLE manga ADD COLUMN remote_content_rating INTEGER;
+ALTER TABLE manga ADD COLUMN remote_rating TEXT;
+ALTER TABLE manga ADD COLUMN remote_reading_mode INTEGER;
+ALTER TABLE manga ADD COLUMN remote_external_links TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE manga ADD COLUMN remote_extra_info TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE manga ADD COLUMN remote_trackers TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE manga ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+
+ALTER TABLE novels ADD COLUMN remote_alt_titles TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN remote_banner TEXT;
+ALTER TABLE novels ADD COLUMN remote_language TEXT;
+ALTER TABLE novels ADD COLUMN remote_original_language TEXT;
+ALTER TABLE novels ADD COLUMN remote_content_rating INTEGER;
+ALTER TABLE novels ADD COLUMN remote_rating TEXT;
+ALTER TABLE novels ADD COLUMN remote_reading_mode INTEGER;
+ALTER TABLE novels ADD COLUMN remote_external_links TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN remote_extra_info TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN remote_trackers TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE novels ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+
+-- A chapter's volume, exact number and language already have a place among its release's facts
+ALTER TABLE chapter ADD COLUMN remote_content_access INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chapter ADD COLUMN remote_unlock_at INTEGER;
+ALTER TABLE chapter ADD COLUMN remote_note TEXT;
+ALTER TABLE chapter ADD COLUMN remote_thumbnail TEXT;
+ALTER TABLE chapter ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE chapter ADD COLUMN remote_has_music INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE novel_chapters ADD COLUMN remote_content_access INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE novel_chapters ADD COLUMN remote_unlock_at INTEGER;
+ALTER TABLE novel_chapters ADD COLUMN remote_note TEXT;
+ALTER TABLE novel_chapters ADD COLUMN remote_thumbnail TEXT;
+ALTER TABLE novel_chapters ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE novel_chapters ADD COLUMN remote_has_music INTEGER NOT NULL DEFAULT 0;
+
+-- The Updates feeds say whether a chapter is locked
+DROP VIEW updatesView;
+DROP VIEW novelUpdatesView;
+
+CREATE VIEW updatesView AS
+SELECT
+    manga.id AS mangaId,
+    manga.remote_title AS mangaTitle,
+    chapter.id AS chapterId,
+    chapter.remote_name AS chapterName,
+    chapter.remote_scanlator AS scanlator,
+    chapter.remote_url AS chapterUrl,
+    chapter.user_read AS read,
+    chapter.user_bookmark AS bookmark,
+    chapter.user_last_page_read AS lastPageRead,
+    chapter.page_count AS pageCount,
+    manga.source_id AS sourceId,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.remote_cover AS thumbnailUrl,
+    manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_date_upload AS dateUpload,
+    chapter.state_date_fetch AS dateFetch,
+    chapter.remote_content_access AS contentAccess,
+    chapter.remote_unlock_at AS unlockAt,
+    ES.excludedScanlator
+FROM manga JOIN chapter
+ON manga.id = chapter.manga_id
+LEFT JOIN excludedChapterView ES ON ES.id = chapter.id
+WHERE user_favorite_at IS NOT NULL
+AND chapter.unavailable_at IS NULL
+AND state_date_fetch > user_favorite_at
+AND NOT EXISTS (SELECT 1 FROM library_hidden_manga WHERE library_hidden_manga.manga_id = manga.id)
+ORDER BY state_date_fetch DESC;
+
+CREATE VIEW novelUpdatesView AS
+SELECT
+    novels._id AS novelId,
+    novels.title AS novelTitle,
+    novel_chapters._id AS chapterId,
+    novel_chapters.name AS chapterName,
+    novel_chapters.url AS chapterUrl,
+    novel_chapters.read,
+    novel_chapters.bookmark,
+    novel_chapters.last_text_progress AS lastTextProgress,
+    novels.source,
+    novels.favorite_at IS NOT NULL AS favorite,
+    novels.thumbnail_url AS thumbnailUrl,
+    novels.cover_last_modified AS coverLastModified,
+    novel_chapters.date_fetch AS dateFetch,
+    novels.url AS novelUrl,
+    novel_chapters.remote_content_access AS contentAccess,
+    novel_chapters.remote_unlock_at AS unlockAt
+FROM novels JOIN novel_chapters
+ON novels._id = novel_chapters.novel_id
+WHERE novels.favorite_at IS NOT NULL
+AND novel_chapters.unavailable_at IS NULL
+AND novel_chapters.date_fetch > novels.favorite_at
+-- A series hidden from the library is left out of Updates too, as the manga view leaves it out
+AND NOT EXISTS (SELECT 1 FROM library_hidden_novel WHERE library_hidden_novel.novel_id = novels._id)
+ORDER BY novel_chapters.date_fetch DESC;
+
+-- A chapter's language can be hidden as a group is
+DROP VIEW excludedChapterView;
+DROP VIEW availableScanlatorView;
+DROP VIEW novelExcludedChapterView;
+DROP VIEW novelAvailableScanlatorView;
+
+CREATE VIEW availableScanlatorView AS
+SELECT DISTINCT manga_id, scanlator
+FROM chapterScanlatorView
+UNION
+SELECT DISTINCT C.manga_id, coalesce('lang:' || F.language, '')
+FROM chapter C JOIN manga_release_facts F ON F.chapter_id = C.id
+WHERE C.unavailable_at IS NULL AND F.language IS NOT NULL;
+
+CREATE VIEW excludedChapterView AS
+SELECT C.id AS id, coalesce(C.remote_scanlator, '') AS excludedScanlator
+FROM chapter C
+WHERE CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id)
+THEN EXISTS (
+    SELECT 1 FROM manga_release_facts F
+    JOIN excluded_scanlator ES ON ES.manga_id = C.manga_id AND ES.scanlator = 'lang:' || F.language
+    WHERE F.chapter_id = C.id
+) OR NOT EXISTS (
+    SELECT 1 FROM chapterScanlatorView S
+    WHERE S.chapterId = C.id
+    AND NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator ES
+        WHERE ES.manga_id = C.manga_id AND ES.scanlator = S.scanlator
+    )
+) ELSE 0 END;
+
+CREATE VIEW novelAvailableScanlatorView AS
+SELECT DISTINCT novel_id, scanlator
+FROM novelChapterScanlatorView
+UNION
+SELECT DISTINCT C.novel_id, coalesce('lang:' || F.language, '')
+FROM novel_chapters C JOIN novel_release_facts F ON F.chapter_id = C._id
+WHERE C.unavailable_at IS NULL AND F.language IS NOT NULL;
+
+CREATE VIEW novelExcludedChapterView AS
+SELECT C._id AS id, coalesce(C.scanlator, '') AS excludedScanlator
+FROM novel_chapters C
+WHERE CASE WHEN EXISTS (SELECT 1 FROM novel_excluded_scanlator ES WHERE ES.novel_id = C.novel_id)
+THEN EXISTS (
+    SELECT 1 FROM novel_release_facts F
+    JOIN novel_excluded_scanlator ES ON ES.novel_id = C.novel_id AND ES.scanlator = 'lang:' || F.language
+    WHERE F.chapter_id = C._id
+) OR NOT EXISTS (
+    SELECT 1 FROM novelChapterScanlatorView S
+    WHERE S.chapterId = C._id
+    AND NOT EXISTS (
+        SELECT 1 FROM novel_excluded_scanlator ES
+        WHERE ES.novel_id = C.novel_id AND ES.scanlator = S.scanlator
+    )
+) ELSE 0 END;

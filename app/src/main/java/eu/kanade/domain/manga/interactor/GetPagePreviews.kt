@@ -8,12 +8,14 @@ import eu.kanade.tachiyomi.data.cache.PagePreviewCache
 import eu.kanade.tachiyomi.source.PagePreviewSource
 import eu.kanade.tachiyomi.source.Source
 import exh.source.getMainSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.take
+import reikai.util.endsCaller
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -57,6 +59,8 @@ class GetPagePreviews(
         return try {
             val pagePreviews = try {
                 pagePreviewCache.getPageListFromCache(manga, chapterIds, page)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 source.getPagePreviewList(manga.toSManga(), chapters.map { it.toSChapter() }, page).also {
                     pagePreviewCache.putPageListToCache(manga, chapterIds, it)
@@ -70,6 +74,10 @@ class GetPagePreviews(
                 pagePreviews.pagePreviewPages,
             )
         } catch (e: Exception) {
+            if (e.endsCaller()) throw e
+            Result.Error(e)
+        } catch (e: LinkageError) {
+            // An extension built against a missing class can still load until it requests previews.
             Result.Error(e)
         }
     }

@@ -33,6 +33,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.MoreVert
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LocalPagerSwipeSetter
+import tachiyomi.presentation.core.components.LocalSheetOpened
 import tachiyomi.presentation.core.components.material.TabText
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -52,11 +53,13 @@ fun TabbedDialog(
     tabIcons: List<ImageVector>? = null,
     // RK: tabs that would each get less than a tap's width scroll instead of squeezing.
     scrollableTabs: Boolean = false,
+    dimmed: Boolean = true, // RK
     content: @Composable (Int) -> Unit,
 ) {
     AdaptiveSheet(
         modifier = modifier,
         onDismissRequest = onDismissRequest,
+        dimmed = dimmed, // RK
     ) {
         val scope = rememberCoroutineScope()
 
@@ -108,7 +111,7 @@ fun TabbedDialog(
             var pagerSwipeEnabled by remember { mutableStateOf(true) }
             CompositionLocalProvider(LocalPagerSwipeSetter provides { enabled -> pagerSwipeEnabled = enabled }) {
                 HorizontalPager(
-                    modifier = Modifier.animateContentSize(),
+                    modifier = if (LocalSheetOpened.current) Modifier.animateContentSize() else Modifier,
                     state = pagerState,
                     verticalAlignment = Alignment.Top,
                     userScrollEnabled = pagerSwipeEnabled,

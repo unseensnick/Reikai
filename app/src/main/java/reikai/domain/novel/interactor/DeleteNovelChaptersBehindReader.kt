@@ -15,6 +15,7 @@ import reikai.domain.reader.chapterToDeleteBehind
 import reikai.domain.reader.duplicatesOfRead
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadPendingDeleter
+import reikai.novel.download.deletionFingerprint
 import tachiyomi.domain.library.service.LibraryPreferences
 
 /**
@@ -68,10 +69,13 @@ class DeleteNovelChaptersBehindReader(
 
     /** Deletes what [await] queued. The host calls it on leaving the reader. */
     suspend fun deletePending() {
-        val ids = pendingDeleter.takePendingChapterIds()
-        if (ids.isEmpty()) return
+        val pending = pendingDeleter.takePendingChapters()
+        if (pending.isEmpty()) return
         // As stored now, by the rule await queued them by: one may since be bookmarked, unread or not saved as read
-        val removable = removableDownloads(ids.mapNotNull { chapterRepository.getById(it) }.filter { it.read })
+        val unchanged = pending.mapNotNull { (id, fingerprint) ->
+            chapterRepository.getById(id)?.takeIf { it.read && it.deletionFingerprint() == fingerprint }
+        }
+        val removable = removableDownloads(unchanged)
         if (removable.isNotEmpty()) downloadManager().deleteChapters(removable)
     }
 }
@@ -100,5 +104,6 @@ internal suspend fun NovelChapterRepository.duplicatesOfFinished(
         originOf = { it.scanlator },
         ownerOf = { it.novelId },
         markOf = { marks[it.novelId]?.get(it.url) },
+        matchOf = { it.match },
     ).filterNot { incognito.of(it.novelId) }
 }

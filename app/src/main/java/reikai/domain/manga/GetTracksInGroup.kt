@@ -4,6 +4,8 @@ import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.Flow
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.track.GroupTrackReader
+import reikai.domain.track.ServerTracks
+import reikai.domain.track.canonicalTracksPerTracker
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
 
@@ -17,6 +19,7 @@ class GetTracksInGroup(
     preferences: ReikaiLibraryPreferences,
     private val getTracks: GetTracks,
     mergeManager: MangaMergeManager,
+    private val serverTracks: ServerTracks,
 ) {
 
     private val reader = GroupTrackReader(
@@ -29,7 +32,13 @@ class GetTracksInGroup(
         lastChapterRead = Track::lastChapterRead,
     )
 
-    suspend fun await(mangaId: Long): List<Track> = reader.await(mangaId)
+    /** One row per tracker, but a server's own on every source of its, as each counts its source alone. */
+    suspend fun await(mangaId: Long): List<Track> {
+        val rows = groupIds(mangaId).flatMap { getTracks.await(it) }.map { it to serverTracks.isOnItsSource(it) }
+        val shared = rows.filter { it.second == null }.map { it.first }
+        return canonicalTracksPerTracker(shared, Track::trackerId, Track::lastChapterRead) +
+            rows.filter { it.second == true }.map { it.first }
+    }
 
     suspend fun awaitOne(id: Long): Track? = getTracks.awaitOne(id)
 

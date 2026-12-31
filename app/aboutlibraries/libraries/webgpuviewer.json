@@ -1,0 +1,8 @@
+{
+  "uniqueId": "ca.mpreg:webgpuviewer",
+  "name": "webgpuviewer",
+  "description": "webgpuviewer, from Reikai's fork",
+  "website": "https://github.com/unseensnick/webgpuviewer",
+  "developers": [{ "name": "w" }],
+  "licenses": ["MIT"]
+}

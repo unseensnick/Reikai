@@ -32,6 +32,7 @@ import reikai.domain.track.novelTrackingQueue
 import reikai.domain.track.ownChapterNumbers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.track.model.TrackDate
 import java.io.IOException
 import kotlin.time.Instant
 
@@ -216,6 +217,7 @@ class NovelChapterFinishTest {
             every { id } returns 3L
             every { isLoggedIn } returns true
             every { supportsReadingDates } returns false
+            every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
             coEvery { refresh(any()) } answers { firstArg() }
             coEvery { update(any(), any()) } throws HttpException(429)
         }

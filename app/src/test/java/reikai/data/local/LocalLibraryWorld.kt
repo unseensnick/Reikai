@@ -33,6 +33,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import nl.adaptivity.xmlutil.serialization.XML
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.restoredOwners
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
@@ -47,7 +48,6 @@ import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
-import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
@@ -63,7 +63,7 @@ import reikai.domain.local.localGroupKey
 import reikai.domain.local.localGroupUnit
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
-import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.domain.translate.carryTranslation
 import reikai.domain.translate.noTranslationBackup
 import reikai.presentation.browse.AddOutcome
@@ -332,6 +332,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         )
         val organizer = LocalOrganizer(context, journal, chapterMoves, locks, retryScope)
         val combine = CombineLocalVolumes(
+            recoveryPurge = FakeRecoveryPurge(),
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
@@ -1023,17 +1024,14 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             chapterRepository = app.chapterRepository,
             trackRepository = mockk(),
             categoryRepository = mockk(),
-            historyRepository = mockk(),
+            releases = ReleaseBackupStore(database),
             mangaMetadataRepository = mockk { coEvery { getMetadataById(any()) } returns null },
             customMangaInfoRepository = mockk(),
             getFavorites = mockk(),
             getManga = mockk(),
             mergeGroupRepository = mockk(),
-            chapterNumberOverrides = NoChapterNumberOverrides,
-            copyMarks = InMemoryChapterCopyMarks(),
             localVolumes = app.volumes,
             volumePicks = app.volumePicks,
-            readingLog = NoReadingLog,
             tombstones = app.tombstoneRepository,
         )
         // The series' own fields, then its chapters, as every backup writes them.

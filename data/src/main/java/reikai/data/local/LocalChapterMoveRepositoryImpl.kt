@@ -233,11 +233,19 @@ class LocalChapterMoveRepositoryImpl(
         setAddress(type, rename.id, rename.toSeries)
         ownerQueries.renameOwner(rename.toSeries, dbType, rename.fromSeries)
         // A kept state's address follows the rename as a row's does, so a chapter that comes back finds it.
-        val urls = chapterUrls(type, rename.id) + tombstones.byOwner(type, rename.id)
+        val rows = chapterUrls(type, rename.id).toSet()
+        val urls = rows + tombstones.byOwner(type, rename.id)
         // A chapter whose own address stays still moves when its series' does, since its translation is kept by both
-        val moves = urls.distinct()
+        val moves = urls
             .map { MovedChapter(rename.id, rename.fromSeries, it, rename.id, rename.toSeries, movedUrl(it)) }
             .filter { it.fromUrl != it.toUrl || it.fromSeries != it.toSeries }
+        // Two listed chapters must not meet at one address, even if the storage provider sees no collision. One landing
+        // on a removed chapter's address takes its kept state in the settle below, as a file coming back there does.
+        val targets = hashSetOf<String>()
+        val listed = moves.filter { it.fromUrl in rows }
+        check(listed.all { targets.add(it.toUrl) && (it.fromUrl == it.toUrl || it.toUrl !in rows) }) {
+            "Another chapter is already at the destination"
+        }
         moves.forEach { moveChapter(type, moved, it) }
         rename.volumes.forEach { (from, to) ->
             if (to != from) queries.forgetVolume(dbType, rename.fromSeries, to)
@@ -282,6 +290,21 @@ class LocalChapterMoveRepositoryImpl(
         if (arriving != null && database.localChapterId(type, toOwner, toUrl) != null) {
             // Both series hold a row here, so the arriving one becomes a kept state that the settle folds on.
             tombstones.capturing(type, fromOwner, listOf(arriving), emptyList()) { deleteChapter(type, arriving) }
+        } else if (arriving != null) {
+            // A missing destination owns its decisions even at lower revisions. Keeping the
+            // arriving key would let a later backup compare revisions of unrelated releases.
+            when (type) {
+                StoredType.NOVELS -> {
+                    queries.yieldNovelKey(arriving, toOwner, toUrl)
+                    queries.yieldNovelDecisions(arriving, toOwner, toUrl)
+                    queries.adoptNovelMoveKey(arriving, toOwner, toUrl)
+                }
+                StoredType.MANGA -> {
+                    queries.yieldMangaKey(arriving, toOwner, toUrl)
+                    queries.yieldMangaDecisions(arriving, toOwner, toUrl)
+                    queries.adoptMangaMoveKey(arriving, toOwner, toUrl)
+                }
+            }
         }
         when (type) {
             StoredType.NOVELS -> {

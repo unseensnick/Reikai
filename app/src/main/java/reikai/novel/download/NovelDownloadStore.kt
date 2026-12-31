@@ -7,6 +7,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import mihon.core.migration.Migrator
+import reikai.data.recovery.DatabaseRecovery
 import reikai.domain.download.QueuedChapter
 import reikai.domain.novel.NovelChapterRepository
 
@@ -21,7 +22,10 @@ class NovelDownloadStore(
     private val chapterRepo: NovelChapterRepository,
 ) {
 
-    private val preferences by lazy { context.getSharedPreferences("active_novel_downloads", Context.MODE_PRIVATE) }
+    // Chapter ids from an earlier database cannot authorize a download or deletion.
+    private val preferences by lazy {
+        context.getSharedPreferences(DatabaseRecovery.queueStore("active_novel_downloads"), Context.MODE_PRIVATE)
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 

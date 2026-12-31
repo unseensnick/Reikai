@@ -61,7 +61,16 @@ readAt,
 readDuration
 FROM historyView
 WHERE historyView.readAt IS NOT NULL
-AND maxReadAtChapterId = historyView.chapterId
+-- RK: only look past the indexed maximum when its chapter has gone unavailable.
+AND historyView.chapterId = CASE WHEN EXISTS (
+    SELECT 1 FROM chapter C
+    WHERE C.id = historyView.maxReadAtChapterId AND C.unavailable_at IS NOT NULL
+) THEN (
+    SELECT H.chapter_id FROM history H
+    JOIN chapter C ON C.id = H.chapter_id
+    WHERE H.manga_id = historyView.mangaId AND C.unavailable_at IS NULL AND H.read_at IS NOT NULL
+    ORDER BY H.read_at DESC, H.id LIMIT 1
+) ELSE historyView.maxReadAtChapterId END
 AND lower(historyView.title) LIKE ('%' || :query || '%')
 -- RK --> the recents category filter covers history too, so this carries the same include/exclude
 -- blocks as updatesView, sentinel id 0 for uncategorized. Upstream has no filter on this query.
@@ -122,5 +131,6 @@ ON manga.id = history.manga_id
 JOIN chapter
 ON chapter.id = history.chapter_id
 WHERE history.read_at IS NOT NULL
+AND chapter.unavailable_at IS NULL -- RK
 ORDER BY history.read_at DESC
 LIMIT 1;

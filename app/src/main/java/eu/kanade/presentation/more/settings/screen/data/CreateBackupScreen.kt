@@ -11,12 +11,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.CreationExtras
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.binding
-import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.WarningBanner
@@ -122,13 +127,28 @@ private fun Options(
     }
 }
 
-@Inject
-@ViewModelKey
-@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
-class CreateBackupViewModel : ViewModel() {
+// RK: assisted for the SavedStateHandle that keeps the options, as Android can close the app behind the file picker
+@AssistedInject
+class CreateBackupViewModel(
+    @Assisted private val savedState: SavedStateHandle, // RK
+) : ViewModel() {
+
+    // RK -->
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(CreateBackupViewModel::class)
+    @ContributesIntoMap(AppScope::class)
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): CreateBackupViewModel = create(extras.createSavedStateHandle())
+
+        fun create(@Assisted savedState: SavedStateHandle): CreateBackupViewModel
+    }
+    // RK <--
 
     val state: StateFlow<CreateBackupViewModel.State>
-        field = MutableStateFlow<CreateBackupViewModel.State>(State())
+        field = MutableStateFlow<CreateBackupViewModel.State>(
+            // RK
+            State(savedState.get<BooleanArray>(OPTIONS)?.let(BackupOptions::fromBooleanArray) ?: BackupOptions()),
+        )
 
     fun toggle(setter: (BackupOptions, Boolean) -> BackupOptions, enabled: Boolean) {
         state.update {
@@ -136,6 +156,7 @@ class CreateBackupViewModel : ViewModel() {
                 options = setter(it.options, enabled),
             )
         }
+        savedState[OPTIONS] = state.value.options.asBooleanArray() // RK
     }
 
     fun createBackup(context: Context, uri: Uri) {
@@ -146,4 +167,9 @@ class CreateBackupViewModel : ViewModel() {
     data class State(
         val options: BackupOptions = BackupOptions(),
     )
+
+    // RK
+    private companion object {
+        const val OPTIONS = "options"
+    }
 }

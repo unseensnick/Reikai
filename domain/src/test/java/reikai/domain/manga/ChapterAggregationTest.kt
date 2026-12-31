@@ -3,13 +3,97 @@ package reikai.domain.manga
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.MergedChapters
 import tachiyomi.domain.chapter.model.Chapter
 
 class ChapterAggregationTest {
 
+    @Test
+    fun `unrelated titles cannot match just because the list inferred the same number`() {
+        val first = chapter(1, 6.0).copy(name = "Epilogue")
+        val other = chapter(2, 6.0).copy(name = "Illustrations")
+        ChapterAggregation.merge(mapOf(1L to listOf(first), 2L to listOf(other))).chapters.size shouldBe 2
+    }
+
     private var nextId = 1L
+
+    @Test
+    fun `a numbered subtitle cannot consume a bare chapter when its source lists two installments`() {
+        val first = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (1)")
+        val second = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (2)")
+        val bare = chapter(2, 512.0).copy(name = "Chapter 512")
+        val sources = mapOf(1L to listOf(first, second), 2L to listOf(bare))
+        ChapterAggregation.merge(sources).chapters.size shouldBe 3
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Том 1. Глава 5,Глава 5,5",
+        "[S2] Ep. 5 (ch. 85),Chapter 85,85",
+        "Chapter 45: Bonus Stage,Chapter 45,45",
+        "Chapter 45 A Special Day,Chapter 45,45",
+        "Chapter 512 The Fight (2),Chapter 512,512",
+        "Chapter 512: The Fight (2),Chapter 512,512",
+    )
+    fun `a single release can name its chapter in several ways`(title: String, bare: String, number: Double) {
+        val sources = mapOf(
+            1L to listOf(chapter(1, number).copy(name = title)),
+            2L to listOf(chapter(2, number).copy(name = bare)),
+        )
+        ChapterAggregation.merge(sources).chapters.size shouldBe 1
+    }
+
+    @Test
+    fun `words and dates in the subtitle do not split the chapter`() {
+        for (title in listOf("Chapter 12: A Special Day", "Chapter 12 - 100 Days Later")) {
+            val sources = mapOf(
+                1L to listOf(chapter(1, 12.0).copy(name = title)),
+                2L to listOf(chapter(2, 12.0).copy(name = "Chapter 12")),
+            )
+            ChapterAggregation.merge(sources).chapters.size shouldBe 1
+        }
+    }
+
+    @Test
+    fun `priority cannot attach a bare chapter to either of two numbered subtitles`() {
+        val first = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (1)")
+        val second = chapter(2, 512.0).copy(name = "Chapter 512: The Fight (2)")
+        assertThreeRows(first, second, chapter(3, 512.0))
+    }
+
+    @Test
+    fun `an unknown folder cannot attach to either volume by source priority`() {
+        val first = chapter(1, 5.0).copy(name = "01 - Ch. 5")
+        val second = chapter(2, 5.0).copy(name = "02 - Ch. 5")
+        val bare = chapter(3, 5.0)
+        assertThreeRows(first, second, bare)
+    }
+
+    @Test
+    fun `confirmed parts use their shared number for conflicts even when the sources count differently`() {
+        val part = ChapterMatch(coverage = "5:5:1:2")
+        val first = chapter(1, 5.1).copy(match = part.copy(volume = "1"))
+        val second = chapter(2, 5.2).copy(match = part.copy(volume = "2"))
+        val bare = chapter(3, 5.0).copy(match = part)
+        assertThreeRows(first, second, bare)
+        val other = chapter(2, -1.0).copy(match = part.copy(coverage = "5:5:2:2"))
+        ChapterAggregation.merge(mapOf(1L to listOf(first), 2L to listOf(other))).chapters.size shouldBe 2
+    }
+
+    private fun assertThreeRows(vararg releases: Chapter) {
+        val sources = releases.groupBy { it.mangaId }
+        for (first in sources.keys) {
+            val rest = sources.keys - first
+            for (order in listOf(rest.toList(), rest.reversed())) {
+                val ranking = listOf(first) + order
+                ChapterAggregation.merge(sources, memberRanking = ranking).chapters.size shouldBe 3
+            }
+        }
+    }
 
     private fun chapter(mangaId: Long, number: Double, scanlator: String? = null): Chapter =
         Chapter.create().copy(
@@ -249,6 +333,19 @@ class ChapterAggregationTest {
     }
 
     @Test
+    fun `a hand join wins even when too many copies share the number`() {
+        val first = List(128) { chapter(1L, 5.0) }
+        val other = listOf(chapter(2L, 5.0))
+        val same = CopyMark.Group(1L)
+        val result = merged(first, other, marks = mapOf(first.last() to same, other.single() to same))
+
+        result.chapters.size shouldBe 128
+        result.units.size shouldBe 129
+        result.units.filter { it.chapterId in setOf(first.last().id, other.single().id) }
+            .map { it.unit }.distinct().size shouldBe 1
+    }
+
+    @Test
     fun `a side story counted beside the chapters has its own row`() {
         val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.0))
         val other = listOf(chapter(2L, 1.0), chapter(2L, 2.0), named(2L, 1.0, "Side Story 1"))
@@ -460,5 +557,28 @@ class ChapterAggregationTest {
         val trunk = listOf(4.0, 3.0, 1.0, 4.0, 3.0, 2.0, 1.0).map { chapter(1L, it) }
 
         merged(trunk, listOf(chapter(2L, 4.0))).chapters.map { it.chapterNumber } shouldBe listOf(4.0, 3.0, 2.0, 1.0)
+    }
+
+    @Test
+    fun `a second season only one source has stays in the list`() {
+        val both = listOf("Episode 1" to 1.0, "Episode 2" to 2.0, "[S2] Episode 1" to 1.0, "[S2] Episode 2" to 2.0)
+        val sources = mapOf(
+            1L to both.take(2).map { (name, number) -> chapter(1, number).copy(name = name) },
+            2L to both.map { (name, number) -> chapter(2, number).copy(name = name) },
+        )
+        for (ranking in listOf(listOf(1L, 2L), listOf(2L, 1L))) {
+            ChapterAggregation.merge(sources, memberRanking = ranking).chapters.map { it.name }.toSet() shouldBe
+                both.map { it.first }.toSet()
+        }
+    }
+
+    @Test
+    fun `one name is one chapter whether or not its source read the part as a decimal`() {
+        val name = "Vol.28 Ch.278 - The Final Chapter, Part 2"
+        val sources = mapOf(
+            1L to listOf(chapter(1, 278.2).copy(name = name)),
+            2L to listOf(chapter(2, 278.0).copy(name = name)),
+        )
+        ChapterAggregation.merge(sources).chapters.size shouldBe 1
     }
 }
