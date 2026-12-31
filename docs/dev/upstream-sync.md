@@ -237,7 +237,6 @@ None of these is held for a decision. They sit below commits already ported from
 
 - mihon 2cf5477dd: Show a thumbnail next to each chapter (needs API 1.7)
 - mihon 2e4a8e036: Fix Kotlin compiler warnings (the sheet is in; the rest needs API 1.7)
-- mihon b4fa1f23c: Translations update from Hosted Weblate
 
 **Above the base, read up to 762f71d4d**
 

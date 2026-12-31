@@ -43,7 +43,6 @@
     <string name="all">Все</string>
     <string name="black_background">Чёрный</string>
     <string name="cache_delete_error">Возникла ошибка при очистке</string>
-    <string name="cache_deleted">Кэш очищен, %1$d файлов удалено</string>
     <string name="chapter_downloading_progress">Загружается (%1$d/%2$d)</string>
     <string name="chapter_error">Ошибка</string>
     <string name="chapter_progress">Страница: %1$d</string>
@@ -289,7 +288,6 @@
     <string name="information_cloudflare_bypass_failure">Не удалось обойти Cloudflare</string>
     <string name="information_webview_outdated">Пожалуйста, обновите WebView для лучшей совместимости</string>
     <string name="channel_new_chapters">Обновления глав</string>
-    <string name="notification_chapters_single_and_more">Глава %1$s и ещё %2$d</string>
     <string name="notification_chapters_multiple">Главы %1$s</string>
     <string name="notification_chapters_single">Глава %1$s</string>
     <string name="pref_category_display">Отображение</string>
@@ -510,7 +508,6 @@
     <string name="download_queue_size_warning">Предупреждение: Большое количество загрузок может привести к замедлению работы источников и/или блокировке %s. Нажмите для подробностей.</string>
     <string name="ext_update_all">Обновить все</string>
     <string name="pref_auto_clear_chapter_cache">Очищать кэш глав при запуске приложения</string>
-    <string name="clear_database_source_item_count">%1$d не библиотечных серий в базе данных</string>
     <string name="database_clean">Нечего очищать</string>
     <string name="extension_api_error">Не удалось получить доступные расширения</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
@@ -898,4 +895,28 @@
     <string name="follow_language">Как на устройстве</string>
     <string name="time_24_hours">24 часа</string>
     <string name="time_12_hours">12 часов</string>
+    <string name="scanlator_unknown_summary">Главы без указания переводчика</string>
+    <string name="ext_unsupported">Не поддерживаемое расширение</string>
+    <string name="ext_confirm_uninstall">Удалить это расширение?</string>
+    <string name="pref_auto_scroll">Авто прокрутка</string>
+    <string name="pref_crop_instead_of_zoom">Обрезать вместо приближения</string>
+    <string name="pref_fast_rendering_only">Отключить плитки</string>
+    <string name="pref_hold_until_final">Показывать все плитки вместе</string>
+    <string name="pref_read_with_volume_keys_summary">Используйте их для перелистывания или прокрутки страниц. В режиме прокрутки кнопки нужно зажимать</string>
+    <string name="pref_image_filters">Фильтры изображений</string>
+    <string name="pref_tile_filters">Фильтры плиток</string>
+    <string name="pref_upscaler">Апскейлер</string>
+    <string name="pref_downscaler">Фильтр понижения качества изображений</string>
+    <string name="action_choose_shader">Выбрать шейдер</string>
+    <string name="pref_disable_double_tap_gestures">Отключить действия по двойным нажатиям</string>
+    <string name="action_add_shader">Добавить шейдер</string>
+    <string name="image_filter_invalid">Невозможно добавить шейдер</string>
+    <string name="shader_parameters">Параметры</string>
+    <string name="shader_param_range">От %1$s до %2$s, по умолчанию %3$s</string>
+    <string name="shader_param_default">По умолчанию %1$s</string>
+    <string name="missing_storage_permission">Нет разрешения на доступ к хранилищу</string>
+    <string name="pref_redact_sensitive_headers">Редактировать чувствительные заголовки</string>
+    <string name="pref_redact_sensitive_headers_summary">Удаляет некоторые конфиденциальные данные в логах. Не отключайте этот параметр, если вы делитесь логами с другими пользователями.</string>
+    <string name="download_cbz_create_error">Невозможно создать CBZ файл</string>
+    <string name="no_app_found">Не обнаружено приложения, способного это открыть</string>
 </resources>

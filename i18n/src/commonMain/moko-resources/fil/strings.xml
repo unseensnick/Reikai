@@ -248,7 +248,6 @@
     <string name="notification_first_add_to_library">Maaaring ilagay ang entry sa iyong library bago ito gawin</string>
     <string name="notification_cover_update_failed">Bigong ma-update ang pabalat</string>
     <string name="notification_chapters_multiple">Mga kabanata %1$s</string>
-    <string name="notification_chapters_single_and_more">Kabanata %1$s at karagdagang %2$d iba pa</string>
     <string name="notification_chapters_single">Kabanata %1$s</string>
     <string name="notification_new_chapters">May mga bagong kabanata</string>
     <string name="download_insufficient_space">Di ma-download ang mga kabanata dahil sa mababang espasyo sa storage</string>
@@ -357,7 +356,6 @@
     <string name="pref_clear_database_summary">Burahin ang kasaysasan sa mga entry na hindi naka-save sa iyong aklatan</string>
     <string name="pref_clear_database">Linisin ang database</string>
     <string name="cache_delete_error">Nagka-error habang nililinis</string>
-    <string name="cache_deleted">Nalinisan na ang cache, natanggal ang %1$d na file</string>
     <string name="used_cache">Nagamit: %1$s</string>
     <string name="pref_clear_chapter_cache">Linisin ang cache ng kabanata</string>
     <string name="label_data">Data</string>
@@ -509,7 +507,6 @@
     <string name="update_72hour">Kada 3 araw</string>
     <string name="download_queue_size_warning">Babala: maaaring humantong sa pagbagal at/o pagharang ng mga source sa %s ang maramihang pag-download. I-tap para matuto pa.</string>
     <string name="ext_update_all">I-update lahat</string>
-    <string name="clear_database_source_item_count">%1$d na entry sa database na wala sa aklatan</string>
     <string name="pref_auto_clear_chapter_cache">Linisin ang cache ng kabanata sa paglulunsad ng app</string>
     <string name="database_clean">Walang malilinis</string>
     <string name="extension_api_error">Bigong makuha ng mga available na extension</string>
@@ -899,7 +896,7 @@
     <string name="time_24_hours">24-oras</string>
     <string name="time_12_hours">12-oras</string>
     <string name="ext_confirm_uninstall">I-uninstall ang extension na ito?</string>
-    <string name="pref_auto_scroll">Autoscroll</string>
+    <string name="pref_auto_scroll">Awtomatikong pag-scroll</string>
     <string name="pref_crop_instead_of_zoom">I-crop sa halip na i-zoom</string>
     <string name="pref_fast_rendering_only">Di-paganahin ang mga tile</string>
     <string name="pref_hold_until_final">Ipakita ang lahat ng tile nang magkakasama</string>
@@ -918,4 +915,8 @@
     <string name="pref_redact_sensitive_headers">Itago ang mga sensitibong header</string>
     <string name="pref_redact_sensitive_headers_summary">Itinatago ang ilang sensitibong value sa mga log. Panatilihing naka-on para sa iyong seguridad kapag nagbabahagi ng mga log sa iba.</string>
     <string name="no_app_found">Walang nakitang app para buksan ito</string>
+    <string name="ext_unsupported">Hindi sinusuportahang extension</string>
+    <string name="missing_storage_permission">Hindi naibigay ang mga pahintulot sa storage</string>
+    <string name="scanlator_unknown_summary">Mga kabanata na walang nakalistang scanlator</string>
+    <string name="download_cbz_create_error">Hindi malikha ang CBZ file</string>
 </resources>

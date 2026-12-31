@@ -156,7 +156,6 @@
     <string name="creating_backup">正在创建备份</string>
     <string name="pref_clear_chapter_cache">清除章节缓存</string>
     <string name="used_cache">已使用：%1$s</string>
-    <string name="cache_deleted">已清除缓存，删除了 %1$d 个文件</string>
     <string name="cache_delete_error">清除时发生错误</string>
     <string name="pref_clear_cookies">清除 Cookie</string>
     <string name="cookies_cleared">Cookie 已清除</string>
@@ -293,7 +292,6 @@
     <string name="lock_with_biometrics">应用锁</string>
     <string name="pref_cutout_short">在屏幕刘海区域显示内容</string>
     <string name="notification_chapters_single">第 %1$s 章</string>
-    <string name="notification_chapters_single_and_more">第 %1$s 章及另外 %2$d 章</string>
     <string name="notification_chapters_multiple">第 %1$s 章</string>
     <string name="pref_disable_battery_optimization">关闭电池优化</string>
     <string name="pref_disable_battery_optimization_summary">有助于后台更新书架和备份</string>
@@ -511,7 +509,6 @@
     <string name="ext_update_all">全部更新</string>
     <string name="pref_auto_clear_chapter_cache">启动时清除章节缓存</string>
     <string name="database_clean">无需清理</string>
-    <string name="clear_database_source_item_count">数据库中有 %1$d 部作品未添加到书架</string>
     <string name="extension_api_error">获取插件列表失败</string>
     <string name="privacy_policy">隐私声明</string>
     <string name="pref_update_only_completely_read">跳过有未读章节的作品</string>
