@@ -26,7 +26,8 @@ class ComicInfoDetailsTest {
             ),
         )
         val chapter = Chapter.create().copy(
-            match = ChapterMatch(volume = "3", language = "fr"),
+            name = "Vol.3 Ch.19",
+            match = ChapterMatch(language = "fr"),
             details = ChapterDetails(note = "Side story"),
         )
 

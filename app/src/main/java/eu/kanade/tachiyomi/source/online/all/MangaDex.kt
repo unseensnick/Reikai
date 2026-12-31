@@ -25,6 +25,7 @@ import exh.md.dto.StatisticsMangaDto
 import exh.md.handlers.ApiMangaParser
 import exh.md.handlers.FollowsHandler
 import exh.md.handlers.MangaHandler
+import exh.md.handlers.putDetails
 import exh.md.network.MangaDexLoginHelper
 import exh.md.service.MangaDexAuthService
 import exh.md.service.MangaDexService
@@ -131,7 +132,8 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val updatedManga = if (fetchDetails) {
-            parseToManga(manga, mangaHandler.getMangaDetailsInput(manga))
+            val input = mangaHandler.getMangaDetailsInput(manga)
+            parseToManga(manga, input).also { input.first.data.attributes.putDetails(it, lang) }
         } else {
             manga
         }

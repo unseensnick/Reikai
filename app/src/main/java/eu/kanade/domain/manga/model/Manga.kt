@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
+import reikai.domain.chapter.WrittenLabel
 import reikai.domain.entry.putDetails
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.metadata.comicinfo.ComicInfo
@@ -103,7 +104,8 @@ fun getComicInfo(
         // RK --> what the source tells beyond the older fields (mihon 63a691cc9)
         languageISO = (chapter.match.language ?: manga.details.language)?.let { ComicInfo.LanguageISO(it) },
         notes = chapter.details.note?.let { ComicInfo.Notes(it) },
-        volume = chapter.match.volume?.takeIf { it.toIntOrNull() != null }?.let { ComicInfo.Volume(it) },
+        volume = (chapter.match.volume?.toDoubleOrNull() ?: WrittenLabel(chapter.name).volume)
+            ?.takeIf { it % 1 == 0.0 }?.let { ComicInfo.Volume(it.toInt().toString()) },
         pageCount = pageCount?.let { ComicInfo.PageCount(it.toString()) },
         manga = when (manga.details.preferredReadingMode) {
             PreferredReadingMode.RightToLeft -> ComicInfo.Manga("YesAndRightToLeft")

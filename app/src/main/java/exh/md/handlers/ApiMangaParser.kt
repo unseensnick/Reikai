@@ -2,6 +2,7 @@ package exh.md.handlers
 
 import android.content.Context
 import eu.kanade.tachiyomi.source.model.SManga
+import exh.md.dto.MangaAttributesDto
 import exh.md.dto.MangaDto
 import exh.md.dto.StatisticsMangaDto
 import exh.md.utils.MdConstants
@@ -170,3 +171,33 @@ class ApiMangaParser(
         else -> SManga.UNKNOWN
     }
 }
+
+/**
+ * Puts on [manga] what the site tells beyond the older fields, as its extension does for API 1.7, since this source's
+ * details replace the extension's. Its rating is left out: the info card above the description already shows it.
+ */
+internal fun MangaAttributesDto.putDetails(manga: SManga, lang: String) {
+    manga.altTitles = MdUtil.altTitleEntries(altTitles, lang, originalLanguage).map { it.second }.distinct()
+    manga.originalLanguage = originalLanguage
+    manga.contentRating = when (contentRating) {
+        "safe" -> SManga.ContentRating.Everyone
+        "suggestive" -> SManga.ContentRating.Teen
+        "erotica" -> SManga.ContentRating.Mature
+        "pornographic" -> SManga.ContentRating.Adults
+        else -> null
+    }
+    if (tags.any { it.id == LONG_STRIP_TAG }) manga.readingMode = SManga.ReadingMode.LongStrip
+    val links = links?.asMdMap<String>().orEmpty()
+    manga.trackers = listOfNotNull(
+        links["al"]?.let { SManga.Tracker.AniList to it },
+        links["mal"]?.let { SManga.Tracker.MyAnimeList to it },
+        // A slug for some series, while Kitsu's own id is the number
+        links["kt"]?.takeIf { it.toIntOrNull() != null }?.let { SManga.Tracker.Kitsu to it },
+        // Base 36 in the link, decimal in MangaUpdates' API
+        links["mu"]?.toLongOrNull(36)?.let { SManga.Tracker.MangaUpdates to it.toString() },
+        links["ap"]?.let { SManga.Tracker.AnimePlanet to it },
+        links["nu"]?.let { SManga.Tracker.NovelUpdates to it },
+    ).toMap()
+}
+
+private const val LONG_STRIP_TAG = "3e2b8dae-350e-4ab8-a8ce-016e844b9f0d"
