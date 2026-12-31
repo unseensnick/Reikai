@@ -11,9 +11,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
+import reikai.data.entry.setDetails
 import reikai.data.readInChunks
 import reikai.data.updates.NO_ROW_LIMIT
 import reikai.data.updates.subscribeToWholeDays
+import reikai.domain.entry.SourceDetails
 import reikai.domain.novel.FavoritedNovels
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.LibraryNovel
@@ -166,7 +168,9 @@ class NovelRepositoryImpl(
                 totalPages = novel.totalPages,
                 notes = novel.notes,
                 viewerFlags = novel.viewerFlags,
-            ).awaitAsOneOrNull()
+            ).awaitAsOneOrNull()?.also { id ->
+                if (novel.details != SourceDetails.NONE) database.novelsQueries.setDetails(id, novel.details)
+            }
         }
     } catch (e: Exception) {
         logcat(LogPriority.ERROR, e) { "Failed to insert novel '${novel.url}' (source=${novel.source})" }
@@ -174,27 +178,30 @@ class NovelRepositoryImpl(
     }
 
     override suspend fun update(novel: Novel): Boolean = try {
-        database.novelsQueries.update(
-            source = novel.source,
-            url = novel.url,
-            title = novel.title,
-            author = novel.author,
-            artist = novel.artist,
-            description = novel.description,
-            genre = novel.genre,
-            status = novel.status,
-            thumbnailUrl = novel.thumbnailUrl,
-            favoriteAt = novel.favoriteAt,
-            lastUpdate = novel.lastUpdate,
-            initialized = novel.initialized,
-            chapterFlags = novel.chapterFlags,
-            updateStrategy = novel.updateStrategy,
-            coverLastModified = novel.coverLastModified,
-            totalPages = novel.totalPages,
-            notes = novel.notes,
-            viewerFlags = novel.viewerFlags,
-            novelId = novel.id,
-        )
+        database.transaction {
+            database.novelsQueries.update(
+                source = novel.source,
+                url = novel.url,
+                title = novel.title,
+                author = novel.author,
+                artist = novel.artist,
+                description = novel.description,
+                genre = novel.genre,
+                status = novel.status,
+                thumbnailUrl = novel.thumbnailUrl,
+                favoriteAt = novel.favoriteAt,
+                lastUpdate = novel.lastUpdate,
+                initialized = novel.initialized,
+                chapterFlags = novel.chapterFlags,
+                updateStrategy = novel.updateStrategy,
+                coverLastModified = novel.coverLastModified,
+                totalPages = novel.totalPages,
+                notes = novel.notes,
+                viewerFlags = novel.viewerFlags,
+                novelId = novel.id,
+            )
+            database.novelsQueries.setDetails(novel.id, novel.details)
+        }
         true
     } catch (e: Exception) {
         logcat(LogPriority.ERROR, e) { "Failed to update novel id=${novel.id}" }
@@ -263,5 +270,6 @@ class NovelRepositoryImpl(
             id = id,
         )
         if (isSet(::genre)) database.novelsQueries.setGenre(genre = genre, id = id)
+        details?.let { database.novelsQueries.setDetails(id, it) }
     }
 }

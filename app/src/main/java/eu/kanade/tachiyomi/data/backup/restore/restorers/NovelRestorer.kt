@@ -293,6 +293,7 @@ class NovelRestorer(
             totalPages = details.totalPages,
             initialized = dbNovel.initialized || novel.initialized,
             nextUpdate = dbNovel.nextUpdate ?: novel.nextUpdate,
+            details = details.details.over(if (details === novel) dbNovel.details else novel.details),
         )
     }
 

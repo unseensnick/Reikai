@@ -115,6 +115,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Hide manga chapters with no translation group (from Mihon) and filter novels by group too.** A joint release stays visible until you hide all its groups.
 - **Series now have a character sheet, opened from Characters in the details menu or in the reader.** Each character keeps other names, a description and links to related characters, searchable by any name.
+- **Details, library search and moving a series now use the other titles a source gives (from Mihon).** They join the ones added in Edit info.
+- **Chapter lists on details and in the reader now mark locked chapters and show a chapter's language, note and music when the source gives them (from Mihon).** The rating, counts and links a source gives end the description.
 - **Series can carry alternative titles, added in Edit info and shown under the title on details.** Library search finds a series by any of them, and by a merged series' source titles.
 - **Settings -> Advanced -> Show duplicate chapters the reader skips marks each copy on a series' chapter list.** Tap the count under the chapter header to list only the copies.
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.

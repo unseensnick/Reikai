@@ -136,7 +136,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
             manga
         }
         val updatedChapters = if (fetchChapters) {
-            delegate.getMangaUpdate(manga, chapters, fetchDetails = false, fetchChapters = true).chapters
+            delegate.getMangaUpdate(manga, chapters, fetchDetails = false, fetchChapters = true).chapters()
         } else {
             chapters
         }
@@ -206,7 +206,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
             url = trackingUrl
             title = ""
         }
-        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
     // MDList tracker search. One search call for the hits, then two batched calls (full details +

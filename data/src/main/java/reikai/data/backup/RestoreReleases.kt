@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import reikai.data.MAX_SQL_IDS_PER_QUERY
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapterNameFold
+import reikai.data.entry.storeDetails
 import reikai.data.readInChunks
 import reikai.data.toDbValue
 import reikai.domain.backup.ReleaseActivity
@@ -951,5 +952,5 @@ suspend fun ReleaseBackupStore.retainNovel(chapter: NovelChapter, at: Long): Lon
     database.novel_chaptersQueries.restoreRetained(
         novelId, url, name, read, bookmark, lastTextProgress, chapterNumber, sourceOrder, dateFetch, dateUpload,
         page, scanlator, rawChapterNumber, chapterNameFold(name), scanlators, at,
-    ).awaitAsOne()
+    ).awaitAsOne().also { database.novel_chaptersQueries.storeDetails(it, details, language = null) }
 }

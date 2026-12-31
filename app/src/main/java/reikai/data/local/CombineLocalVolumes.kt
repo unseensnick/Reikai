@@ -1102,7 +1102,7 @@ class CombineLocalVolumes(
             emptyList(),
             fetchDetails = false,
             fetchChapters = true,
-        ).chapters.map { it.url }
+        ).chapters().map { it.url }
     }
 
     private fun failed(result: LocalMoveResult) = LocalVolumeMove(result, { result }, {}, appScope)

@@ -4,6 +4,9 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
 import reikai.domain.chapter.chapterGroups
+import reikai.domain.entry.chapterDetails
+import reikai.domain.entry.namedLanguage
+import reikai.domain.entry.putDetails
 import tachiyomi.domain.chapter.model.Chapter
 
 fun Chapter.toSChapter(): SChapter {
@@ -14,6 +17,7 @@ fun Chapter.toSChapter(): SChapter {
         it.chapter_number = chapterNumber.toFloat()
         it.scanlators = chapterGroups(scanlators, scanlator) // RK: also read old single credits
         it.memo = memo
+        it.putDetails(details, match.language) // RK
     }
 }
 
@@ -27,5 +31,9 @@ fun Chapter.copyFromSChapter(sChapter: SChapter): Chapter {
         scanlator = groups.joinToString().ifEmpty { null }, // RK: keep existing download names
         scanlators = groups, // RK
         memo = sChapter.memo,
+        // RK -->
+        match = match.copy(language = sChapter.namedLanguage ?: match.language),
+        details = sChapter.chapterDetails(),
+        // RK <--
     )
 }

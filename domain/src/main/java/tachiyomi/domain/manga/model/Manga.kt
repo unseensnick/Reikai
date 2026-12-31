@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import mihon.core.common.extensions.EMPTY
+import reikai.domain.entry.SourceDetails // RK
 import tachiyomi.core.common.preference.TriState
 import java.io.ObjectStreamException
 import kotlin.time.Instant
@@ -38,7 +39,22 @@ data class Manga(
     val initialized: Boolean,
     val notes: String,
     val memo: JsonObject,
+    val details: SourceDetails = SourceDetails.NONE, // RK
 ) : JavaSerializable {
+
+    // RK --> read as Mihon's own fields
+    val altTitles get() = details.altTitles
+    val banner get() = details.banner
+    val language get() = details.language
+    val originalLanguage get() = details.originalLanguage
+    val contentRating get() = details.contentRating
+    val rating get() = details.rating
+    val preferredReadingMode get() = details.preferredReadingMode
+    val externalLinks get() = details.externalLinks
+    val extraInfo get() = details.extraInfo
+    val trackers get() = details.trackers
+    val stats get() = details.stats
+    // RK <--
 
     val favorite: Boolean
         get() = favoriteAt != null

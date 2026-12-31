@@ -150,6 +150,8 @@ class SyncChaptersWithSource(
                     sourceOrder = incoming.sourceOrder,
                     dateUpload =
                     incoming.dateUpload ?: dbChapter.dateUpload,
+                    match = dbChapter.match.copy(language = incoming.match.language ?: dbChapter.match.language),
+                    details = incoming.details,
                 )
             } else if (incoming.scanlators.isEmpty() && dbChapter?.scanlator != null) {
                 incoming.copy(scanlator = dbChapter.scanlator, scanlators = dbChapter.scanlators)
@@ -186,6 +188,10 @@ class SyncChaptersWithSource(
                             sourceOrder = chapter.sourceOrder,
                             dateUpload = chapter.dateUpload,
                             memo = chapter.memo,
+                            // RK -->
+                            details = chapter.details,
+                            language = chapter.match.language,
+                            // RK <--
                         ),
                     )
                 }

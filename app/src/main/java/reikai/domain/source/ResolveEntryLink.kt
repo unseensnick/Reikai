@@ -3,8 +3,6 @@ package reikai.domain.source
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.online.ResolvableSource
-import eu.kanade.tachiyomi.source.online.UriType
 import mihon.domain.manga.model.toDomainManga
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.entry.EntryId
@@ -46,21 +44,11 @@ class ResolveEntryLink(
     private suspend fun upstreamHook(query: String): ResolvedEntryLink? {
         // An extension that throws reading the link is a miss, so the later tiers still run
         return runCatchingCancellable {
-            val source = sourceManager.getAll()
-                .filterIsInstance<ResolvableSource>()
-                .firstOrNull { it.getUriType(query) != UriType.Unknown }
-
-            val manga = source?.getManga(query)?.let {
-                networkToLocalManga(it.toDomainManga(source.id))
-            }
-
-            val chapter = if (source?.getUriType(query) == UriType.Chapter && manga != null) {
-                source.getChapter(query)?.let { getChapterFromSChapter(it, manga, source) }
-            } else {
-                null
-            }
-
-            manga?.let { ResolvedEntryLink(EntryId.Manga(it.id), chapter?.id) }
+            val source = sourceManager.getAll().firstOrNull { it.readsLink(query) } ?: return null
+            val linked = source.readLink(query) ?: return null
+            val manga = networkToLocalManga(linked.manga.toDomainManga(source.id))
+            val chapter = linked.chapter?.let { getChapterFromSChapter(it, manga, source) }
+            ResolvedEntryLink(EntryId.Manga(manga.id), chapter?.id)
         }.getOrNull()
     }
 

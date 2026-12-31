@@ -9,3 +9,7 @@ fun seriesAltTitles(main: String, memberTitles: List<String>, stored: List<Strin
     val seen = hashSetOf(main.trim().lowercase())
     return (memberTitles + stored).map { it.trim() }.filter { it.isNotEmpty() && seen.add(it.lowercase()) }
 }
+
+/** Every title these series are known by at their sources: their own ahead of the other ones each source gives. */
+inline fun <T> List<T>.knownTitles(titleOf: (T) -> String, detailsOf: (T) -> SourceDetails): List<String> =
+    map(titleOf) + flatMap { detailsOf(it).altTitles }

@@ -12,17 +12,22 @@ import kotlinx.serialization.json.JsonObject
 import reikai.data.ChapterBatches
 import reikai.data.chapter.mapChapterMatch
 import reikai.data.chapterNameFold
+import reikai.data.entry.mapChapterDetails
+import reikai.data.entry.storeDetails
 import reikai.data.foldCase
 import reikai.data.likeContaining
 import reikai.data.readInChunks
 import reikai.domain.chapter.chapterGroups
+import reikai.domain.entry.ChapterDetails
 import reikai.domain.library.StoredType
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
+import tachiyomi.domain.chapter.model.ChapterStats
 import tachiyomi.domain.chapter.model.ChapterSummary
+import tachiyomi.domain.chapter.model.ChapterThumbnail
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import kotlin.time.Instant
@@ -85,6 +90,11 @@ class ChapterRepositoryImpl(
                     nameFolded = chapterNameFold(chapter.name), // RK: the `chapter:` search's fold
                 )
                     .awaitAsOne()
+                // RK -->
+                if (chapter.details != ChapterDetails.NONE || chapter.match.language != null) {
+                    database.chapterQueries.storeDetails(chapterId, chapter.details, chapter.match.language)
+                }
+                // RK <--
                 chapter.copy(id = chapterId)
             }
             updated.forEach { chapterUpdate ->
@@ -99,6 +109,11 @@ class ChapterRepositoryImpl(
                     id = chapterUpdate.id,
                     remoteMemo = chapterUpdate.memo,
                 )
+                // RK -->
+                chapterUpdate.details?.let {
+                    database.chapterQueries.storeDetails(chapterUpdate.id, it, chapterUpdate.language)
+                }
+                // RK <--
             }
             stored
         }
@@ -225,6 +240,13 @@ class ChapterRepositoryImpl(
         pageCount: Int, // RK: page count column
         remoteScanlators: List<String>, // RK
         // RK -->
+        // Never defaulted: a query leaving them out would read a chapter without its details and say nothing
+        contentAccess: Int,
+        unlockAt: Instant?,
+        note: String?,
+        thumbnail: ChapterThumbnail?,
+        stats: ChapterStats,
+        hasMusic: Boolean,
         exactNumber: String? = null,
         volume: String? = null,
         language: String? = null,
@@ -249,5 +271,6 @@ class ChapterRepositoryImpl(
         memo = remoteMemo,
         pageCount = pageCount, // RK: page count column
         match = mapChapterMatch(exactNumber, volume, language, coverage, readDecision, correction), // RK
+        details = mapChapterDetails(contentAccess, unlockAt, note, thumbnail, stats, hasMusic), // RK
     )
 }

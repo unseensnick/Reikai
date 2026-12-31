@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
+import reikai.domain.entry.putDetails
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.ComicInfoPublishingStatus
@@ -41,12 +42,13 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.artist = artist
     it.author = author
     it.description = description
-    it.genre = genre.orEmpty().joinToString()
+    it.genres = genre.orEmpty()
     it.status = status.toInt()
     it.thumbnail_url = thumbnailUrl
     it.initialized = initialized
     it.update_strategy = updateStrategy // RK: a source that hands this copy back would reset it
     it.memo = memo
+    it.putDetails(details) // RK
 }
 
 fun Manga.hasCustomCover(coverCache: CoverCache): Boolean {

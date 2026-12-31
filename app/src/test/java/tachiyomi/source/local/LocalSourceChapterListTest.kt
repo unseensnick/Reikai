@@ -51,7 +51,7 @@ class LocalSourceChapterListTest {
         emptyList(),
         fetchDetails = false,
         fetchChapters = true,
-    ).chapters.map { it.url }
+    ).chapters().map { it.url }
 
     @Test
     fun `a series folder that is not there fails the refresh instead of listing nothing`() = runTest {

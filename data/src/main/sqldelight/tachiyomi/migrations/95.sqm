@@ -1,0 +1,39 @@
+-- The details an extension gives under API 1.7 (mihon f8d0357e2), added as columns so no table is rebuilt
+ALTER TABLE manga ADD COLUMN remote_alt_titles TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE manga ADD COLUMN remote_banner TEXT;
+ALTER TABLE manga ADD COLUMN remote_language TEXT;
+ALTER TABLE manga ADD COLUMN remote_original_language TEXT;
+ALTER TABLE manga ADD COLUMN remote_content_rating INTEGER;
+ALTER TABLE manga ADD COLUMN remote_rating TEXT;
+ALTER TABLE manga ADD COLUMN remote_reading_mode INTEGER;
+ALTER TABLE manga ADD COLUMN remote_external_links TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE manga ADD COLUMN remote_extra_info TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE manga ADD COLUMN remote_trackers TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE manga ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+
+ALTER TABLE novels ADD COLUMN remote_alt_titles TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN remote_banner TEXT;
+ALTER TABLE novels ADD COLUMN remote_language TEXT;
+ALTER TABLE novels ADD COLUMN remote_original_language TEXT;
+ALTER TABLE novels ADD COLUMN remote_content_rating INTEGER;
+ALTER TABLE novels ADD COLUMN remote_rating TEXT;
+ALTER TABLE novels ADD COLUMN remote_reading_mode INTEGER;
+ALTER TABLE novels ADD COLUMN remote_external_links TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN remote_extra_info TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE novels ADD COLUMN remote_trackers TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE novels ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+
+-- A chapter's volume, exact number and language already have a place among its release's facts
+ALTER TABLE chapter ADD COLUMN remote_content_access INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chapter ADD COLUMN remote_unlock_at INTEGER;
+ALTER TABLE chapter ADD COLUMN remote_note TEXT;
+ALTER TABLE chapter ADD COLUMN remote_thumbnail TEXT;
+ALTER TABLE chapter ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE chapter ADD COLUMN remote_has_music INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE novel_chapters ADD COLUMN remote_content_access INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE novel_chapters ADD COLUMN remote_unlock_at INTEGER;
+ALTER TABLE novel_chapters ADD COLUMN remote_note TEXT;
+ALTER TABLE novel_chapters ADD COLUMN remote_thumbnail TEXT;
+ALTER TABLE novel_chapters ADD COLUMN remote_stats TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE novel_chapters ADD COLUMN remote_has_music INTEGER NOT NULL DEFAULT 0;

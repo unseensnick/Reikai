@@ -74,6 +74,34 @@ class UpdateMangaFromRemoteTest {
         updates.single().author shouldBe "Updated"
     }
 
+    /** Each may send a request of its own on API 1.7. */
+    @Test
+    fun `a refresh asks a source once for the series and once for its chapters`() = runTest {
+        val asked = mutableListOf<String>()
+        val source = mockk<Source> {
+            every { id } returns 7L
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } returns SMangaUpdate(
+                manga = {
+                    asked += "series"
+                    SManga.create().apply { title = "A" }
+                },
+                chapters = {
+                    asked += "chapters"
+                    listOf(SChapter.create().apply { url = "/1" })
+                },
+            )
+        }
+
+        val _ = updateFromRemote(mockk(relaxed = true))(
+            source,
+            Manga.create(),
+            fetchDetails = true,
+            fetchChapters = true,
+        )
+
+        asked.sorted() shouldBe listOf("chapters", "series")
+    }
+
     @Test
     fun `an extension built against a missing app method fails as an Exception callers already handle`() = runTest {
         // An online source, so the lock asks nothing of it and the refresh reaches the extension's call.
@@ -122,7 +150,7 @@ class UpdateMangaFromRemoteTest {
         val manga = SManga.create()
         val fetchDetails = legacy.canFetchDetailsForChapters(skipped)
         val result = legacy.getMangaUpdate(manga, emptyList(), fetchDetails, true)
-        result.chapters.single().url shouldBe "/1"
+        result.chapters().single().url shouldBe "/1"
         val failure = runCatching { legacy.getMangaUpdate(manga, emptyList(), true, true) }.exceptionOrNull()
         failure.shouldBeInstanceOf<IllegalStateException>()
     }

@@ -2,6 +2,7 @@ package reikai.novel.host
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -15,6 +16,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.contentOrNull
 import logcat.LogPriority
+import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.SourceDetails
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -111,6 +114,9 @@ data class ChapterItem(
     val scanlator: String? = null,
     /** The original array, before joining for display and existing per-group translation settings. */
     val scanlators: List<String> = emptyList(),
+    /** Told by an Android extension on API 1.7, never by a plugin's answer. */
+    @Transient val language: String? = null,
+    @Transient val details: ChapterDetails = ChapterDetails.NONE,
 )
 
 // LNReader's ChapterQueries rule for `string | string[]`: an array is `filter(Boolean).join(', ')`. Any
@@ -208,6 +214,8 @@ data class SourceNovel(
      * `parsePage` until it reaches `totalPages`. Mirrors lnreader's `SourceNovel.totalPages`.
      */
     val totalPages: Int = 1,
+    /** Told by an Android extension on API 1.7. Not read from a plugin's answer. */
+    @Transient val details: SourceDetails = SourceDetails.NONE,
 )
 
 /**

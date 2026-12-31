@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupSearchTag
 import eu.kanade.tachiyomi.data.backup.models.BackupSearchTitle
+import eu.kanade.tachiyomi.data.backup.models.putDetails
 import eu.kanade.tachiyomi.data.backup.models.toBackupChapter
 import eu.kanade.tachiyomi.data.backup.models.toBackupTracking
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
@@ -199,4 +200,6 @@ private fun Manga.toBackupManga() =
         initialized = this.initialized,
         memo = this.memo.toByteArray(),
         nextUpdate = this.nextUpdate.toEpochMillisOrZero(),
-    )
+    ).also {
+        it.putDetails(details) /* RK */
+    }

@@ -2,6 +2,7 @@ package reikai.data.novel
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.chapterGroups
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -92,6 +93,7 @@ fun SourceNovel.toNovel(
     totalPages = Novel.heldPages(totalPages.toLong()),
     notes = "",
     viewerFlags = 0L,
+    details = details,
 )
 
 /**
@@ -131,5 +133,7 @@ fun ChapterItem.toNovelChapter(
         page = page.orEmpty(),
         scanlator = if (groups.isEmpty()) null else label ?: groups.joinToString(),
         scanlators = groups,
+        match = ChapterMatch(language = language),
+        details = details,
     )
 }

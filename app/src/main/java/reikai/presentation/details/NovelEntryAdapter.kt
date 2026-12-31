@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import reikai.data.novel.expectedNextUpdate
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.knownTitles
 import reikai.domain.entry.seriesAltTitles
 import reikai.domain.library.StoredType
 import reikai.domain.library.TagAliases
@@ -48,7 +49,7 @@ internal fun NovelChapter.toEntryChapter(
     return EntryChapterListItem.Chapter(
         id = id,
         name = name,
-        subtitle = chapterSubtitle(sourceName, scanlator),
+        subtitle = chapterSubtitle(sourceName, scanlator, details, match.language),
         read = shownRead,
         bookmark = marks.isBookmarked(id, bookmark),
         dateUpload = dateUpload,
@@ -151,9 +152,8 @@ class NovelEntryAdapter(
                     },
                     altTitles = seriesAltTitles(
                         display.title,
-                        altTitleMembers(mergeSources.size, selectedSourceNovelId, groupNovels, displayNovel).map {
-                            it.title
-                        },
+                        altTitleMembers(mergeSources.size, selectedSourceNovelId, groupNovels, displayNovel)
+                            .knownTitles({ it.title }, { it.details }),
                         customInfo?.altTitles.orEmpty(),
                     ),
                 ),
@@ -163,6 +163,7 @@ class NovelEntryAdapter(
                 nextUpdate = intervalNovel.expectedNextUpdate(),
                 isUserIntervalMode = intervalNovel.fetchInterval < 0,
                 description = display.description,
+                sourceFacts = display.details.factsMarkdown(),
                 tags = labelled,
                 notes = display.notes,
                 descriptionDefaultExpanded = model.isFromSource,

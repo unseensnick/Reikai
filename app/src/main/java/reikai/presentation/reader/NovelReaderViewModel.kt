@@ -2192,7 +2192,7 @@ internal fun NovelChapter.toReaderChapterRow(
     return ReaderChapterRow(
         id = id,
         title = chapterRowTitle(name, chapterNumber, numberOnly, words),
-        subtitle = chapterSubtitle(sourceNames[novelId], scanlator),
+        subtitle = chapterSubtitle(sourceNames[novelId], scanlator, details, match.language),
         dateUpload = dateUpload,
         progress = ChapterProgress.Percent(lastTextProgress),
         read = flags.isRead(this),

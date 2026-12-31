@@ -63,6 +63,7 @@ private fun mergeRefreshedNovel(existing: Novel, parsed: Novel, updateTitles: Bo
         // A partial parse reporting 0 never shrinks a known page count.
         totalPages = parsed.totalPages.takeIf { it > 0L } ?: kept.totalPages,
         initialized = true,
+        details = parsed.details.over(kept.details),
     )
 
 private val Novel.sentTitle: String?
@@ -117,6 +118,7 @@ suspend fun storeRefreshedNovel(
             thumbnailUrl = merged.thumbnailUrl
             this.coverLastModified = coverLastModified
             totalPages = merged.totalPages
+            this.details = merged.details
             initialized = true
         },
     )

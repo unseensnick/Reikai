@@ -26,6 +26,8 @@ data class EntryDetailsUiState(
     val descriptionDefaultExpanded: Boolean,
     /** [description] translated, shown in its place; null where none is kept. */
     val translatedDescription: String? = null,
+    /** What the source tells beside its [description] ([factsMarkdown]), which ends with it. */
+    val sourceFacts: String? = null,
 )
 
 /**
@@ -94,7 +96,7 @@ fun LazyListScope.entryInfoItems(
             // Expansion is a layout input as well as a state one: the two-pane layout always opens
             // expanded, since the description has its own pane to fill and nothing to crowd.
             defaultExpandState = isTabletUi || state.descriptionDefaultExpanded,
-            description = state.translatedDescription ?: state.description,
+            description = state.shownDescription(),
             tagsProvider = { state.tags },
             notes = state.notes,
             onTagSearch = onTagSearch,

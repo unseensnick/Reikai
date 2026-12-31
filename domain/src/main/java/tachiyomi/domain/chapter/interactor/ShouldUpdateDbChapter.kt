@@ -13,6 +13,9 @@ class ShouldUpdateDbChapter {
             dbChapter.dateUpload != sourceChapter.dateUpload ||
             dbChapter.chapterNumber != sourceChapter.chapterNumber ||
             dbChapter.sourceOrder != sourceChapter.sourceOrder ||
-            dbChapter.memo != sourceChapter.memo
+            dbChapter.memo != sourceChapter.memo ||
+            // RK: a source that stops naming the language keeps the stored one
+            sourceChapter.details.differsFrom(dbChapter.details) ||
+            sourceChapter.match.language.let { it != null && it != dbChapter.match.language }
     }
 }

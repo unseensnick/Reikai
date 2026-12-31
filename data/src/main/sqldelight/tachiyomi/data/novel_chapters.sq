@@ -1,3 +1,6 @@
+import kotlin.Int;
+import tachiyomi.domain.chapter.model.ChapterThumbnail;
+import tachiyomi.domain.chapter.model.ChapterStats;
 import kotlin.Boolean;
 import kotlin.String;
 import kotlin.collections.List;
@@ -31,6 +34,13 @@ CREATE TABLE novel_chapters(
     -- Keep joint credits separate for filtering while scanlator keeps its existing display spelling.
     scanlators TEXT AS List<String> NOT NULL DEFAULT '[]',
     unavailable_at INTEGER,
+-- what extension API 1.7 tells of a chapter (95.sqm)
+    remote_content_access INTEGER AS Int NOT NULL DEFAULT 0,
+    remote_unlock_at INTEGER AS Instant,
+    remote_note TEXT,
+    remote_thumbnail TEXT AS ChapterThumbnail,
+    remote_stats TEXT AS ChapterStats NOT NULL DEFAULT '{}',
+    remote_has_music INTEGER AS Boolean NOT NULL DEFAULT 0,
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
@@ -47,6 +57,7 @@ getByNovelId:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
     C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM novel_chapters C
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
@@ -64,6 +75,7 @@ getByNovelIds:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
     C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, CASE WHEN C.unavailable_at IS NULL THEN O.number ELSE F.source_number END AS correction
 FROM novel_chapters C
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
@@ -83,7 +95,8 @@ WHERE novel_id IN :owners AND unavailable_at IS NULL;
 getForBackup:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
-    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators
+    C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music
 FROM novel_chapters C
 WHERE C.novel_id IN :novelIds
 ORDER BY C.novel_id, C.source_order;
@@ -101,6 +114,7 @@ getByNovelIdAndPage:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
     C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM novel_chapters C
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
@@ -134,6 +148,7 @@ getById:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
     C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM novel_chapters C
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
@@ -146,6 +161,7 @@ getByUrlAndNovelId:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
     C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM novel_chapters C
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
@@ -199,3 +215,19 @@ restoreRetained:
 INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators, unavailable_at)
 VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded, :scanlators, :unavailableAt)
 RETURNING _id;
+
+-- the details of extension API 1.7, written apart from the older ones
+setDetails:
+UPDATE novel_chapters SET
+    remote_content_access = :remoteContentAccess,
+    remote_unlock_at = :remoteUnlockAt,
+    remote_note = :remoteNote,
+    remote_thumbnail = :remoteThumbnail,
+    remote_stats = :remoteStats,
+    remote_has_music = :remoteHasMusic
+WHERE _id = :id;
+
+-- the language is the one fact matching reads off a refresh
+setLanguage:
+INSERT INTO novel_release_facts(chapter_id, language) VALUES (:id, :language)
+ON CONFLICT(chapter_id) DO UPDATE SET language = excluded.language;

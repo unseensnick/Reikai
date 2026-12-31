@@ -37,10 +37,13 @@ class BackupNovelChapter(
     @ProtoNumber(17) override var language: String? = null,
     // Field 14 already holds the copy mark in novel backups.
     @ProtoNumber(18) override var volume: String? = null,
+    // As BackupChapter carries them (BackupChapterDetailsFields), but on the first number free here.
+    @ProtoNumber(26) override var contentAccess: Int = 0,
     @ProtoNumber(703) override var release: ReleaseInfo? = null,
     // No download flag is carried: the on-disk text file isn't in the backup, so downloaded state is
     // rederived from disk by NovelDownloadCache after restore.
-) : BackupReleaseChapter {
+) : BackupChapterDetailsFields(),
+    BackupReleaseChapter {
     fun toChapterImpl(novelId: Long): NovelChapter {
         val groups = chapterGroups(scanlators, scanlator)
         return NovelChapter(
@@ -66,6 +69,7 @@ class BackupNovelChapter(
             // A page sync reads a stored raw number as the plugin's, so a corrected chapter starts from
             // the source's number, never the user's; others from their stored number, as 63.sqm seeds.
             rawChapterNumber = this@BackupNovelChapter.sourceChapterNumber ?: this@BackupNovelChapter.chapterNumber,
+            details = chapterDetails(),
         )
     }
 }

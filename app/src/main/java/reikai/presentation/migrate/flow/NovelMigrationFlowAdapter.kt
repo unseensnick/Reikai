@@ -178,19 +178,18 @@ class NovelMigrationFlowAdapter(
                 title = novel.title,
                 sourceKey = novel.source,
                 sourceName = sourceDisplayName(novel.source),
-                chapterCount = summary.chapterCount.toInt(),
-                latestChapter = shownLatestChapter(summary.latestChapterNumber),
                 cover = novel.asNovelCover(),
                 payload = MigrationPayload.OfNovel(novel),
                 otherTitles = migrationOtherTitles(
-                    novel.title,
+                    id,
+                    novel,
                     custom,
-                    migrationMemberTitles(id, novel.title, mergeManager.computeRelatedIds(id)) {
-                        novelRepository.getById(it)?.title
-                    },
+                    mergeManager.computeRelatedIds(id),
+                    Novel::title,
+                    Novel::details,
+                    novelRepository::getById,
                 ),
-                hasCustomInfo = custom != null,
-            )
+            ).with(summary, custom)
         }
     }
 

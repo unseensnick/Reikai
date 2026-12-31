@@ -6,6 +6,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toJsonObject
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.manga.model.ContentRating
+import tachiyomi.domain.manga.model.ExternalLink
+import tachiyomi.domain.manga.model.ExtraInfo
+import tachiyomi.domain.manga.model.MangaRating
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaTracker
 import kotlin.time.Instant
 
 object InstantColumnAdapter : ColumnAdapter<Instant, Long> {
@@ -50,4 +58,53 @@ object MemoColumnAdapter : ColumnAdapter<JsonObject, ByteArray> {
 object IntColumnAdapter : ColumnAdapter<Int, Long> {
     override fun decode(databaseValue: Long): Int = databaseValue.toInt()
     override fun encode(value: Int): Long = value.toLong()
+}
+
+// Mihon's adapters for API 1.7 (mihon f8d0357e2)
+private val json = Json { ignoreUnknownKeys = true }
+
+object ContentRatingColumnAdapter : ColumnAdapter<ContentRating, Long> {
+    override fun decode(databaseValue: Long): ContentRating =
+        ContentRating.fromCode(databaseValue.toInt()) ?: ContentRating.Everyone
+
+    override fun encode(value: ContentRating): Long = value.code.toLong()
+}
+
+object ExternalLinksColumnAdapter : ColumnAdapter<List<ExternalLink>, String> {
+    override fun decode(databaseValue: String): List<ExternalLink> = json.decodeFromString(databaseValue)
+    override fun encode(value: List<ExternalLink>): String = json.encodeToString(value)
+}
+
+object ExtraInfoColumnAdapter : ColumnAdapter<List<ExtraInfo>, String> {
+    override fun decode(databaseValue: String): List<ExtraInfo> = json.decodeFromString(databaseValue)
+    override fun encode(value: List<ExtraInfo>): String = json.encodeToString(value)
+}
+
+object MangaTrackersColumnAdapter : ColumnAdapter<Map<MangaTracker, String>, String> {
+    override fun decode(databaseValue: String): Map<MangaTracker, String> =
+        json.decodeFromString<Map<String, String>>(databaseValue)
+            .mapNotNull { (key, id) -> MangaTracker.fromKey(key)?.let { it to id } }
+            .toMap()
+
+    override fun encode(value: Map<MangaTracker, String>): String = json.encodeToString(value.mapKeys { it.key.key })
+}
+
+object MangaStatsColumnAdapter : ColumnAdapter<MangaStats, String> {
+    override fun decode(databaseValue: String): MangaStats = json.decodeFromString(databaseValue)
+    override fun encode(value: MangaStats): String = json.encodeToString(value)
+}
+
+object MangaRatingColumnAdapter : ColumnAdapter<MangaRating, String> {
+    override fun decode(databaseValue: String): MangaRating = json.decodeFromString(databaseValue)
+    override fun encode(value: MangaRating): String = json.encodeToString(value)
+}
+
+object ChapterStatsColumnAdapter : ColumnAdapter<ChapterStats, String> {
+    override fun decode(databaseValue: String): ChapterStats = json.decodeFromString(databaseValue)
+    override fun encode(value: ChapterStats): String = json.encodeToString(value)
+}
+
+object ChapterThumbnailColumnAdapter : ColumnAdapter<ChapterThumbnail, String> {
+    override fun decode(databaseValue: String): ChapterThumbnail = json.decodeFromString(databaseValue)
+    override fun encode(value: ChapterThumbnail): String = json.encodeToString(value)
 }

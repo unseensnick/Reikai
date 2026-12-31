@@ -1,3 +1,5 @@
+import tachiyomi.domain.chapter.model.ChapterThumbnail;
+import tachiyomi.domain.chapter.model.ChapterStats;
 import kotlin.Boolean;
 import kotlin.Int;
 import kotlin.String; -- RK
@@ -28,6 +30,13 @@ CREATE TABLE chapter(
     name_folded TEXT,
     remote_scanlators TEXT AS List<String> NOT NULL DEFAULT '[]', -- RK: keep the original credit for download names
     unavailable_at INTEGER, -- RK: null while the source still lists this release
+-- RK: what extension API 1.7 tells of a chapter (95.sqm)
+    remote_content_access INTEGER AS Int NOT NULL DEFAULT 0,
+    remote_unlock_at INTEGER AS Instant,
+    remote_note TEXT,
+    remote_thumbnail TEXT AS ChapterThumbnail,
+    remote_stats TEXT AS ChapterStats NOT NULL DEFAULT '{}',
+    remote_has_music INTEGER AS Boolean NOT NULL DEFAULT 0,
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
 );
@@ -49,6 +58,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -62,6 +72,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -80,6 +91,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, CASE WHEN C.unavailable_at IS NULL THEN O.number ELSE F.source_number END AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -100,7 +112,8 @@ getForBackup:
 SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
-    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music
 FROM chapter C
 WHERE C.manga_id IN :mangaIds
 ORDER BY C.manga_id, C.remote_url;
@@ -131,6 +144,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -146,6 +160,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -161,6 +176,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -235,3 +251,19 @@ VALUES (
     :userLastPageRead, :stateDateFetch, :pageCount, :nameFolded, :remoteScanlators, :unavailableAt
 )
 RETURNING id;
+
+-- RK: the details of extension API 1.7, written apart from the older ones
+setDetails:
+UPDATE chapter SET
+    remote_content_access = :remoteContentAccess,
+    remote_unlock_at = :remoteUnlockAt,
+    remote_note = :remoteNote,
+    remote_thumbnail = :remoteThumbnail,
+    remote_stats = :remoteStats,
+    remote_has_music = :remoteHasMusic
+WHERE id = :id;
+
+-- RK: the language is the one fact matching reads off a refresh
+setLanguage:
+INSERT INTO manga_release_facts(chapter_id, language) VALUES (:id, :language)
+ON CONFLICT(chapter_id) DO UPDATE SET language = excluded.language;

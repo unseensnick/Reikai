@@ -5,6 +5,7 @@ import mihon.core.common.extensions.EMPTY
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.chapterGroups
 import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.domain.entry.ChapterDetails
 import kotlin.time.Instant
 
 data class Chapter(
@@ -25,6 +26,7 @@ data class Chapter(
     val pageCount: Int,
     val scanlators: List<String> = chapterGroups(emptyList(), scanlator), // RK: retain the download label separately
     val match: ChapterMatch = ChapterMatch.Empty, // RK: exact evidence is separate from the sort number
+    val details: ChapterDetails = ChapterDetails.NONE, // RK
 ) {
     val isRecognizedNumber: Boolean
         get() = isRecognizedChapterNumber(chapterNumber) // RK: the one rule novels read too

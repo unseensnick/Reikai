@@ -9,8 +9,11 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
+import reikai.domain.entry.sourceDetails
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalSeriesBlockedException
 import reikai.domain.local.LocalSeriesLocks
@@ -100,25 +103,31 @@ class UpdateMangaFromRemote(
                 fetchChapters = fetchChapters,
             )
 
+            // Each asks the source, so each is read once, and both have to arrive before anything is written
+            val (remoteManga, sourceChapters) = coroutineScope {
+                val listed = async { update.chapters() }
+                update.manga() to listed.await()
+            }
+
             // RK --> Keep details-only and empty-list responses independent. For a real list, check
             // the chapters before changing a title, moving its folder or advancing the source cursor.
             suspend fun storeDetails() {
                 if (updateDetails) {
-                    awaitUpdateFromSource(manga, update.manga, manualFetch)
-                } else if (update.manga.memo != manga.memo) {
-                    mangaRepository.updateRemoteMemo(manga.id, update.manga.memo)
+                    awaitUpdateFromSource(manga, remoteManga, manualFetch)
+                } else if (remoteManga.memo != manga.memo) {
+                    mangaRepository.updateRemoteMemo(manga.id, remoteManga.memo)
                 }
             }
-            if (!fetchChapters || update.chapters.isEmpty()) storeDetails()
+            if (!fetchChapters || sourceChapters.isEmpty()) storeDetails()
             val newChapters = if (fetchChapters) {
                 syncChaptersWithSource.await(
-                    rawSourceChapters = update.chapters,
+                    rawSourceChapters = sourceChapters,
                     manga = manga,
                     source = source,
                     manualFetch = manualFetch,
                     fetchWindow = fetchWindow,
                     beforeWrite = {
-                        if (update.chapters.isNotEmpty()) storeDetails()
+                        if (sourceChapters.isNotEmpty()) storeDetails()
                         mangaRepository.getMangaById(manga.id)
                     },
                 )
@@ -199,13 +208,14 @@ class UpdateMangaFromRemote(
                 author = keptDetail(null, remoteManga.author),
                 artist = keptDetail(null, remoteManga.artist),
                 description = keptDetail(null, remoteManga.description),
-                genre = keptGenres(null, remoteManga.getGenres()),
+                genre = keptGenres(null, remoteManga.genres),
                 thumbnailUrl = thumbnailUrl,
                 status = keptStatus(localManga.status, remoteManga.status.toLong()),
                 // RK <--
                 updateStrategy = remoteManga.update_strategy,
                 initialized = true,
                 memo = remoteManga.memo,
+                details = remoteManga.sourceDetails().over(localManga.details), // RK
             ),
         )
         // RK --> defer just the title when a retained download needs the existing folder

@@ -1,3 +1,10 @@
+import kotlin.collections.Map;
+import tachiyomi.domain.manga.model.ContentRating;
+import tachiyomi.domain.manga.model.ExternalLink;
+import tachiyomi.domain.manga.model.ExtraInfo;
+import tachiyomi.domain.manga.model.MangaRating;
+import tachiyomi.domain.manga.model.MangaStats;
+import tachiyomi.domain.manga.model.MangaTracker;
 import eu.kanade.tachiyomi.source.model.UpdateStrategy;
 import kotlin.Boolean;
 import kotlin.String;
@@ -35,7 +42,19 @@ CREATE TABLE novels(
     calculate_interval INTEGER NOT NULL DEFAULT 0,
     -- When the novel was added to the library, null while it is not in it: the manga table's
     -- favorite_at, which replaced its favorite flag and date added (mihon 986f46c09).
-    favorite_at INTEGER AS Instant
+    favorite_at INTEGER AS Instant,
+    -- As on manga (95.sqm)
+    remote_alt_titles TEXT AS List<String> NOT NULL DEFAULT '[]',
+    remote_banner TEXT,
+    remote_language TEXT,
+    remote_original_language TEXT,
+    remote_content_rating INTEGER AS ContentRating,
+    remote_rating TEXT AS MangaRating,
+    remote_reading_mode INTEGER,
+    remote_external_links TEXT AS List<ExternalLink> NOT NULL DEFAULT '[]',
+    remote_extra_info TEXT AS List<ExtraInfo> NOT NULL DEFAULT '[]',
+    remote_trackers TEXT AS Map<MangaTracker, String> NOT NULL DEFAULT '{}',
+    remote_stats TEXT AS MangaStats NOT NULL DEFAULT '{}'
 );
 
 CREATE INDEX novels_url_index ON novels(url);
@@ -246,3 +265,19 @@ UPDATE novels SET viewer_flags = (viewer_flags & ~:mask) | (:flag & :mask) WHERE
 -- The partial update's genre column, written apart because it keeps its adapter only without coalesce.
 setGenre:
 UPDATE novels SET genre = :genre WHERE _id = :id;
+
+-- the details of extension API 1.7, written apart from the older ones
+setDetails:
+UPDATE novels SET
+    remote_alt_titles = :remoteAltTitles,
+    remote_banner = :remoteBanner,
+    remote_language = :remoteLanguage,
+    remote_original_language = :remoteOriginalLanguage,
+    remote_content_rating = :remoteContentRating,
+    remote_rating = :remoteRating,
+    remote_reading_mode = :remoteReadingMode,
+    remote_external_links = :remoteExternalLinks,
+    remote_extra_info = :remoteExtraInfo,
+    remote_trackers = :remoteTrackers,
+    remote_stats = :remoteStats
+WHERE _id = :id;

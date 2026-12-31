@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.putDetails
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -17,12 +18,15 @@ import reikai.data.backup.ReleaseBackupStore
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.character.FakeCharacterRepository
+import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.SourceDetails
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.StoredType
@@ -35,7 +39,17 @@ import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.chapter.model.ContentAccess
+import tachiyomi.domain.manga.model.ContentRating
+import tachiyomi.domain.manga.model.ExternalLink
+import tachiyomi.domain.manga.model.ExtraInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaRating
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaTracker
+import tachiyomi.domain.manga.model.PreferredReadingMode
 import tachiyomi.domain.track.model.Track
 import kotlin.time.Instant
 
@@ -65,6 +79,20 @@ class BackupDatesConformanceTest {
         type.restoredMarks(type.backUp(KNOWN)) shouldBe mapOf(CHAPTER_URL to CopyMark.NeverSkip)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `what the source tells of a series and its chapter survives a backup and a restore`(type: Type) = runTest {
+        type.restoredDetails(listOf(type.backUp(KNOWN))) shouldBe Triple(DETAILS, CHAPTER_DETAILS, "fr")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a backup made before the source's details leaves the device's alone`(type: Type) = runTest {
+        val wire = type.backUp(KNOWN)
+
+        type.restoredDetails(listOf(wire, type.withoutDetails(wire))) shouldBe Triple(DETAILS, CHAPTER_DETAILS, "fr")
+    }
+
     /** The dates a backup carries; [readAtOnWire] is the history time as written, which a restore merges. */
     data class Dates(
         val favoriteAt: Instant?,
@@ -87,6 +115,8 @@ class BackupDatesConformanceTest {
                     url = "/m",
                     favoriteAt = dates.favoriteAt,
                     nextUpdate = dates.nextUpdate,
+                    initialized = true,
+                    details = DETAILS,
                 )
                 val chapter = Chapter.create().copy(
                     id = CHAPTER_ID,
@@ -94,6 +124,8 @@ class BackupDatesConformanceTest {
                     url = CHAPTER_URL,
                     dateFetch = dates.dateFetch,
                     dateUpload = dates.dateUpload,
+                    match = ChapterMatch(language = "fr"),
+                    details = CHAPTER_DETAILS,
                 )
                 val track = Track(
                     id = 1L, mangaId = ID, trackerId = 2L, remoteId = 3L, libraryId = null, title = "T",
@@ -160,6 +192,28 @@ class BackupDatesConformanceTest {
                         .restore(listOf(ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)), emptyList())
                     marks.loadedMarks(StoredType.MANGA).values.flatMap { it.entries }.associate { it.key to it.value }
                 }
+
+            override fun withoutDetails(wire: ByteArray): ByteArray {
+                val backup = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
+                backup.putDetails(SourceDetails.NONE)
+                backup.chapters.single().apply {
+                    putDetails(ChapterDetails.NONE)
+                    language = null
+                }
+                return ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup)
+            }
+
+            override suspend fun restoredDetails(wires: List<ByteArray>) = MangaRestoreHarness.create().use { device ->
+                wires.forEach {
+                    device.restorer().restore(
+                        listOf(ProtoBuf.decodeFromByteArray(BackupManga.serializer(), it)),
+                        emptyList(),
+                    )
+                }
+                val manga = device.mangas.getMangaByUrlAndSourceId("/m", 1L)!!
+                val chapter = device.chapters.getChapterByMangaId(manga.id).single()
+                Triple(manga.details, chapter.details, chapter.match.language)
+            }
         },
         NOVEL {
             override suspend fun write(dates: Dates, device: MangaRestoreHarness): ByteArray {
@@ -169,11 +223,14 @@ class BackupDatesConformanceTest {
                     url = "/n",
                     favoriteAt = dates.favoriteAt,
                     nextUpdate = dates.nextUpdate,
+                    initialized = true,
+                    details = DETAILS,
                 )
                 val chapter = NovelChapter(
                     id = CHAPTER_ID, novelId = ID, url = CHAPTER_URL, name = "c", read = false, bookmark = false,
                     lastTextProgress = 0L, chapterNumber = 1.0, sourceOrder = 0L, dateFetch = dates.dateFetch,
-                    dateUpload = dates.dateUpload, page = "",
+                    dateUpload = dates.dateUpload, page = "", match = ChapterMatch(language = "fr"),
+                    details = CHAPTER_DETAILS,
                 )
                 val track = NovelTrack(
                     id = 1L, novelId = ID, trackerId = 2L, remoteId = 3L, libraryId = null, title = "T",
@@ -245,6 +302,26 @@ class BackupDatesConformanceTest {
                         it.value
                 }
             }
+
+            override fun withoutDetails(wire: ByteArray): ByteArray {
+                val backup = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
+                backup.putDetails(SourceDetails.NONE)
+                backup.chapters.single().apply {
+                    putDetails(ChapterDetails.NONE)
+                    language = null
+                }
+                return ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup)
+            }
+
+            override suspend fun restoredDetails(wires: List<ByteArray>) = MangaRestoreHarness.create().use { device ->
+                wires.forEach {
+                    novelBackupRestorer(device.database, InMemoryChapterCopyMarks())
+                        .restore(ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), it), emptyList())
+                }
+                val novel = NovelRepositoryImpl(device.database).getByUrlAndSource("/n", "s")!!
+                val chapter = NovelChapterRepositoryImpl(device.database).getByNovelId(novel.id).single()
+                Triple(novel.details, chapter.details, chapter.match.language)
+            }
         },
         ;
 
@@ -256,6 +333,12 @@ class BackupDatesConformanceTest {
 
         /** The duplicate marks the type's real restorer stores from the wire. */
         abstract suspend fun restoredMarks(wire: ByteArray): Map<String, CopyMark>
+
+        /** [wire] as a build that knew nothing of the source's details wrote it. */
+        abstract fun withoutDetails(wire: ByteArray): ByteArray
+
+        /** The series' details, its chapter's and the chapter's language once each of [wires] is restored in turn. */
+        abstract suspend fun restoredDetails(wires: List<ByteArray>): Triple<SourceDetails, ChapterDetails, String?>
     }
 
     private companion object {
@@ -263,6 +346,27 @@ class BackupDatesConformanceTest {
         const val CHAPTER_ID = 10L
         const val CHAPTER_URL = "/c/1"
         const val KNOWN_READ_AT = 6_000L
+
+        val DETAILS = SourceDetails(
+            altTitles = listOf("Other, title", "Third"),
+            banner = "https://example.com/b.jpg",
+            language = "en",
+            originalLanguage = "ja",
+            contentRating = ContentRating.Teen,
+            rating = MangaRating(87, 1200),
+            preferredReadingMode = PreferredReadingMode.LongStrip,
+            externalLinks = listOf(ExternalLink("Shop", "https://example.com", "en")),
+            extraInfo = listOf(ExtraInfo("Final chapter", "12")),
+            trackers = mapOf(MangaTracker.AniList to "30002"),
+            stats = MangaStats(views = 5, likes = 6, followers = 9),
+        )
+        val CHAPTER_DETAILS = ChapterDetails(
+            contentAccess = ContentAccess.Scheduled(Instant.fromEpochMilliseconds(8_000L)),
+            note = "Side story",
+            thumbnail = ChapterThumbnail.of("https://example.com/t.jpg", 1.5),
+            stats = ChapterStats(views = 3, likes = 4),
+            hasMusic = true,
+        )
 
         val KNOWN = Dates(
             favoriteAt = Instant.fromEpochMilliseconds(1_000L),

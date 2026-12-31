@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovelMergeGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSource
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSourceRef
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
+import eu.kanade.tachiyomi.data.backup.models.putDetails
 import kotlinx.coroutines.flow.first
 import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
@@ -204,7 +205,7 @@ internal fun Novel.toBackupNovel() = BackupNovel(
     notes = this.notes,
     viewerFlags = this.viewerFlags,
     nextUpdate = this.nextUpdate.toEpochMillisOrZero(),
-)
+).also { it.putDetails(details) }
 
 internal fun NovelChapter.toBackupNovelChapter(words: Long? = null) =
     BackupNovelChapter(
@@ -221,7 +222,7 @@ internal fun NovelChapter.toBackupNovelChapter(words: Long? = null) =
         scanlator = this.scanlator,
         scanlators = this.scanlators,
         words = words ?: 0,
-    )
+    ).also { it.putDetails(details) }
 
 private fun NovelTrack.toBackupNovelTracking() = BackupNovelTracking(
     trackerId = this.trackerId,

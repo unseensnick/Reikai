@@ -1,6 +1,8 @@
 package reikai.presentation.migrate.flow
 
 import reikai.domain.entry.EntryCustomInfo
+import reikai.domain.entry.SourceDetails
+import reikai.domain.entry.knownTitles
 import reikai.domain.entry.seriesAltTitles
 
 /** How many of a series' other titles the fallback searches, so a source pays at most one pass more. */
@@ -30,10 +32,16 @@ fun migrationOtherTitles(ownTitle: String, custom: EntryCustomInfo?, memberTitle
     return listOf(main) + seriesAltTitles(main, memberTitles, custom?.altTitles.orEmpty())
 }
 
-/** Each title of [id]'s merge group in [relatedIds] order, its own row's [ownTitle] reused rather than read again. */
-suspend fun migrationMemberTitles(
+/** [migrationOtherTitles] for [own], whose row is reused rather than read again among its [relatedIds]. */
+suspend fun <T : Any> migrationOtherTitles(
     id: Long,
-    ownTitle: String,
+    own: T,
+    custom: EntryCustomInfo?,
     relatedIds: LongArray,
-    titleOf: suspend (Long) -> String?,
-): List<String> = relatedIds.asList().mapNotNull { if (it == id) ownTitle else titleOf(it) }
+    titleOf: (T) -> String,
+    detailsOf: (T) -> SourceDetails,
+    load: suspend (Long) -> T?,
+): List<String> {
+    val members = relatedIds.asList().mapNotNull { if (it == id) own else load(it) }
+    return migrationOtherTitles(titleOf(own), custom, members.knownTitles(titleOf, detailsOf))
+}

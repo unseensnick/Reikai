@@ -14,6 +14,8 @@ import kotlinx.serialization.json.JsonObject
 import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.restoreReleases
 import reikai.data.chapterNameFold
+import reikai.data.entry.setDetails
+import reikai.data.entry.storeDetails
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
 import reikai.domain.backup.backupDetailsWin
@@ -27,6 +29,7 @@ import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.chapterGroups
+import reikai.domain.entry.ChapterDetails
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.library.ManualOrderPosition
@@ -111,7 +114,7 @@ class RestoreRepositoryImpl(
                     database.chapterQueries.restoreRetained(
                         manga.id, url, name, scanlator, chapterNumber, dateUpload, sourceOrder, memo, read,
                         bookmark, lastPageRead, dateFetch, pageCount, chapterNameFold(name), scanlators, at,
-                    ).awaitAsOne()
+                    ).awaitAsOne().also { database.chapterQueries.storeDetails(it, details, language = null) }
                 }
             },
         ) { selection ->
@@ -176,6 +179,7 @@ class RestoreRepositoryImpl(
             // Merge both backup and local data with local winning
             memo = JsonObject(manga.memo + dbManga.memo),
             nextUpdate = dbManga.nextUpdate ?: manga.nextUpdate,
+            details = details.details.over(if (details === manga) dbManga.details else manga.details), // RK
         )
     }
 
@@ -199,6 +203,7 @@ class RestoreRepositoryImpl(
             userNotes = manga.notes,
             remoteMemo = manga.memo,
         )
+        database.mangaQueries.setDetails(manga.id, manga.details) // RK
         return manga
     }
 
@@ -226,6 +231,7 @@ class RestoreRepositoryImpl(
             remoteMemo = manga.memo,
         )
             .awaitAsOne()
+            .also { database.mangaQueries.setDetails(it, manga.details) } // RK
     }
 
     private suspend fun restoreChapters(manga: Manga, restoredChapters: List<Chapter>) {
@@ -298,6 +304,8 @@ class RestoreRepositoryImpl(
                 nameFolded = chapterNameFold(chapter.name), // RK: the `chapter:` search's fold
             )
                 .awaitAsOneOrNull()
+                // RK: its language is the release's, restored with the rest of what matching reads
+                ?.let { database.chapterQueries.storeDetails(it, chapter.details, language = null) }
         }
         existingChapters.forEach { chapter ->
             database.chapterQueries.updateFromBackup(
@@ -311,10 +319,11 @@ class RestoreRepositoryImpl(
         }
     }
 
-    // RK: pageCount is excluded because it is derived rather than user state. Comparing it would make
-    // every restore from a backup predating the column rewrite the whole chapter list to no effect.
+    // RK: pageCount and the source's details are excluded because neither is user state. Comparing them would
+    // make every restore from a backup predating them rewrite the whole chapter list to no effect.
     private fun Chapter.forComparison() =
         this.copy(id = 0L, mangaId = 0L, dateFetch = Instant.DISTANT_PAST, dateUpload = null, pageCount = 0)
+            .copy(details = ChapterDetails.NONE)
 
     private suspend fun restoreHistory(manga: Manga, restoredHistory: List<RestoredHistory>) {
         if (restoredHistory.isEmpty()) return

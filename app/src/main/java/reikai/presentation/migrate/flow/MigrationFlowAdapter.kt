@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import reikai.domain.chapter.ChapterLanguage
+import reikai.domain.entry.EntryCustomInfo
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.migration.MigrationChapter
@@ -18,6 +19,7 @@ import reikai.domain.novel.model.Novel
 import reikai.novel.source.NovelExtensionFormat
 import reikai.presentation.migrate.PickMember
 import reikai.util.runCatchingCancellable
+import tachiyomi.domain.chapter.model.ChapterSummary
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.Source
 
@@ -131,7 +133,7 @@ data class MigrationEntry(
     val sourceKey: String,
     /** From [MigrationFlowAdapter.sourceDisplayName]. */
     val sourceName: String,
-    val chapterCount: Int?,
+    val chapterCount: Int? = null,
     /** Highest known chapter number, the upstream comparison basis for prioritize-by-chapters and
      *  hide-without-updates (sources split/bundle chapters differently, so row count alone lies). */
     val latestChapter: Double? = null,
@@ -142,7 +144,14 @@ data class MigrationEntry(
     val otherTitles: List<String> = emptyList(),
     /** The entry has an Edit info row, read with it so the Custom entry info option needs no read of its own. */
     val hasCustomInfo: Boolean = false,
-)
+) {
+    /** This entry with what its chapters ([summary]) and its Edit info row ([custom]) say of it. */
+    fun with(summary: ChapterSummary, custom: EntryCustomInfo?) = copy(
+        chapterCount = summary.chapterCount.toInt(),
+        latestChapter = shownLatestChapter(summary.latestChapterNumber),
+        hasCustomInfo = custom != null,
+    )
+}
 
 /**
  * A candidate target found on one source.

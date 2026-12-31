@@ -162,19 +162,18 @@ class MangaMigrationFlowAdapter(
                 title = manga.title,
                 sourceKey = "${manga.source}",
                 sourceName = sourceDisplayName("${manga.source}"),
-                chapterCount = summary.chapterCount.toInt(),
-                latestChapter = shownLatestChapter(summary.latestChapterNumber),
                 cover = manga.asMangaCover(),
                 payload = MigrationPayload.OfManga(manga),
                 otherTitles = migrationOtherTitles(
-                    manga.title,
+                    id,
+                    manga,
                     custom,
-                    migrationMemberTitles(id, manga.title, mergeManager.computeRelatedIds(id)) {
-                        getManga.await(it)?.title
-                    },
+                    mergeManager.computeRelatedIds(id),
+                    Manga::title,
+                    Manga::details,
+                    getManga::await,
                 ),
-                hasCustomInfo = custom != null,
-            )
+            ).with(summary, custom)
         }
     }
 
@@ -263,7 +262,7 @@ class MangaMigrationFlowAdapter(
         // back. The commit's own resolve() still does the fetch that has to persist.
         val source = catalogueSource(candidate.sourceKey) ?: return null
         val fetched = runCatchingCancellable {
-            source.getMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true).chapters
+            source.getMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true).chapters()
         }.getOrNull()
         return fetched?.toSourceChapters(manga, source)?.takeIf { it.isNotEmpty() }
     }

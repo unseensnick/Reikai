@@ -36,8 +36,8 @@ Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 
 ## Steps
 
 1. Done: the trial above.
-2. Steps 95 and 96 in the app, and the API classes, stored and backed up for both types, with fresh skeptics on the migration, backup and restore.
-3. What readers see: the chapter's language and a locked mark where the group name used to carry them, on both types. -> verify: a source that writes `[en]` today still shows its language.
+2. Done: step 95 and the API classes, stored and backed up for both types. Step 96 lands with the date commits (6). Fresh skeptics on the migration, backup and restore are still owed.
+3. What readers see: the chapter's language and a locked mark where the group name used to carry them, on both types. -> verify: a source that writes `[en]` today still shows its language. Done on the details page and in the reader's chapter list, with the rating, counts, extra details and links that extensions stop writing into the description. Updates and History still show no locked mark, where the chapter name used to carry one.
 4. Chapter thumbnails and the highest content rating setting (mihon 2cf5477dd).
 5. Other titles and tracker IDs in search, migration and the duplicate check (mihon 762f71d4d, ccd2b451b, c2cbc262c), ComicInfo (mihon 63a691cc9), ASCII chapter numbers (mihon 298ed7128).
 6. The tracker date commits listed in [upstream-sync.md](../upstream-sync.md) "Not yet ported", in their order.

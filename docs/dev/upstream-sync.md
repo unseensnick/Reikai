@@ -248,7 +248,7 @@ None of these is held for a decision. They sit below commits already ported from
 - mihon 4912e9477: Keep a chapters-only refresh from counting as details fetched (Reikai's path stores no details then, so it lacks the fault)
 - mihon ee45b2efd: Simplify saving and restoring chapters (skipped: it simplifies upstream's chapter save and restore, which Reikai's release records replaced)
 
-API 1.7 itself (mihon f8d0357e2) is not in, apart from a chapter's list of groups. Its plan, with the tracker dates above, is [extension-api-1.7.md](plans/extension-api-1.7.md).
+API 1.7 itself (mihon f8d0357e2) is in, stored in columns added to our own tables rather than its rebuilt ones, for manga and novels. What it still lacks here, with the tracker dates above, is [extension-api-1.7.md](plans/extension-api-1.7.md).
 
 ## Open upstream PRs to watch
 

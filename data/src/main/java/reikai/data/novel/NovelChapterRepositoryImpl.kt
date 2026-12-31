@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.map
 import logcat.LogPriority
 import reikai.data.ChapterBatches
 import reikai.data.chapterNameFold
+import reikai.data.entry.storeDetails
 import reikai.data.foldCase
 import reikai.data.likeContaining
 import reikai.data.readInChunks
+import reikai.domain.entry.ChapterDetails
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.model.NovelChapter
@@ -168,6 +170,7 @@ class NovelChapterRepositoryImpl(
                 scanlator = chapter.scanlator, scanlators = chapter.scanlators,
                 rawChapterNumber = chapter.rawChapterNumber, chapterId = chapter.id,
             )
+            storeDetails(chapter.id, chapter)
         }
         stored
     }
@@ -242,8 +245,13 @@ class NovelChapterRepositoryImpl(
             // A row written without one (a restore) starts from its stored number, as 63.sqm backfilled.
             rawChapterNumber = chapter.rawChapterNumber ?: chapter.chapterNumber,
         )
-        return database.novel_chaptersQueries.selectLastInsertedRowId().awaitAsOne()
+        val id = database.novel_chaptersQueries.selectLastInsertedRowId().awaitAsOne()
+        if (chapter.details != ChapterDetails.NONE || chapter.match.language != null) storeDetails(id, chapter)
+        return id
     }
+
+    private suspend fun storeDetails(id: Long, chapter: NovelChapter) =
+        database.novel_chaptersQueries.storeDetails(id, chapter.details, chapter.match.language)
 
     private suspend fun updateRow(chapter: NovelChapter) {
         database.novel_chaptersQueries.update(

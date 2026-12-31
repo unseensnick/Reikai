@@ -633,7 +633,7 @@ class Downloader(
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
                 }
                 // Don't trust index from source
-                val reIndexedPages = pages.mapIndexed { index, page -> Page(index, page.url, page.imageUrl, page.uri) }
+                val reIndexedPages = pages.mapIndexed { index, page -> Page(index, page.url, page.imageUrl) }
                 download.pages = reIndexedPages
                 reIndexedPages
             }
@@ -758,7 +758,7 @@ class Downloader(
         }
 
         val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
-        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
+        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.index + 1)
 
         // Try to find the image file
         val imageFile = tmpDir.listFiles()?.firstOrNull {

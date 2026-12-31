@@ -19,7 +19,7 @@ class GalleryMangaUpdateTest {
         val update = singleChapterGalleryUpdate(gallery, emptyList(), fetchDetails = false, fetchChapters = true) {
             error("details not asked for")
         }
-        update.chapters.map { it.url to it.chapter_number } shouldBe listOf("/g/1" to 1f)
+        update.chapters().map { it.url to it.chapter_number } shouldBe listOf("/g/1" to 1f)
     }
 
     @Test
@@ -28,6 +28,6 @@ class GalleryMangaUpdateTest {
         val update = singleChapterGalleryUpdate(gallery, stored, fetchDetails = false, fetchChapters = false) {
             error("details not asked for")
         }
-        (update.manga to update.chapters) shouldBe (gallery to stored)
+        (update.manga() to update.chapters()) shouldBe (gallery to stored)
     }
 }

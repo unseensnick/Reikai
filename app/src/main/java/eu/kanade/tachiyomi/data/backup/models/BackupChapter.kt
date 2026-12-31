@@ -35,6 +35,7 @@ class BackupChapter(
     @ProtoNumber(15) override var number: String? = null,
     @ProtoNumber(16) var scanlators: List<String> = emptyList(),
     @ProtoNumber(17) override var language: String? = null,
+    @ProtoNumber(18) override var contentAccess: Int = 0,
     // RK <--
     // RK: the chapter's page count, so a restored library keeps "Page: 5/38" instead of falling back
     // to "Page: 5" until every chapter is opened again. 700-range stays clear of Mihon's numbers.
@@ -48,7 +49,8 @@ class BackupChapter(
     @ProtoNumber(703) override var release: ReleaseInfo? = null,
     @ProtoNumber(704) var preciseChapterNumber: Double? = null,
     // RK <--
-) : BackupReleaseChapter { // RK
+) : BackupChapterDetailsFields(), // RK
+    BackupReleaseChapter /* RK */ {
     fun toChapterImpl(): Chapter {
         val groups = chapterGroups(scanlators, scanlator) // RK: never split legacy names
         return Chapter.create().copy(
@@ -69,6 +71,7 @@ class BackupChapter(
             sourceOrder = this@BackupChapter.sourceOrder,
             memo = this@BackupChapter.memo.toBackupMemo(), // RK: Yokai writes an empty memo as zero bytes
             pageCount = this@BackupChapter.pageCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), // RK: as above
+            details = chapterDetails(), // RK
         )
     }
 }
@@ -88,4 +91,6 @@ fun Chapter.toBackupChapter() = BackupChapter(
     sourceOrder = sourceOrder,
     memo = memo.toByteArray(),
     pageCount = pageCount.toLong(), // RK
-)
+).also {
+    it.putDetails(details) /* RK */
+}

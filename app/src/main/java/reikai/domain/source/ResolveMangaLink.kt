@@ -96,8 +96,10 @@ class ResolveMangaLink(
             fetchDetails = true,
             fetchChapters = true,
         )
-        val title = runCatching { update.manga.title }.getOrNull()
-        if (title.isNullOrBlank() || update.chapters.isEmpty()) return@runCatchingCancellable null
-        update.manga.apply { url = path }.toDomainManga(source.id) to update.chapters.map { it.url }
+        val manga = update.manga()
+        val title = runCatching { manga.title }.getOrNull()
+        if (title.isNullOrBlank()) return@runCatchingCancellable null
+        val listed = update.chapters().ifEmpty { return@runCatchingCancellable null }
+        manga.apply { url = path }.toDomainManga(source.id) to listed.map { it.url }
     }.getOrNull()
 }

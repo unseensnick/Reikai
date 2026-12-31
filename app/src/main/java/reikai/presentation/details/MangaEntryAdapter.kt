@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.chapter.ChapterNumberHint
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.knownTitles
 import reikai.domain.entry.seriesAltTitles
 import reikai.domain.library.LabelledTag
 import reikai.domain.library.StoredType
@@ -154,8 +155,7 @@ class MangaEntryAdapter(
                             selectedSourceMangaId,
                             mergedMangaById.values.toList(),
                             shownManga,
-                        )
-                            .map { it.title },
+                        ).knownTitles({ it.title }, { it.details }),
                         customInfo?.altTitles.orEmpty(),
                     ),
                 ),
@@ -165,6 +165,7 @@ class MangaEntryAdapter(
                 nextUpdate = intervalManga.expectedNextUpdate,
                 isUserIntervalMode = intervalManga.fetchInterval < 0,
                 description = shown.description,
+                sourceFacts = shown.details.factsMarkdown(),
                 tags = labelled,
                 notes = shown.notes,
                 // Expand by default for EH/EXH galleries (tags are the content, no description).
@@ -506,7 +507,7 @@ private fun tagsBeyond(tags: List<String>?, own: List<String>?): List<String> {
 internal fun ChapterList.Item.toEntryChapter(sourceName: String?, numberHinted: Boolean) = EntryChapterListItem.Chapter(
     id = chapter.id,
     name = chapter.name,
-    subtitle = chapterSubtitle(sourceName, chapter.scanlator),
+    subtitle = chapterSubtitle(sourceName, chapter.scanlator, chapter.details, chapter.match.language),
     read = isRead,
     bookmark = isBookmarked,
     dateUpload = chapter.dateUpload,

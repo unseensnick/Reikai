@@ -71,7 +71,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body)
 
-        updated.manga.update_strategy shouldBe UpdateStrategy.ONLY_FETCH_ONCE
+        updated.manga().update_strategy shouldBe UpdateStrategy.ONLY_FETCH_ONCE
     }
 
     @ParameterizedTest(name = "{0}")
@@ -83,7 +83,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body) { author = "Circle Name" }
 
-        updated.manga.author shouldBe "Circle Name"
+        updated.manga().author shouldBe "Circle Name"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -95,7 +95,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body)
 
-        updated.manga.title shouldBe "Stored"
+        updated.manga().title shouldBe "Stored"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -107,7 +107,7 @@ class LayeredMangaUpdateTest {
     ) = runTest {
         val updated = refreshDetails(wrap, body) { title = "From the extension" }
 
-        updated.manga.title shouldBe "From the extension"
+        updated.manga().title shouldBe "From the extension"
     }
 
     /** An extension may return details and chapters whatever it was asked for; only what was asked is saved. */
@@ -122,7 +122,7 @@ class LayeredMangaUpdateTest {
             title = "From the extension"
         }
 
-        updated.manga.title shouldBe "Stored"
+        updated.manga().title shouldBe "Stored"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -139,7 +139,7 @@ class LayeredMangaUpdateTest {
             extensionChapters = listOf(SChapter.create().apply { url = "/new" }),
         )
 
-        updated.chapters.map { it.url } shouldBe listOf("/stored")
+        updated.chapters().map { it.url } shouldBe listOf("/stored")
     }
 
     @Test
@@ -152,8 +152,8 @@ class LayeredMangaUpdateTest {
             extensionChapters = listOf(SChapter.create().apply { url = "/new" }),
         ) { author = "Circle Name" }
 
-        updated.manga.author shouldBe "Circle Name"
-        updated.chapters.map { it.url } shouldBe listOf("/new")
+        updated.manga().author shouldBe "Circle Name"
+        updated.chapters().map { it.url } shouldBe listOf("/new")
     }
 
     @Test

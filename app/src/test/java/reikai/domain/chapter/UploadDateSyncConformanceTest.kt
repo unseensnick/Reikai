@@ -19,12 +19,17 @@ import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
+import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.putDetails
 import reikai.novel.host.ChapterItem
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Instant
@@ -99,6 +104,43 @@ class UploadDateSyncConformanceTest {
         stored shouldBe groups
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a refresh stores what the source newly tells of a chapter`(type: Type) = runTest {
+        type.seed(driver)
+        type.sync(database, name = "Chapter 1", dated = true)
+
+        type.sync(database, name = "Chapter 1", dated = true, told = Told("FR", LOCKED))
+
+        type.stored(database) shouldBe Told("fr", LOCKED)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter that opens is no longer locked, and keeps the language the source stops naming`(type: Type) =
+        runTest {
+            type.seed(driver)
+            type.sync(database, name = "Chapter 1", dated = true, told = Told("fr", LOCKED))
+
+            type.sync(database, name = "Chapter 1", dated = true)
+
+            type.stored(database) shouldBe Told("fr", ChapterDetails.NONE)
+        }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `new counts alone leave a chapter unwritten`(type: Type) = runTest {
+        type.seed(driver)
+        type.sync(database, name = "Chapter 1", dated = true, told = Told("fr", LOCKED))
+
+        type.sync(database, name = "Chapter 1", dated = true, told = Told("fr", LOCKED.copy(stats = ChapterStats(9))))
+
+        type.stored(database) shouldBe Told("fr", LOCKED)
+    }
+
+    /** What a source on extension API 1.7 tells of a chapter. */
+    data class Told(val language: String?, val details: ChapterDetails)
+
     enum class Type {
         MANGA {
             override suspend fun seed(driver: JdbcSqliteDriver) {
@@ -118,6 +160,7 @@ class UploadDateSyncConformanceTest {
                 dated: Boolean,
                 scanlator: String?,
                 groups: List<String>,
+                told: Told?,
             ) {
                 val preferences = LibraryPreferences(InMemoryPreferenceStore())
                 val _ = SyncChaptersWithSource(
@@ -142,6 +185,7 @@ class UploadDateSyncConformanceTest {
                             date_upload = if (dated) DATED.toEpochMilliseconds() else 0L
                             this.scanlator = scanlator
                             if (groups.isNotEmpty()) scanlators = groups
+                            told?.let { putDetails(it.details, it.language) }
                         },
                     ),
                     Manga.create().copy(id = OWNER, title = "T", source = 1),
@@ -158,6 +202,11 @@ class UploadDateSyncConformanceTest {
                 ChapterRepositoryImpl(
                     database,
                 ).getChapterByMangaId(OWNER, applyScanlatorFilter = false).single().scanlator
+
+            override suspend fun stored(database: Database) =
+                ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single().let {
+                    Told(it.match.language, it.details)
+                }
         },
         NOVEL {
             override suspend fun seed(driver: JdbcSqliteDriver) {
@@ -175,6 +224,7 @@ class UploadDateSyncConformanceTest {
                 dated: Boolean,
                 scanlator: String?,
                 groups: List<String>,
+                told: Told?,
             ) {
                 val _ = syncChaptersWithNovelSource(
                     listOf(
@@ -185,6 +235,9 @@ class UploadDateSyncConformanceTest {
                             releaseTime = DATED.toString().takeIf { dated },
                             scanlator = scanlator,
                             scanlators = groups,
+                            // As TachiyomiNovelSource hands them on
+                            language = told?.language?.lowercase(),
+                            details = told?.details ?: ChapterDetails.NONE,
                         ),
                     ),
                     NovelRepositoryImpl(database).getById(OWNER)!!,
@@ -206,6 +259,11 @@ class UploadDateSyncConformanceTest {
 
             override suspend fun storedScanlator(database: Database) =
                 NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single().scanlator
+
+            override suspend fun stored(database: Database) =
+                NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single().let {
+                    Told(it.match.language, it.details)
+                }
         },
         ;
 
@@ -218,16 +276,21 @@ class UploadDateSyncConformanceTest {
             dated: Boolean,
             scanlator: String? = null,
             groups: List<String> = emptyList(),
+            told: Told? = null,
         )
 
         abstract suspend fun storedDate(database: Database): Instant?
 
         abstract suspend fun storedScanlator(database: Database): String?
+
+        abstract suspend fun stored(database: Database): Told
     }
 
     private companion object {
         const val OWNER = 1L
         const val URL = "/c1"
+        val LOCKED =
+            ChapterDetails(ContentAccess.Locked, "Side story", ChapterThumbnail.of("/t.jpg", 1.5), hasMusic = true)
         val DATED = Instant.parse("2024-01-02T00:00:00Z")
     }
 }

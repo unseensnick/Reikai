@@ -245,7 +245,7 @@ private suspend fun syncUnlocked(
                 scanlators = sourceChapter.scanlators.ifEmpty { dbChapter.scanlators },
                 rawChapterNumber = sourceChapter.rawChapterNumber,
             )
-        }
+        }.withRefreshedDetails(sourceChapter)
         if (updated != dbChapter) {
             toChange.add(updated)
             // A re-titled chapter changes its stable-name download path; queue its file rename below.
@@ -457,3 +457,9 @@ private fun numbered(novelTitle: String, chapters: List<NovelChapter>): List<Nov
     ).asReversed()
 
 private fun NovelChapter.toSyncedChapter() = SyncedChapter(id, url)
+
+/** The stored chapter with what [source] now tells of it, by the rule `ShouldUpdateDbChapter` follows for manga. */
+private fun NovelChapter.withRefreshedDetails(source: NovelChapter) = copy(
+    match = match.copy(language = source.match.language ?: match.language),
+    details = if (source.details.differsFrom(details)) source.details else details,
+)

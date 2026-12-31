@@ -1,17 +1,26 @@
 package reikai.presentation.components
 
+import eu.kanade.tachiyomi.util.system.LocaleHelper
+import reikai.domain.entry.ChapterDetails
+
 /**
- * The one rule for what a chapter row says under its title: in a merged group the source leads, then
- * the chapter's scanlator, and nothing at all when there is neither.
- *
- * Every caller that fills a chapter row goes through it: both details adapters and both reader chapter
- * sheets. The row draws its separator on a null check rather than a blank one, so a blank reaching it
- * renders a bullet with nothing after it; that is why the blanks are dropped here and not at the row.
+ * The one line under a chapter's title, for both details adapters and both reader chapter sheets; null when there is
+ * nothing to say. Blanks are dropped here because the row draws its separator on a null check. The symbols are the
+ * ones sources put in a chapter's name before the app took them apart, and a screen reader speaks them.
  */
-fun chapterSubtitle(sourceName: String?, scanlator: String?): String? =
+fun chapterSubtitle(
+    sourceName: String?,
+    scanlator: String?,
+    details: ChapterDetails = ChapterDetails.NONE,
+    language: String? = null,
+): String? =
     listOfNotNull(
         subtitlePart(sourceName),
+        "🔒".takeIf { details.isLocked() },
+        subtitlePart(language)?.let(LocaleHelper::getLocalizedDisplayName),
         subtitlePart(scanlator),
+        subtitlePart(details.note),
+        "♫".takeIf { details.hasMusic },
     ).joinToString(" • ").ifEmpty { null }
 
 /**

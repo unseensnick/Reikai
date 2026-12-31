@@ -103,6 +103,15 @@ object DatabaseBindings {
                 state_chapter_last_updateAdapter = InstantColumnAdapter,
                 state_chapter_next_updateAdapter = InstantColumnAdapter,
                 state_cover_last_modifiedAdapter = InstantColumnAdapter,
+                // RK -->
+                remote_alt_titlesAdapter = JsonStringListColumnAdapter,
+                remote_content_ratingAdapter = ContentRatingColumnAdapter,
+                remote_ratingAdapter = MangaRatingColumnAdapter,
+                remote_external_linksAdapter = ExternalLinksColumnAdapter,
+                remote_extra_infoAdapter = ExtraInfoColumnAdapter,
+                remote_trackersAdapter = MangaTrackersColumnAdapter,
+                remote_statsAdapter = MangaStatsColumnAdapter,
+                // RK <--
             ),
             chapterAdapter = Chapter.Adapter(
                 remote_date_uploadAdapter = InstantColumnAdapter,
@@ -110,7 +119,13 @@ object DatabaseBindings {
                 user_last_page_readAdapter = IntColumnAdapter,
                 state_date_fetchAdapter = InstantColumnAdapter,
                 page_countAdapter = IntColumnAdapter, // RK: the page count column
-                remote_scanlatorsAdapter = JsonStringListColumnAdapter, // RK
+                // RK -->
+                remote_scanlatorsAdapter = JsonStringListColumnAdapter,
+                remote_content_accessAdapter = IntColumnAdapter,
+                remote_unlock_atAdapter = InstantColumnAdapter,
+                remote_thumbnailAdapter = ChapterThumbnailColumnAdapter,
+                remote_statsAdapter = ChapterStatsColumnAdapter,
+                // RK <--
             ),
             manga_trackAdapter = Manga_track.Adapter(
                 start_dateAdapter = InstantColumnAdapter,
@@ -124,9 +139,20 @@ object DatabaseBindings {
                 cover_last_modifiedAdapter = InstantColumnAdapter,
                 next_updateAdapter = InstantColumnAdapter,
                 favorite_atAdapter = InstantColumnAdapter,
+                remote_alt_titlesAdapter = JsonStringListColumnAdapter,
+                remote_content_ratingAdapter = ContentRatingColumnAdapter,
+                remote_ratingAdapter = MangaRatingColumnAdapter,
+                remote_external_linksAdapter = ExternalLinksColumnAdapter,
+                remote_extra_infoAdapter = ExtraInfoColumnAdapter,
+                remote_trackersAdapter = MangaTrackersColumnAdapter,
+                remote_statsAdapter = MangaStatsColumnAdapter,
             ),
             novel_chaptersAdapter = Novel_chapters.Adapter(
                 scanlatorsAdapter = JsonStringListColumnAdapter,
+                remote_content_accessAdapter = IntColumnAdapter,
+                remote_unlock_atAdapter = InstantColumnAdapter,
+                remote_thumbnailAdapter = ChapterThumbnailColumnAdapter,
+                remote_statsAdapter = ChapterStatsColumnAdapter,
                 date_fetchAdapter = InstantColumnAdapter,
                 date_uploadAdapter = InstantColumnAdapter,
             ),

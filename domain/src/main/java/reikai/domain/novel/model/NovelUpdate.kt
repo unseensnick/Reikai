@@ -1,6 +1,7 @@
 package reikai.domain.novel.model
 
 import mihon.domain.common.PartialUpdate
+import reikai.domain.entry.SourceDetails
 import kotlin.time.Instant
 
 /**
@@ -28,6 +29,7 @@ class NovelUpdate(val id: Long, block: NovelUpdate.() -> Unit) : PartialUpdate()
     var viewerFlags: Long? by field(null)
     var nextUpdate: Instant? by field(null)
     var fetchInterval: Int? by field(null)
+    var details: SourceDetails? by field(null)
 
     init {
         block()

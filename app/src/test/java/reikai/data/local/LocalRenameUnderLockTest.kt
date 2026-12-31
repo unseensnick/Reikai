@@ -80,7 +80,7 @@ class LocalRenameUnderLockTest {
         emptyList(),
         fetchDetails = false,
         fetchChapters = true,
-    ).chapters.map { it.url }
+    ).chapters().map { it.url }
 
     @Test
     fun `a refresh started between a rename's disk step and its row step waits and lists the new addresses`() =

@@ -89,7 +89,8 @@ class BackupManga(
     @ProtoNumber(805) override var customGenre: List<String>? = null,
     @ProtoNumber(806) override var customAltTitles: List<String> = emptyList(),
     // RK <--
-) : BackupCustomInfoFields, // RK
+) : BackupSourceDetailsFields(), // RK
+    BackupCustomInfoFields, // RK
     BackupReleaseFields<BackupChapter, BackupHistory>, // RK
     BackupManualOrderFields, // RK
     BackupLocalVolumeFields, // RK
@@ -122,6 +123,7 @@ class BackupManga(
             initialized = this@BackupManga.initialized,
             memo = this@BackupManga.memo.toBackupMemo(), // RK: Yokai writes an empty memo as zero bytes
             nextUpdate = this@BackupManga.nextUpdate.toInstantOrNull(),
+            details = sourceDetails(), // RK
         )
     }
 }
