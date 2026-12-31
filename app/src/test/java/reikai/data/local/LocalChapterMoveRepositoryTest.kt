@@ -311,22 +311,39 @@ class LocalChapterMoveRepositoryTest {
         one("SELECT manga_id FROM history WHERE chapter_id = 10") shouldBe "1"
     }
 
-    /** The default keeps no row, so the setting a gone series left at the new name must not pass to this one. */
+    /** Such as a better copy of a volume whose old file is gone. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `organizing a file cannot take a missing file's saved address`(type: Type) = runTest {
+    fun `an organized file landing on a removed chapter's name takes its kept progress`(type: Type) = runTest {
+        // Never read, rather than marked unread, which would win over the kept progress
+        type.seed.forEach {
+            val _ = exec(it.replace("'C', NULL, 1,", "'C', NULL, 0,").replace("'C', 1, 0,", "'C', 0, 0,"))
+        }
+        val _ = exec(type.tombstone(2, "Bee/c1", read = 1))
+        var movedFiles = false
+
+        repository().organize(type.storedType, RENAME, emptyList(), emptyList(), { movedFiles = true }, ::toBee)
+
+        movedFiles shouldBe true
+        one(type.chapterQuery) shouldBe "2|Bee/c1|1"
+        rows(type.tombstoneUrls) shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an organized file cannot land on another chapter's name`(type: Type) = runTest {
         type.seed.forEach { val _ = exec(it) }
-        val _ = exec(type.tombstone(2, "Bee/c1"))
+        val _ = exec(type.unreadChapter(20, 2, "Bee/c1"))
         var movedFiles = false
         shouldThrow<IllegalStateException> {
             repository().organize(type.storedType, RENAME, emptyList(), emptyList(), { movedFiles = true }, ::toBee)
         }
         movedFiles shouldBe false
         one(type.seriesQuery) shouldBe "B"
-        one(type.chapterQuery) shouldBe "2|B/c1|1"
-        rows(type.ownerAndUrl) shouldBe listOf("2|B/c1", "2|Bee/c1")
+        rows(type.chapterUrls).sorted() shouldBe listOf("B/c1", "Bee/c1")
     }
 
+    /** The default keeps no row, so the setting a gone series left at the new name must not pass to this one. */
     @Test
     fun `a manga series renamed with the default Loose files setting drops one left at the new name`() = runTest {
         Type.MANGA.seed.forEach { val _ = exec(it) }

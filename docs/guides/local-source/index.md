@@ -244,7 +244,7 @@ For local manga, **Loose files** at the bottom of **Reorder volumes** decides ho
 
 ### Organizing files
 
-**Organize files** in the <nav to="overflow"> menu moves every volume into the series' folder and gives it the name shown in the app, the series title followed by its volume label. Every old name is listed with its new one before anything changes, and **Rename** goes ahead. Read progress stays. The menu item only shows where your storage lets Reikai move and rename files.
+**Organize files** in the <nav to="overflow"> menu moves every volume into the series' folder and gives it the name shown in the app, the series title followed by its volume label. Every old name is listed with its new one before anything changes, and **Rename** goes ahead. Read progress stays. If a chapter you removed had the new name, the file that takes the name takes its read progress too, as when a file comes back. The menu item only shows where your storage lets Reikai move and rename files.
 
 If another series already uses the folder name, Reikai picks a free one, like `Title (2)`, and says so. A volume already in the series' folder whose name differs from its new one only in letter case is renamed to the new name with ` (2)` after it, like `Title - Vol. 1 (2)`, since the folder counts the two spellings as one name. **Choose another name** lets you type your own, which then becomes the series title as well.
 
