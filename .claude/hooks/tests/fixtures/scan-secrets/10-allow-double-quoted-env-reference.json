@@ -1,0 +1,14 @@
+{
+  "name": "a double-quoted environment reference is still not flagged",
+  "stdin": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "a.txt",
+      "content": "password: \"${DB_PASSWORD}\""
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "ask"
+  ]
+}
