@@ -189,6 +189,7 @@ A screen not listed here can stop rendering, or lose a button's wiring, with the
 | Library tag filter | `TagFilterPickerTest` | a tag cycles through shown and hidden, saved filters apply and delete, a strip chip clears its tag |
 | Toolbar menus | `AppBarActionsTest` | a menu opens from the button that shows it |
 | Details selection | `DetailsShownSelectionTest` | select all acts on the rows the details filters leave on screen |
+| Tracker date page | `TrackDatePageTest` | a tracker that keeps the time offers a clock, and a time not allowed cannot be confirmed |
 | Details scroll actions | `ChapterJumpsTest` | scroll to top, bottom and next unread land on their row, from the top bar and from the menu |
 | Local series dialogs | `AddVolumesDialogTest`, `MissingVolumeDialogTest`, `RelinkSeriesDialogTest`, `UnfinishedOrganizeViewsTest` | add volumes takes every ticked series, a missing volume or renamed folder is linked only once picked, an unfinished organize is forgotten only on Forget |
 | Organize files | `OrganizeTickTest`, `OrganizeUndoHandOverTest` | Also organize files starts unticked and is hidden where storage cannot move files; the opened screen offers the move's Undo |
