@@ -1,0 +1,14 @@
+{
+  "name": "an environment reference under a quoted JSON key is not flagged",
+  "stdin": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "a.json",
+      "content": "{\"apiKey\": \"${API_KEY}\"}"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "ask"
+  ]
+}
