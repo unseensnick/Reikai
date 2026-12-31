@@ -1,10 +1,13 @@
 package eu.kanade.tachiyomi.data.backup.models
 
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.track.trackDateOf
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 
 @Serializable
 data class BackupTracking(
@@ -29,10 +32,17 @@ data class BackupTracking(
     @ProtoNumber(11) var finishedReadingDate: Long = 0,
     @ProtoNumber(12) var private: Boolean = false,
     @ProtoNumber(100) var mediaId: Long = 0,
+    // Kept next to the reading dates above, which older versions read
+    @ProtoNumber(101) var startDate: TrackDate? = null,
+    @ProtoNumber(102) var finishDate: TrackDate? = null,
 ) {
 
+    // RK
+    private fun Long.toTrackDate(timeZone: TimeZone): TrackDate? =
+        toInstantOrNull()?.let { trackDateOf(it, syncId.toLong(), timeZone) }
+
     @Suppress("DEPRECATION")
-    fun getTrackImpl(): Track {
+    fun getTrackImpl(timeZone: TimeZone): Track {
         return Track(
             id = -1,
             mangaId = -1,
@@ -48,15 +58,15 @@ data class BackupTracking(
             totalChapters = this@BackupTracking.totalChapters.toLong(),
             score = this@BackupTracking.score.toDouble(),
             status = this@BackupTracking.status.toLong(),
-            startDate = this@BackupTracking.startedReadingDate.toInstantOrNull(),
-            finishDate = this@BackupTracking.finishedReadingDate.toInstantOrNull(),
+            startDate = this@BackupTracking.startDate ?: startedReadingDate.toTrackDate(timeZone),
+            finishDate = this@BackupTracking.finishDate ?: finishedReadingDate.toTrackDate(timeZone),
             remoteUrl = this@BackupTracking.trackingUrl,
             private = this@BackupTracking.private,
         )
     }
 }
 
-fun Track.toBackupTracking() = BackupTracking(
+fun Track.toBackupTracking(timeZone: TimeZone) = BackupTracking(
     syncId = trackerId.toInt(),
     mediaId = remoteId,
     // forced not null so its compatible with 1.x backup system
@@ -66,8 +76,10 @@ fun Track.toBackupTracking() = BackupTracking(
     totalChapters = totalChapters.toInt(),
     score = score.toFloat(),
     status = status.toInt(),
-    startedReadingDate = startDate.toEpochMillisOrZero(),
-    finishedReadingDate = finishDate.toEpochMillisOrZero(),
+    startedReadingDate = startDate?.toInstant(timeZone).toEpochMillisOrZero(),
+    finishedReadingDate = finishDate?.toInstant(timeZone).toEpochMillisOrZero(),
+    startDate = startDate,
+    finishDate = finishDate,
     trackingUrl = remoteUrl,
     private = private,
 )

@@ -14,6 +14,7 @@ import reikai.domain.track.autobind.AutoBindEntry // RK
 import reikai.domain.track.autobind.AutoBindTrackers // RK
 import reikai.domain.track.autobind.bindOnAdd // RK
 import reikai.domain.track.bindBackfill
+import reikai.domain.track.bindFinishDate
 import reikai.domain.track.canReportChapter
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -66,8 +67,11 @@ class AddTracks(
             tracker.setRemoteLastChapterRead(track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {
-            tracker.setRemoteStartDate(track.toDbTrack(), it.toEpochMilliseconds())
+            tracker.setRemoteStartDate(track.toDbTrack(), tracker.toTrackDate(it))
         }
+        tracker.bindFinishDate(track.finishDate, (stored(mangaId, tracker) ?: track).finishDate) {
+            getHistory.await(mangaId).map { it.readAt }
+        }?.let { tracker.setRemoteFinishDate(track.toDbTrack(), it) }
         // RK <--
 
         // RK --> on the stored row too, for the server trackers it writes back to

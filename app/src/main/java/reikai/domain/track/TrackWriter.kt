@@ -3,6 +3,7 @@ package reikai.domain.track
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.Tracker
 import reikai.domain.novel.track.NovelTrackUpdater
+import tachiyomi.domain.track.model.TrackDate
 
 /**
  * The tracker-write surface the unified track dialog ([reikai.presentation.track.EntryTrackInfoDialogHomeScreen])
@@ -14,8 +15,8 @@ interface TrackWriter {
     suspend fun setRemoteStatus(tracker: Tracker, track: Track, status: Long)
     suspend fun setRemoteLastChapterRead(tracker: Tracker, track: Track, chapterNumber: Int)
     suspend fun setRemoteScore(tracker: Tracker, track: Track, scoreString: String)
-    suspend fun setRemoteStartDate(tracker: Tracker, track: Track, epochMillis: Long)
-    suspend fun setRemoteFinishDate(tracker: Tracker, track: Track, epochMillis: Long)
+    suspend fun setRemoteStartDate(tracker: Tracker, track: Track, date: TrackDate?)
+    suspend fun setRemoteFinishDate(tracker: Tracker, track: Track, date: TrackDate?)
     suspend fun setRemotePrivate(tracker: Tracker, track: Track, private: Boolean)
 }
 
@@ -33,12 +34,12 @@ object MangaTrackWriter : TrackWriter {
         tracker.setRemoteScore(track, scoreString)
     }
 
-    override suspend fun setRemoteStartDate(tracker: Tracker, track: Track, epochMillis: Long) {
-        tracker.setRemoteStartDate(track, epochMillis)
+    override suspend fun setRemoteStartDate(tracker: Tracker, track: Track, date: TrackDate?) {
+        tracker.setRemoteStartDate(track, date)
     }
 
-    override suspend fun setRemoteFinishDate(tracker: Tracker, track: Track, epochMillis: Long) {
-        tracker.setRemoteFinishDate(track, epochMillis)
+    override suspend fun setRemoteFinishDate(tracker: Tracker, track: Track, date: TrackDate?) {
+        tracker.setRemoteFinishDate(track, date)
     }
 
     override suspend fun setRemotePrivate(tracker: Tracker, track: Track, private: Boolean) {

@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -25,10 +26,12 @@ private suspend fun Tracker.queueRead(
     // Check before taking the maximum, while the queue lock still covers both reads. A failed
     // network refresh can be followed by a restart, when only the stored number survives.
     val higher = queue.waiting(id)?.takeIf { it.isFor(title) && it.chapter > chapterNumber }?.chapter
+    // Kept with what waits, or a chapter read offline is dated the day it was sent
+    val readDate = toTrackDate(Clock.System.now())
     if (follows || (higher != null && (!reportingFormat(track.tracking_url).canTrackRead(higher) || stale(higher)))) {
-        queue.replace(id, chapterNumber, title)
+        queue.replace(id, chapterNumber, title, readDate)
     } else {
-        queue.add(id, chapterNumber, title)
+        queue.add(id, chapterNumber, title, readDate)
     }
 }
 
@@ -142,9 +145,11 @@ suspend fun Tracker.pushToStoredRow(
         val refreshed = refresh(row)
         val format = reportingFormat(refreshed.tracking_url)
         // The refresh can have given the title another id, and may have moved what waits along with it
+        var read = waiting
         val number = queue.settled {
             val queued = queue.waiting(id)
                 ?.takeIf { it.isFor(title) || it.isFor(refreshed.titleKey) }
+                ?.also { read = it }
                 ?.chapter?.takeIf { it.toFloat() > reached }
             if (queued != null && (!format.canTrackRead(queued) || stale(queued))) {
                 // A mapping can change while refresh is in flight. Recheck the latest read too
@@ -158,7 +163,11 @@ suspend fun Tracker.pushToStoredRow(
                 queued
             }
         }
-        val pushed = if (number == null) refreshed else pushChapterProgress(refreshed, number)
+        val pushed = if (number == null) {
+            refreshed
+        } else {
+            pushChapterProgress(refreshed, number, read.firstRead, read.lastRead)
+        }
         queue.settled {
             save(pushed)
             queue.retitle(id, title, pushed.titleKey)

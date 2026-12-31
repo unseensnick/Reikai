@@ -14,7 +14,7 @@ import reikai.domain.novel.model.NovelTrack
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
-import kotlin.time.Instant
+import tachiyomi.domain.track.model.TrackDate
 
 @Inject
 @SingleIn(AppScope::class)
@@ -70,8 +70,8 @@ class NovelTrackRepositoryImpl(
                         status = track.status,
                         score = track.score,
                         remoteUrl = track.remoteUrl,
-                        startDate = track.startDate,
-                        finishDate = track.finishDate,
+                        startedOn = track.startDate,
+                        finishedOn = track.finishDate,
                         private = track.private,
                     )
                 }
@@ -96,8 +96,8 @@ private fun mapNovelTrack(
     status: Long,
     score: Double,
     remoteUrl: String,
-    startDate: Instant?,
-    finishDate: Instant?,
+    startDate: TrackDate?,
+    finishDate: TrackDate?,
     private: Boolean,
 ): NovelTrack = NovelTrack(
     id = id,

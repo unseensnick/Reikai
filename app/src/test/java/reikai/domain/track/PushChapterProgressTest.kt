@@ -3,12 +3,13 @@ package reikai.domain.track
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -19,7 +20,13 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
  */
 class PushChapterProgressTest {
 
-    private val tracker = mockk<Tracker> { every { supportsReadingDates } returns true }
+    private val tracker = mockk<Tracker> {
+        every { supportsReadingDates } returns true
+        every { getReadingStatus() } returns READING
+        every { getRereadingStatus() } returns READING
+        every { getCompletionStatus() } returns COMPLETED
+        every { toTrackDate(any()) } returns TODAY
+    }
 
     private fun localRow() = DbTrack.create(TRACKER_ID).apply {
         id = LOCAL_ID
@@ -79,7 +86,7 @@ class PushChapterProgressTest {
     fun `stamps a start date on a first push that is not chapter one`() = runTest {
         upstreamStampsOnlyChapterOne()
 
-        tracker.pushChapterProgress(unstartedRow(), chapterNumber = 72.0).started_reading_date shouldNotBe 0L
+        tracker.pushChapterProgress(unstartedRow(), chapterNumber = 72.0).started_reading_date shouldBe TODAY
     }
 
     @Test
@@ -96,7 +103,7 @@ class PushChapterProgressTest {
         // the user: today would be wrong for the first and unwanted for the second.
         upstreamStampsOnlyChapterOne()
 
-        tracker.pushChapterProgress(startedRow(), chapterNumber = 72.0).started_reading_date shouldBe 0L
+        tracker.pushChapterProgress(startedRow(), chapterNumber = 72.0).started_reading_date shouldBe null
     }
 
     @Test
@@ -104,7 +111,34 @@ class PushChapterProgressTest {
         upstreamStampsOnlyChapterOne()
         every { tracker.supportsReadingDates } returns false
 
-        tracker.pushChapterProgress(unstartedRow(), chapterNumber = 72.0).started_reading_date shouldBe 0L
+        tracker.pushChapterProgress(unstartedRow(), chapterNumber = 72.0).started_reading_date shouldBe null
+    }
+
+    @Test
+    fun `a chapter that waited offline starts and finishes the series on the days it was read`() = runTest {
+        coEvery { tracker.update(any(), any()) } answers { firstArg() }
+
+        val pushed = tracker.pushChapterProgress(unstartedRow(), chapterNumber = 13.0, WEEK_AGO, STARTED_AT)
+
+        pushed.started_reading_date shouldBe WEEK_AGO
+        pushed.finished_reading_date shouldBe STARTED_AT
+    }
+
+    @Test
+    fun `a push short of the last chapter finishes nothing`() = runTest {
+        coEvery { tracker.update(any(), any()) } answers { firstArg() }
+
+        tracker.pushChapterProgress(localRow(), chapterNumber = 12.0).finished_reading_date shouldBe null
+    }
+
+    @Test
+    fun `an entry already completed keeps its dates`() = runTest {
+        coEvery { tracker.update(any(), any()) } answers { firstArg() }
+        val row = unstartedRow().apply { status = COMPLETED }
+
+        val pushed = tracker.pushChapterProgress(row, chapterNumber = 13.0)
+
+        listOf(pushed.started_reading_date, pushed.finished_reading_date) shouldBe listOf(null, null)
     }
 
     /** NovelUpdates with "Never move progress back" off: the user asked it to follow a reread. */
@@ -148,6 +182,9 @@ class PushChapterProgressTest {
         const val LOCAL_ID = 42L
         const val PLAN_TO_READ = 5L
         const val READING = 1L
-        const val STARTED_AT = 1_767_225_600_000L
+        val STARTED_AT = TrackDate.Day(LocalDate(2026, 1, 1))
+        val TODAY = TrackDate.Day(LocalDate(2026, 3, 4))
+        val WEEK_AGO = TrackDate.Day(LocalDate(2026, 2, 25))
+        const val COMPLETED = 2L
     }
 }

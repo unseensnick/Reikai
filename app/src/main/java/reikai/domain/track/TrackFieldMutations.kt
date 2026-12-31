@@ -2,6 +2,7 @@ package reikai.domain.track
 
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.Tracker
+import kotlin.time.Clock
 
 /**
  * Status, chapter and score transitions shared by the manga writer
@@ -17,20 +18,25 @@ object TrackFieldMutations {
         if (track.status == tracker.getCompletionStatus() && track.total_chapters != 0L) {
             track.last_chapter_read = track.total_chapters.toDouble()
         }
+        if (track.status == tracker.getCompletionStatus() && track.finished_reading_date == null) {
+            track.finished_reading_date = tracker.toTrackDate(Clock.System.now())
+        }
     }
+
+    /** A tracker with no rereading status of its own answers with Reading, which is not a reread. */
+    fun isRereading(tracker: Tracker, track: Track): Boolean =
+        track.status == tracker.getRereadingStatus() && track.status != tracker.getReadingStatus()
 
     fun applyLastChapterRead(tracker: Tracker, track: Track, chapterNumber: Int) {
         if (
             track.last_chapter_read == 0.0 &&
             track.last_chapter_read < chapterNumber &&
-            // A tracker with no rereading status of its own answers with Reading
-            (track.status != tracker.getRereadingStatus() || track.status == tracker.getReadingStatus())
+            !isRereading(tracker, track)
         ) {
             track.status = tracker.getReadingStatus()
             // From mihonapp/mihon#3930: a manual first chapter starts the series, as a read push does
-            // Only 0 means no date: one before 1970 is negative
-            if (tracker.supportsReadingDates && track.started_reading_date == 0L) {
-                track.started_reading_date = System.currentTimeMillis()
+            if (tracker.supportsReadingDates && track.started_reading_date == null) {
+                track.started_reading_date = tracker.toTrackDate(Clock.System.now())
             }
         }
         track.last_chapter_read = chapterNumber.toDouble()
@@ -41,7 +47,7 @@ object TrackFieldMutations {
     fun completeAtTotal(tracker: Tracker, track: Track) {
         if (track.total_chapters != 0L && track.last_chapter_read.toLong() == track.total_chapters) {
             track.status = tracker.getCompletionStatus()
-            track.finished_reading_date = System.currentTimeMillis()
+            track.finished_reading_date = tracker.toTrackDate(Clock.System.now())
         }
     }
 

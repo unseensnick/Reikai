@@ -365,7 +365,7 @@ class NovelRestorer(
         // The upsert updates the stored row in place, keeping its id, so it serves both cases.
         val dbTracksByTracker = novelTrackRepository.getTracksByNovelId(novelId).associateBy { it.trackerId }
         backupTracks.forEach { backupTrack ->
-            val incoming = backupTrack.toTrackImpl(novelId)
+            val incoming = backupTrack.toTrackImpl(novelId, timeZone)
             val dbTrack = dbTracksByTracker[incoming.trackerId]
             val toUpsert = if (dbTrack == null) {
                 incoming

@@ -2,7 +2,9 @@ package reikai.domain.track
 
 import eu.kanade.test.DummyTracker
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -39,7 +41,7 @@ class TrackFieldMutationsTest {
 
         TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 1)
 
-        (track.started_reading_date > 0L) shouldBe true
+        (track.started_reading_date != null) shouldBe true
     }
 
     @Test
@@ -52,7 +54,7 @@ class TrackFieldMutationsTest {
             chapterNumber = 1,
         )
 
-        track.started_reading_date shouldBe 0L
+        track.started_reading_date shouldBe null
     }
 
     @Test
@@ -79,7 +81,7 @@ class TrackFieldMutationsTest {
 
         TrackFieldMutations.applyLastChapterRead(tracker, track, chapterNumber = 15)
 
-        track.finished_reading_date shouldBe 0L
+        track.finished_reading_date shouldBe null
     }
 
     @Test
@@ -88,26 +90,34 @@ class TrackFieldMutationsTest {
 
         TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 3)
 
-        (track.started_reading_date > 0L) shouldBe true
+        (track.started_reading_date != null) shouldBe true
     }
 
     @Test
     fun `a first chapter set by hand keeps a start date already there`() {
-        val track = trackWithTotal(total = 0L).apply { started_reading_date = 1_000L }
+        val track = trackWithTotal(total = 0L).apply { started_reading_date = DAY }
 
         TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 3)
 
-        track.started_reading_date shouldBe 1_000L
+        track.started_reading_date shouldBe DAY
     }
 
-    /** A date before 1970 is a negative number, and 0 alone means none is set. */
     @Test
-    fun `a first chapter set by hand keeps a start date before 1970`() {
-        val track = trackWithTotal(total = 0L).apply { started_reading_date = -86_400_000L }
+    fun `marking an entry completed by hand dates its finish`() {
+        val track = trackWithTotal(total = 0L)
 
-        TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 3)
+        TrackFieldMutations.applyStatus(datedTracker, track, COMPLETED)
 
-        track.started_reading_date shouldBe -86_400_000L
+        (track.finished_reading_date != null) shouldBe true
+    }
+
+    @Test
+    fun `marking an entry completed by hand keeps the finish date it has`() {
+        val track = trackWithTotal(total = 0L).apply { finished_reading_date = DAY }
+
+        TrackFieldMutations.applyStatus(datedTracker, track, COMPLETED)
+
+        track.finished_reading_date shouldBe DAY
     }
 
     @Test
@@ -116,7 +126,7 @@ class TrackFieldMutationsTest {
 
         TrackFieldMutations.applyLastChapterRead(tracker, track, chapterNumber = 3)
 
-        track.started_reading_date shouldBe 0L
+        track.started_reading_date shouldBe null
     }
 
     @Test
@@ -128,10 +138,11 @@ class TrackFieldMutationsTest {
 
         TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 3)
 
-        track.started_reading_date shouldBe 0L
+        track.started_reading_date shouldBe null
     }
 
     private companion object {
+        val DAY = TrackDate.Day(LocalDate(2026, 3, 4))
         const val READING = 1L
         const val COMPLETED = 2L
         const val PLAN_TO_READ = 5L

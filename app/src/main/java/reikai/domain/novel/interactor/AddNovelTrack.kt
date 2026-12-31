@@ -11,6 +11,7 @@ import reikai.domain.track.BindChapter
 import reikai.domain.track.TrackRowLock
 import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.bindBackfill
+import reikai.domain.track.bindFinishDate
 import reikai.domain.track.canReportChapter
 import tachiyomi.core.common.util.lang.withIOContext
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -58,8 +59,11 @@ class AddNovelTrack(
             novelTrackUpdater.backfillLastChapterRead(tracker, track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {
-            novelTrackUpdater.setRemoteStartDate(tracker, track.toDbTrack(), it.toEpochMilliseconds())
+            novelTrackUpdater.setRemoteStartDate(tracker, track.toDbTrack(), tracker.toTrackDate(it))
         }
+        tracker.bindFinishDate(track.finishDate, (stored(novelId, tracker) ?: track).finishDate) {
+            novelHistoryRepository.getHistoryByNovelId(novelId).map { it.readAt }
+        }?.let { novelTrackUpdater.setRemoteFinishDate(tracker, track.toDbTrack(), it) }
     }
 
     private suspend fun stored(novelId: Long, tracker: Tracker) =

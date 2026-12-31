@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -64,6 +65,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.domain.track.repository.TrackRepository
 import java.io.IOException
 import kotlin.time.Instant
@@ -418,7 +420,10 @@ class TrackWriteRaceConformanceTest {
         bind(LOW, picked(remoteId = 9L).apply { total_chapters = 5L })
 
         stored(LOW)?.status shouldBe COMPLETED
-        stored(LOW)?.started_reading_date shouldBe FIRST_READ_AT
+        // Both from the one read in its history, not the day it was bound
+        val readOn = tracker.toTrackDate(Instant.fromEpochMilliseconds(FIRST_READ_AT))
+        stored(LOW)?.started_reading_date shouldBe readOn
+        stored(LOW)?.finished_reading_date shouldBe readOn
     }
 
     @ParameterizedTest
@@ -1385,7 +1390,11 @@ class TrackWriteRaceConformanceTest {
         suspend fun editChapter(entry: Long, chapter: Int) =
             writer.setRemoteLastChapterRead(tracker, row(entry)!!, chapter)
 
-        suspend fun editStartDate(entry: Long) = writer.setRemoteStartDate(tracker, row(entry)!!, 1_000L)
+        suspend fun editStartDate(entry: Long) = writer.setRemoteStartDate(
+            tracker,
+            row(entry)!!,
+            TrackDate.Day(LocalDate(1970, 1, 1)),
+        )
 
         /** The tracking sheet's removal, from this app alone unless [alsoFromService]. */
         fun remove(entry: Long, alsoFromService: Boolean = false) {

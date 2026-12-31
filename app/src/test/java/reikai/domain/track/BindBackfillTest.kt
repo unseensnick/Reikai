@@ -2,10 +2,12 @@ package reikai.domain.track
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 /** What binding a tracker to an entry pushes from local reading, for manga and novels alike. */
@@ -17,7 +19,7 @@ class BindBackfillTest {
     private suspend fun backfill(
         chapters: List<BindChapter>,
         lastChapterRead: Double = 0.0,
-        startDate: Instant? = null,
+        startDate: TrackDate? = null,
         readAts: List<Instant?> = listOf(firstReadAt),
     ) = bindBackfill(chapters, lastChapterRead, startDate) { readAts }
 
@@ -28,7 +30,7 @@ class BindBackfillTest {
 
     @Test
     fun `a start date the tracker already has is never overwritten`() = runTest {
-        backfill(listOf(BindChapter(1.0, read = true)), startDate = Instant.fromEpochMilliseconds(1_000L))
+        backfill(listOf(BindChapter(1.0, read = true)), startDate = TrackDate.Day(LocalDate(1970, 1, 1)))
             .startDate shouldBe null
     }
 

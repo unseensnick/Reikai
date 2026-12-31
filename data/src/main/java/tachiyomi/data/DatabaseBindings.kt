@@ -130,6 +130,8 @@ object DatabaseBindings {
             manga_trackAdapter = Manga_track.Adapter(
                 start_dateAdapter = InstantColumnAdapter,
                 finish_dateAdapter = InstantColumnAdapter,
+                started_onAdapter = TrackDateColumnAdapter,
+                finished_onAdapter = TrackDateColumnAdapter,
             ),
             // RK --> light-novel vertical
             novelsAdapter = Novels.Adapter(
@@ -162,6 +164,8 @@ object DatabaseBindings {
             novel_tracksAdapter = Novel_tracks.Adapter(
                 start_dateAdapter = InstantColumnAdapter,
                 finish_dateAdapter = InstantColumnAdapter,
+                started_onAdapter = TrackDateColumnAdapter,
+                finished_onAdapter = TrackDateColumnAdapter,
             ),
             // RK: manga custom-info overlay
             custom_manga_infoAdapter = Custom_manga_info.Adapter(

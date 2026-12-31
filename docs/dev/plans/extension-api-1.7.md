@@ -16,7 +16,7 @@ Tried on 2026-12-31 outside the app, on the test library (6,958 chapters) and a 
 
 **Step 95, the details, as columns under Mihon's names** (owner, 2026-12-31: tables of their own would need a hand-merge at every sync, which is not worth their small gain). `manga` and `novels` gain other titles, banner, language, original language, content rating, rating, reading mode, external links, extra info, tracker IDs and stats. `chapter` and `novel_chapters` gain access, unlock time, note, thumbnail, stats and whether it has music. A chapter's volume, exact number and language stay where they already are, in `manga_release_facts` and `novel_release_facts`. Columns are only added, never a table rebuilt.
 
-**Step 96, the dates.** `manga_track` and `novel_tracks` gain a start and a finish day, filled from the old values (Kitsu and Hikka keep the exact time), as in mihon 25986cb2e. The next expected update becomes a day in place (mihon 2c2122124); a refresh works it out again.
+**Step 96, the dates.** `manga_track` and `novel_tracks` gain `started_on` and `finished_on`, filled from the old values (Kitsu and Hikka keep the exact time), as in mihon 25986cb2e. The next expected update becomes a day in place (mihon 2c2122124); a refresh works it out again.
 
 - A date saved as midnight in another time zone is moved to its own day, which Mihon's rule gets wrong. Midnight 13 hours ahead of UTC and 11 behind are the same moment, so those two can still be a day off.
 
@@ -53,7 +53,7 @@ Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 
 3. What readers see: the chapter's language and a locked mark where the group name used to carry them, on both types. -> verify: a source that writes `[en]` today still shows its language. Done on the details page and in the reader's chapter list, with the rating, counts, extra details and links that extensions stop writing into the description. Updates marks a locked chapter too; History shows only numbers.
 4. Chapter thumbnails (mihon 2cf5477dd): done, on both types. The highest content rating setting is in too, though no extension reads it yet.
 5. Other titles and tracker IDs in search, migration and the duplicate check (mihon 762f71d4d, ccd2b451b, c2cbc262c), all done on both types. ComicInfo (mihon 63a691cc9) takes the standard fields only: Mihon's own elements serve reading a download back as a local series with every detail, and its file per series would sit in a download folder Reikai's file checks read as a chapter's. Not needed: ASCII chapter numbers (mihon 298ed7128), a check on a text number column Reikai does not have.
-6. The tracker date commits listed in [upstream-sync.md](../upstream-sync.md) "Not yet ported", in their order.
+6. Done: the tracker date commits (mihon 8aae4668f to ff6a4a8b6), for both types. The rules live in `TrackFieldMutations`, `pushChapterProgress` and `bindFinishDate`, and `trackDateOf` reads an old backup by step 96's rule, which `TrackDateMigrationTest` holds together.
 7. Step 97, once steps 95 and 96 have been in use.
 8. Full suite, the 0.5.2 update and a restore on the A22, then a minified build with real sources.
 

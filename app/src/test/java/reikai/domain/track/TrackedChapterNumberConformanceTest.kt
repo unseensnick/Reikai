@@ -52,6 +52,7 @@ import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 
 /**
  * The number a push sends for a chapter of a merged series is the trunk's copy's, for both content
@@ -794,6 +795,7 @@ class TrackedChapterNumberConformanceTest {
                 every { id } returns TRACKER_ID
                 every { isLoggedIn } returns true
                 every { supportsReadingDates } returns false
+                every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
                 coEvery { refresh(any()) } answers { firstArg() }
                 coEvery { update(any(), any()) } throws HttpException(429)
             }

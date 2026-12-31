@@ -10,6 +10,7 @@ import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.datetime.TimeZoneContext
 import logcat.LogPriority
 import okhttp3.OkHttpClient
 import reikai.data.track.MetadataAccess
@@ -28,6 +30,9 @@ import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
+import tachiyomi.domain.track.model.TrackDate
+import kotlin.time.Clock
+import kotlin.time.Instant
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 abstract class BaseTracker(
@@ -50,6 +55,8 @@ abstract class BaseTracker(
 
     // Application and remote support for reading dates
     override val supportsReadingDates: Boolean = false
+
+    override val keepsTimeOfReadingDates: Boolean = false
 
     override val supportsPrivateTracking: Boolean = false
 
@@ -77,6 +84,15 @@ abstract class BaseTracker(
             ?.trim()
             ?.let(parse)
     // RK <--
+
+    override fun toTrackDate(instant: Instant): TrackDate {
+        return if (keepsTimeOfReadingDates) {
+            // Trackers don't keep more than milliseconds
+            TrackDate.Moment(Instant.fromEpochMilliseconds(instant.toEpochMilliseconds()))
+        } else {
+            TrackDate.Day(instant.toLocalDate(TimeZoneContext.System.currentTimeZone()))
+        }
+    }
 
     // TODO: Store all scores as 10 point in the future maybe?
     override fun get10PointScore(track: DomainTrack): Double {
@@ -170,12 +186,12 @@ abstract class BaseTracker(
         updateRemote(track) { TrackFieldMutations.applyScore(this, it, scoreString) }
     }
 
-    override suspend fun setRemoteStartDate(track: Track, epochMillis: Long) {
-        updateRemote(track) { it.started_reading_date = epochMillis } // RK
+    override suspend fun setRemoteStartDate(track: Track, date: TrackDate?) {
+        updateRemote(track) { it.started_reading_date = date } // RK
     }
 
-    override suspend fun setRemoteFinishDate(track: Track, epochMillis: Long) {
-        updateRemote(track) { it.finished_reading_date = epochMillis } // RK
+    override suspend fun setRemoteFinishDate(track: Track, date: TrackDate?) {
+        updateRemote(track) { it.finished_reading_date = date } // RK
     }
 
     override suspend fun setRemotePrivate(track: Track, private: Boolean) {

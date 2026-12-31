@@ -12,6 +12,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Test
@@ -54,6 +56,7 @@ import tachiyomi.domain.manga.model.MangaStats
 import tachiyomi.domain.manga.model.MangaTracker
 import tachiyomi.domain.manga.model.PreferredReadingMode
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 /**
@@ -74,6 +77,15 @@ class BackupDatesConformanceTest {
     @EnumSource(Type::class)
     fun `unknown dates are written as 0 and restore as unknown`(type: Type) = runTest {
         type.restore(type.backUp(UNKNOWN)) shouldBe UNKNOWN.copy(readAtOnWire = 0L)
+    }
+
+    /** An older build reads only the first pair, which stays a time. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a backup from before exact dates restores the day it was stored for`(type: Type) = runTest {
+        val restored = type.restore(type.withoutExactDates(type.backUp(KNOWN)))
+
+        listOf(restored.startDate, restored.finishDate) shouldBe listOf(KNOWN.startDate, KNOWN.finishDate)
     }
 
     @ParameterizedTest
@@ -125,8 +137,8 @@ class BackupDatesConformanceTest {
         val favoriteAt: Instant?,
         val dateFetch: Instant,
         val dateUpload: Instant?,
-        val startDate: Instant?,
-        val finishDate: Instant?,
+        val startDate: TrackDate?,
+        val finishDate: TrackDate?,
         val readAt: Instant?,
         val nextUpdate: Instant?,
         val readAtOnWire: Long? = null,
@@ -199,7 +211,7 @@ class BackupDatesConformanceTest {
             override fun restore(wire: ByteArray): Dates {
                 val backup = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
                 val chapter = backup.chapters.single().toChapterImpl()
-                val track = backup.tracking.single().getTrackImpl()
+                val track = backup.tracking.single().getTrackImpl(ZONE)
                 return Dates(
                     favoriteAt = backup.getMangaImpl().favoriteAt,
                     dateFetch = chapter.dateFetch,
@@ -300,7 +312,7 @@ class BackupDatesConformanceTest {
             override fun restore(wire: ByteArray): Dates {
                 val backup = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
                 val chapter = backup.chapters.single().toChapterImpl(ID)
-                val track = backup.tracking.single().toTrackImpl(ID)
+                val track = backup.tracking.single().toTrackImpl(ID, ZONE)
                 return Dates(
                     favoriteAt = backup.toNovelImpl().favoriteAt,
                     dateFetch = chapter.dateFetch,
@@ -383,6 +395,26 @@ class BackupDatesConformanceTest {
         /** The duplicate marks the type's real restorer stores from the wire. */
         abstract suspend fun restoredMarks(wire: ByteArray): Map<String, CopyMark>
 
+        /** [wire] as a build that kept tracker dates as times wrote it. */
+        fun withoutExactDates(wire: ByteArray): ByteArray = when (this) {
+            MANGA -> {
+                val backup = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
+                backup.tracking.single().apply {
+                    startDate = null
+                    finishDate = null
+                }
+                ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup)
+            }
+            NOVEL -> {
+                val backup = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
+                backup.tracking.single().apply {
+                    startedOn = null
+                    finishedOn = null
+                }
+                ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup)
+            }
+        }
+
         /** [wire] as a build that knew nothing of the source's details wrote it. */
         abstract fun withoutDetails(wire: ByteArray): ByteArray
 
@@ -392,6 +424,7 @@ class BackupDatesConformanceTest {
 
     private companion object {
         const val ID = 1L
+        val ZONE = TimeZoneContext.System.currentTimeZone()
         const val CHAPTER_ID = 1L
         const val CHAPTER_URL = "/c/1"
         const val KNOWN_READ_AT = 6_000L
@@ -421,8 +454,8 @@ class BackupDatesConformanceTest {
             favoriteAt = Instant.fromEpochMilliseconds(1_000L),
             dateFetch = Instant.fromEpochMilliseconds(2_000L),
             dateUpload = Instant.fromEpochMilliseconds(3_000L),
-            startDate = Instant.fromEpochMilliseconds(4_000L),
-            finishDate = Instant.fromEpochMilliseconds(5_000L),
+            startDate = TrackDate.Day(LocalDate(2026, 3, 1)),
+            finishDate = TrackDate.Day(LocalDate(2026, 3, 4)),
             readAt = Instant.fromEpochMilliseconds(KNOWN_READ_AT),
             nextUpdate = Instant.fromEpochMilliseconds(7_000L),
         )

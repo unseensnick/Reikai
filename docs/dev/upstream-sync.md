@@ -204,20 +204,7 @@ Cases where Reikai knowingly does not match `refs/mihon`, so a future syncer doe
 
 Upstream work above the base that needs a hand-merge or a decision before it lands. A syncer skips a held commit (per [How to sync](#how-to-sync)) and ports independent later commits around it; delete an entry once the ledger records it.
 
-None of these is held for a decision. They sit below commits already ported from `824efae44..2c2122124`, so the base cannot move past them until each is ported or recorded as skipped. The tracker dates depend on each other and go in as one piece, in this order.
-
-**Tracker dates and statuses**
-
-- mihon 8aae4668f: Compare days instead of times in the tracker date pickers
-- mihon bf7927e17: Set reading dates where chapters are tracked, not in each tracker
-- mihon 1a9550a5f: Ask for the time of reading dates on supported trackers
-- mihon 25986cb2e: Store tracker reading dates without a made-up time
-- mihon 3a328e079: Clear tracker dates that were removed on MyAnimeList
-- mihon 4bd2bfa62: Set a missing finish date when a tracker is marked as Completed
-- mihon cfe67c841: Set a missing start date when reading starts at any chapter
-- mihon cb642bce4: Set a missing start date when the read chapter is first set by hand
-- mihon 2f782b7d4: Set a finished entry to Completed when a tracker is added
-- mihon ff6a4a8b6: Keep the day chapters were read offline as the tracker date
+None of these is held for a decision. They sit below commits already ported from `824efae44..2c2122124`, so the base cannot move past them until each is ported or recorded as skipped.
 
 **Other tracker work**
 
@@ -244,7 +231,7 @@ None of these is held for a decision. They sit below commits already ported from
 - mihon 4912e9477: Keep a chapters-only refresh from counting as details fetched (Reikai's path stores no details then, so it lacks the fault)
 - mihon ee45b2efd: Simplify saving and restoring chapters (skipped: it simplifies upstream's chapter save and restore, which Reikai's release records replaced)
 
-API 1.7 itself (mihon f8d0357e2) is in, stored in columns added to our own tables rather than its rebuilt ones, for manga and novels. What it still lacks here, with the tracker dates above, is [extension-api-1.7.md](plans/extension-api-1.7.md).
+API 1.7 itself (mihon f8d0357e2) is in, stored in columns added to our own tables rather than its rebuilt ones, for manga and novels. What it still lacks here is [extension-api-1.7.md](plans/extension-api-1.7.md).
 
 ## Open upstream PRs to watch
 

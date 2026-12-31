@@ -27,6 +27,7 @@ import reikai.domain.track.EntryTrackPorts
 import reikai.domain.track.TrackFieldMutations
 import reikai.domain.track.TrackWriter
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /** The track sheet's pickers, whose routes carry only the tracker and the entry, for both content types. */
@@ -49,8 +50,8 @@ class EntryTrackSelectorModelTest {
         override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) {
             scores += scoreString
         }
-        override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, epochMillis: Long) = Unit
-        override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, epochMillis: Long) = Unit
+        override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, date: TrackDate?) = Unit
+        override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, date: TrackDate?) = Unit
         override suspend fun setRemotePrivate(tracker: Tracker, track: DbTrack, private: Boolean) = Unit
     }
 

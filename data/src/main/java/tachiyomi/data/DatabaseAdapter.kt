@@ -14,6 +14,7 @@ import tachiyomi.domain.manga.model.ExtraInfo
 import tachiyomi.domain.manga.model.MangaRating
 import tachiyomi.domain.manga.model.MangaStats
 import tachiyomi.domain.manga.model.MangaTracker
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 object InstantColumnAdapter : ColumnAdapter<Instant, Long> {
@@ -22,6 +23,11 @@ object InstantColumnAdapter : ColumnAdapter<Instant, Long> {
 }
 
 private const val LIST_OF_STRINGS_SEPARATOR = ", "
+object TrackDateColumnAdapter : ColumnAdapter<TrackDate, String> {
+    override fun decode(databaseValue: String): TrackDate = TrackDate.parse(databaseValue)
+    override fun encode(value: TrackDate): String = value.toString()
+}
+
 object StringListColumnAdapter : ColumnAdapter<List<String>, String> {
     override fun decode(databaseValue: String) = if (databaseValue.isEmpty()) {
         emptyList()

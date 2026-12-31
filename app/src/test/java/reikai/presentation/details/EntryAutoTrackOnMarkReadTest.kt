@@ -35,6 +35,7 @@ import reikai.domain.track.queueThenPush
 import reikai.presentation.track.trackerErrorMessage
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -59,6 +60,7 @@ class EntryAutoTrackOnMarkReadTest {
     private val trunkNumbers = mapOf(numberedApart to 3.0, serverCopy to 45.0, unmapped to -1.0)
     private val server = mockk<BaseTracker>(moreInterfaces = arrayOf(EnhancedTracker::class)) {
         every { id } returns 101L
+        every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
         every { name } returns "Komga"
     }
     private val prompts = mutableListOf<String>()
@@ -315,6 +317,7 @@ class EntryAutoTrackOnMarkReadTest {
         staleRows: List<Pair<Long, Double>> = emptyList(),
         loggedIn: BaseTracker = mockk {
             every { id } returns anilist.id
+            every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
             every { name } returns anilist.name
         },
         other: BaseTracker? = null,
@@ -378,6 +381,7 @@ class EntryAutoTrackOnMarkReadTest {
 
     private fun tracker(name: String) = mockk<Tracker> {
         every { id } returns name.length.toLong()
+        every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
         every { this@mockk.name } returns name
     }
 

@@ -397,8 +397,8 @@ class RestoreRepositoryImpl(
                 status = track.status,
                 score = track.score,
                 remoteUrl = track.remoteUrl,
-                startDate = track.startDate,
-                finishDate = track.finishDate,
+                startedOn = track.startDate,
+                finishedOn = track.finishDate,
                 `private` = track.private,
                 id = track.id,
             )

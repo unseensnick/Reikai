@@ -3,6 +3,8 @@ package reikai.domain.track
 import eu.kanade.tachiyomi.data.track.Tracker
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.track.model.TrackDate
+import kotlin.time.Clock
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -23,26 +25,34 @@ data class ChapterPushOutcome(val failed: List<Pair<Tracker, Throwable>>) {
 
 /**
  * Push [chapterNumber] onto [track], the row just refreshed from the service; returns the row to persist.
+ * [firstRead] and [lastRead] are when what waited to be sent was read, null for now.
  *
- * `update` is what flips the status to reading and stamps the start date, so writing back the row
- * that went in loses both. Most trackers mutate and return that same instance; the server-backed
- * ones re-fetch and return a `TrackSearch` with no local id, so a foreign answer is folded into the
- * caller's row rather than replacing it. Shared by both chapter interactors, so the rule lives once.
+ * `update` flips the status to reading, so writing back the row that went in loses it. The server-backed trackers
+ * re-fetch and return a `TrackSearch` with no local id, which is folded into the caller's row, not put in its place.
  */
-suspend fun Tracker.pushChapterProgress(track: DbTrack, chapterNumber: Double): DbTrack {
+suspend fun Tracker.pushChapterProgress(
+    track: DbTrack,
+    chapterNumber: Double,
+    firstRead: TrackDate? = null,
+    lastRead: TrackDate? = null,
+): DbTrack {
     // Forward only, judged on the refreshed row: the caller's local row can be stale (read on another
     // device). Nothing is sent, status included, and the service's progress comes back to be stored.
     // A deliberate divergence from Mihon, whose push moves the service back to the chapter read.
     val followsRereads = this is RereadPushTracker && followsRereads
     if (chapterNumber <= track.last_chapter_read && !followsRereads) return track
-    // Each tracker's update starts the series only when the push is exactly chapter 1, which misses a
-    // series begun anywhere else. A push off zero is the start (both callers only push upwards), and a
-    // date already there is never replaced. The service's progress is read before this push overwrites it.
-    val startsSeries = track.last_chapter_read <= 0.0
-    track.last_chapter_read = chapterNumber
-    if (supportsReadingDates && startsSeries && track.started_reading_date == 0L) {
-        track.started_reading_date = System.currentTimeMillis()
+    if (supportsReadingDates && track.status != getCompletionStatus()) {
+        // Off zero is the start, whichever chapter that is. An entry already begun gets no date, since its real
+        // start is not known, and a date already there is never replaced.
+        val startsSeries = track.last_chapter_read <= 0.0 && !TrackFieldMutations.isRereading(this, track)
+        if (startsSeries && track.started_reading_date == null) {
+            track.started_reading_date = firstRead ?: toTrackDate(Clock.System.now())
+        }
+        if (track.total_chapters > 0 && chapterNumber.toLong() == track.total_chapters) {
+            track.finished_reading_date = lastRead ?: toTrackDate(Clock.System.now())
+        }
     }
+    track.last_chapter_read = chapterNumber
     val returned = update(track, didReadChapter = true)
     if (returned !== track) {
         track.copyPersonalFrom(returned)

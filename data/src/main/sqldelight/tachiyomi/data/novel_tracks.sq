@@ -5,6 +5,7 @@
 -- so the table's ON CONFLICT REPLACE never gets to delete a row and give it a new id.
 import kotlin.Boolean;
 import kotlin.time.Instant;
+import tachiyomi.domain.track.model.TrackDate;
 
 CREATE TABLE novel_tracks(
     _id INTEGER NOT NULL PRIMARY KEY,
@@ -21,6 +22,9 @@ CREATE TABLE novel_tracks(
     start_date INTEGER AS Instant,
     finish_date INTEGER AS Instant,
     private INTEGER AS Boolean NOT NULL DEFAULT 0,
+    -- The dates above as a day or an exact time; nothing reads or writes the old pair any more
+    started_on TEXT AS TrackDate,
+    finished_on TEXT AS TrackDate,
     UNIQUE (novel_id, sync_id) ON CONFLICT REPLACE,
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
@@ -36,28 +40,36 @@ DELETE FROM novel_tracks
 WHERE novel_id = :novelId AND sync_id = :syncId;
 
 getTracks:
-SELECT *
+SELECT
+    _id, novel_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score,
+    remote_url, started_on, finished_on, private
 FROM novel_tracks;
 
 getTrackById:
-SELECT *
+SELECT
+    _id, novel_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score,
+    remote_url, started_on, finished_on, private
 FROM novel_tracks
 WHERE _id = :id;
 
 getTracksByNovelId:
-SELECT *
+SELECT
+    _id, novel_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score,
+    remote_url, started_on, finished_on, private
 FROM novel_tracks
 WHERE novel_id = :novelId;
 
 getTracksByNovelIds:
-SELECT *
+SELECT
+    _id, novel_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score,
+    remote_url, started_on, finished_on, private
 FROM novel_tracks
 WHERE novel_id IN :novelIds
 ORDER BY novel_id, sync_id;
 
 upsert:
-INSERT INTO novel_tracks(novel_id,sync_id,remote_id,library_id,title,last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date,private)
-VALUES (:novelId,:syncId,:remoteId,:libraryId,:title,:lastChapterRead,:totalChapters,:status,:score,:remoteUrl,:startDate,:finishDate,:private)
+INSERT INTO novel_tracks(novel_id,sync_id,remote_id,library_id,title,last_chapter_read,total_chapters,status,score,remote_url,started_on,finished_on,private)
+VALUES (:novelId,:syncId,:remoteId,:libraryId,:title,:lastChapterRead,:totalChapters,:status,:score,:remoteUrl,:startedOn,:finishedOn,:private)
 ON CONFLICT(novel_id, sync_id)
 DO UPDATE
 SET
@@ -69,8 +81,8 @@ SET
     status = :status,
     score = :score,
     remote_url = :remoteUrl,
-    start_date = :startDate,
-    finish_date = :finishDate,
+    started_on = :startedOn,
+    finished_on = :finishedOn,
     private = :private
 WHERE novel_id = :novelId AND sync_id = :syncId;
 
@@ -87,7 +99,7 @@ SET
     status = coalesce(:status, status),
     score = coalesce(:score, score),
     remote_url = coalesce(:trackingUrl, remote_url),
-    start_date = coalesce(:startDate, start_date),
-    finish_date = coalesce(:finishDate, finish_date),
+    started_on = coalesce(:startedOn, started_on),
+    finished_on = coalesce(:finishedOn, finished_on),
     private = coalesce(:private, private)
 WHERE _id = :id;

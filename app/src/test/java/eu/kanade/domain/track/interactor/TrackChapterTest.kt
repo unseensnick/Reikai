@@ -24,6 +24,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /** A chapter read on one source of a merged series, where a server tracker is bound on another. */
@@ -33,6 +34,7 @@ class TrackChapterTest {
 
     private val server = mockk<BaseTracker>(relaxed = true, moreInterfaces = arrayOf(EnhancedTracker::class)) {
         every { id } returns SERVER_ID
+        every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
         every { isLoggedIn } returns true
         coEvery { refresh(any()) } answers { firstArg() }
         coEvery { update(any(), any()) } answers {

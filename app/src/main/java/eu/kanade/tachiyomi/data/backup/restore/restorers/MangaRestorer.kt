@@ -96,7 +96,7 @@ class MangaRestorer(
                     val history = it.getHistoryImpl()
                     RestoredHistory(it.url, history.readAt, history.readDuration)
                 },
-                tracks = backupManga.tracking.map { it.getTrackImpl() },
+                tracks = backupManga.tracking.map { it.getTrackImpl(timeZone) },
                 excludedScanlators = backupManga.excludedScanlators,
                 // RK --> adult gallery metadata and custom info, keyed to the restored id in the repository
                 searchMetadata = (backupManga.searchMetadata ?: backupManga.flatMetadata?.toSearchMetadata())

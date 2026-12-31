@@ -17,6 +17,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovelSourceRef
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
 import eu.kanade.tachiyomi.data.backup.models.putDetails
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
 import reikai.data.backup.ChapterBackupParts
@@ -149,7 +151,7 @@ class NovelBackupCreator(
     override suspend fun tracking(batch: List<Pair<Novel, BackupNovel>>) {
         val tracksByNovelId = novelTrackRepository.getTracksByNovelIds(batch.map { it.first.id })
         batch.writeRows(tracksByNovelId, Novel::id) { _, backup, tracks ->
-            backup.tracking = tracks.map { it.toBackupNovelTracking() }
+            backup.tracking = tracks.map { it.toBackupNovelTracking(TimeZoneContext.System.currentTimeZone()) }
         }
     }
 
@@ -224,7 +226,7 @@ internal fun NovelChapter.toBackupNovelChapter(words: Long? = null) =
         words = words ?: 0,
     ).also { it.putDetails(details) }
 
-private fun NovelTrack.toBackupNovelTracking() = BackupNovelTracking(
+private fun NovelTrack.toBackupNovelTracking(timeZone: TimeZone) = BackupNovelTracking(
     trackerId = this.trackerId,
     remoteId = this.remoteId,
     libraryId = this.libraryId,
@@ -234,7 +236,9 @@ private fun NovelTrack.toBackupNovelTracking() = BackupNovelTracking(
     status = this.status,
     score = this.score,
     remoteUrl = this.remoteUrl,
-    startDate = this.startDate.toEpochMillisOrZero(),
-    finishDate = this.finishDate.toEpochMillisOrZero(),
+    startDate = this.startDate?.toInstant(timeZone).toEpochMillisOrZero(),
+    finishDate = this.finishDate?.toInstant(timeZone).toEpochMillisOrZero(),
+    startedOn = this.startDate,
+    finishedOn = this.finishDate,
     private = this.private,
 )

@@ -9,6 +9,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import reikai.domain.track.TrackFieldMutations
+import tachiyomi.domain.track.model.TrackDate
 
 /** A refresh takes the chapter total from the catalogue, which keeps growing for an ongoing novel. */
 class NovelListRefreshTest {
@@ -35,7 +36,10 @@ class NovelListRefreshTest {
         track.last_chapter_read shouldBe 520.0
     }
 
-    private val tracker = mockk<Tracker> { every { getCompletionStatus() } returns COMPLETED }
+    private val tracker = mockk<Tracker> {
+        every { getCompletionStatus() } returns COMPLETED
+        every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
+    }
 
     private fun boundAt(total: Long) = Track.create(1L).apply { total_chapters = total }
 

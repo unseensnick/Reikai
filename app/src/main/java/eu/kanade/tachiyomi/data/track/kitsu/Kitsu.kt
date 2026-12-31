@@ -77,11 +77,15 @@ class Kitsu(
 
     override val supportsReadingDates: Boolean = true
 
+    override val keepsTimeOfReadingDates: Boolean = true
+
     override val supportsPrivateTracking: Boolean = true
 
     private val interceptor by lazy { KitsuInterceptor(this, json) }
 
-    private val api by lazy { KitsuApi(id, client, interceptor, json) }
+    private val api by lazy {
+        KitsuApi(id, client, interceptor, json)
+    }
 
     // RK: full library pull for the recommendation taste profile.
     suspend fun getUserLibrary(): List<KitsuLibraryEntry> = api.getUserLibrary()
@@ -153,12 +157,8 @@ class Kitsu(
             if (didReadChapter) {
                 if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
                     track.status = COMPLETED
-                    track.finished_reading_date = System.currentTimeMillis()
                 } else {
                     track.status = READING
-                    if (track.last_chapter_read == 1.0) {
-                        track.started_reading_date = System.currentTimeMillis()
-                    }
                 }
             }
         }

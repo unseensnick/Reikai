@@ -9,6 +9,7 @@ import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.track.TrackFieldMutations
 import reikai.domain.track.TrackWriter
 import reikai.domain.track.pushTrackEdit
+import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
@@ -38,11 +39,11 @@ class NovelTrackUpdater(
     override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) =
         updateRemote(tracker, track) { TrackFieldMutations.applyScore(tracker, it, scoreString) }
 
-    override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, epochMillis: Long) =
-        updateRemote(tracker, track) { it.started_reading_date = epochMillis }
+    override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, date: TrackDate?) =
+        updateRemote(tracker, track) { it.started_reading_date = date }
 
-    override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, epochMillis: Long) =
-        updateRemote(tracker, track) { it.finished_reading_date = epochMillis }
+    override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, date: TrackDate?) =
+        updateRemote(tracker, track) { it.finished_reading_date = date }
 
     override suspend fun setRemotePrivate(tracker: Tracker, track: DbTrack, private: Boolean) =
         updateRemote(tracker, track) { it.private = private }

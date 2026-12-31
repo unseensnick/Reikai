@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -256,6 +257,7 @@ class HikkaApi(
                 rereads = 1
             }
 
+            val timeZone = TimeZoneContext.System.currentTimeZone()
             val payload = buildJsonObject {
                 put("note", read?.note.orEmpty())
                 put("chapters", track.last_chapter_read.toInt())
@@ -263,8 +265,8 @@ class HikkaApi(
                 put("rereads", rereads)
                 put("score", track.score.toInt())
                 put("status", track.toApiStatus())
-                put("start_date", if (track.started_reading_date > 0L) track.started_reading_date / 1000 else null)
-                put("end_date", if (track.finished_reading_date > 0L) track.finished_reading_date / 1000 else null)
+                put("start_date", track.started_reading_date?.toInstant(timeZone)?.epochSeconds)
+                put("end_date", track.finished_reading_date?.toInstant(timeZone)?.epochSeconds)
             }
 
             with(json) {

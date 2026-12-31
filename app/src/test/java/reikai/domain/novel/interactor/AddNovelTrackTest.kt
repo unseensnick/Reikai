@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -19,12 +20,15 @@ import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelTrackUpdater
 import reikai.domain.track.ownChapterNumbers
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 /** What binding a tracker to a novel sends the site from the novel's own reading. */
 class AddNovelTrackTest {
 
-    private val tracker = mockk<Tracker>(relaxed = true)
+    private val tracker = mockk<Tracker>(relaxed = true) {
+        every { toTrackDate(any()) } answers { TrackDate.Moment(firstArg()) }
+    }
     private val updater = mockk<NovelTrackUpdater>(relaxed = true)
     private val chapters = mockk<NovelChapterRepository>()
     private val history = mockk<NovelHistoryRepository>()
@@ -83,7 +87,9 @@ class AddNovelTrackTest {
     fun `the day reading began is sent to the site`() = runTest {
         bindAfterReading(true, false)
 
-        coVerify { updater.setRemoteStartDate(tracker, any(), FIRST_READ_AT) }
+        coVerify {
+            updater.setRemoteStartDate(tracker, any(), TrackDate.Moment(Instant.fromEpochMilliseconds(FIRST_READ_AT)))
+        }
     }
 
     companion object {

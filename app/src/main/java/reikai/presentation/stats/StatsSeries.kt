@@ -1,6 +1,7 @@
 package reikai.presentation.stats
 
 import eu.kanade.tachiyomi.data.track.Tracker
+import kotlinx.datetime.TimeZoneContext
 import reikai.domain.library.SmartUpdateFacts
 import reikai.domain.library.TagAliases
 import reikai.domain.merge.EntryMergeManager
@@ -92,7 +93,9 @@ class StatsSeries<T>(
                 meanScore = means[id(title)],
                 trackStatus = groupStatusTrack(groupTracks, trackers.keys)
                     ?.let { track -> trackers[track.trackerId]?.trackStatusOf(track.status) },
-                trackerStartedAt = groupTracks.mapNotNull { it.startDate }.minOrNull(),
+                trackerStartedAt = groupTracks
+                    .mapNotNull { it.startDate?.toInstant(TimeZoneContext.System.currentTimeZone()) }
+                    .minOrNull(),
                 readDuration = memberIds.sumOf { readDuration[it] ?: 0L },
                 firstLoggedReadAt = memberIds.mapNotNull(firstLoggedRead::get).minOrNull(),
             )

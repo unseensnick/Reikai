@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.toBackupChapter
 import eu.kanade.tachiyomi.data.backup.models.toBackupTracking
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.TimeZoneContext
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
@@ -165,7 +166,7 @@ class MangaBackupCreator(
             ),
             Manga::id,
         ) { _, backup, tracks ->
-            backup.tracking = tracks.map { it.toBackupTracking() }
+            backup.tracking = tracks.map { it.toBackupTracking(TimeZoneContext.System.currentTimeZone()) }
         }
     }
 

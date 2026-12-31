@@ -727,10 +727,17 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Track progress on chapters published in parts or combined into one release.** You can confirm the parts or range in the duplicate editor.
 - **Syncing progress from a manga server now marks only the matching chapter read in Reikai.** If the server reports chapter 12, skipped chapters 1 through 11 stay unread.
 - **Searching a tracker for a series not yet tracked there now starts from the title the details page shows, Edit info included.**
+- **Kitsu and Hikka now ask for the time as well as the day when you set a start or finish date (from Mihon).** Upstream: mihon 1a9550a5f.
+- **Marking a manga or novel Completed on a tracker now fills in a missing finish date (from Mihon).** Upstream: mihon 4bd2bfa62.
 - **Adding a tracker now goes straight to the right entry when the source gives its ID (from Mihon).** It searches by title otherwise.
 
 #### Fixed
 
+- **Tracker start and finish dates no longer shift by a day when your time zone changes (from Mihon).** Dates saved in another time zone move back to their own day when you update.
+- **Chapters read offline are now dated the day you read them on your trackers, not the day they were sent (from Mihon).** Upstream: mihon ff6a4a8b6.
+- **Adding a tracker to a manga or novel you have already finished now dates the finish by your last read (from Mihon).** Upstream: mihon 2f782b7d4.
+- **The tracker date picker no longer offers tomorrow or leaves out today in some time zones (from Mihon).** Upstream: mihon 8aae4668f.
+- **Dates you removed on MyAnimeList no longer come back with the next update (from Mihon).** Upstream: mihon 3a328e079.
 - **With Share trackers across merged sources off, each source's own tracker follows that source's chapter numbers again.** Marking chapters of several sources read tells each its own.
 - **Marking a chapter read on a merged series tells the Komga, Kavita or Suwayomi server it came from, whichever source's page you opened.** With two of them merged, each hears of its own chapters.
 - **Unmerging a series no longer links your Komga, Kavita or Suwayomi entry to its other sources, which could send the server their chapter numbers.** Links an older version left there are ignored.
