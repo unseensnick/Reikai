@@ -38,7 +38,9 @@ Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 
 - 0.5.2 to this build with a test library of 6,772 chapters: every row kept; an empty group name is now blank text.
 - Real sources on the debug and the minified build: languages, locks, thumbnails, rating, extra details and other titles arrive. Read marks, a bookmark and a saved page survived the first refresh.
 - A backup restored into an empty app gave the same library, the new details included.
-- Not tried: a novel source on API 1.7, adding a tracker by the source's ID (needs a login), the duplicate warning, the owner's own library.
+- With the dates and the language filter in, again from 0.5.2: every row kept, tracker dates and next updates on their own days, four of seven languages hidden (33 of 88 chapters left, as the old group filter had it). A backup restored on the minified build matched the library it was made from, dates and hidden languages included.
+- The MangaDex wrapper over an extension from before API 1.7 still shows the rating, the web page and the grouped tags.
+- Not tried: sending dates to a real tracker (needs a login), a novel source on API 1.7, adding a tracker by the source's ID (needs a login), the duplicate warning, the owner's own library.
 
 ## Known limits
 

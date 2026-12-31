@@ -28,7 +28,7 @@ Backlog, grouped by area. Unordered within an area.
 ### Sources
 
 - **Chapter matching** `[L]` - verify source switching over long sessions in the integrated release build. Compare split chapter counts with tracker updates. Verify recovery on removable storage and under real storage pressure before release. [Plan](docs/dev/plans/chapter-matching.md).
-- **Extension API 1.7 and day-exact tracker dates** `[L]` - keep the details extensions now give (language, locked chapters, other titles, ratings, thumbnails), and the tracker dates Mihon stores as days. Waits on the owner's yes to two database steps. [Plan](docs/dev/plans/extension-api-1.7.md).
+- **Remove the old tracker date columns** `[S]` - step 97, still in the 0.6.0 cycle, once the day-exact dates have been in use for a while. The rest of extension API 1.7 is built: [Plan](docs/dev/plans/extension-api-1.7.md).
 - **Revive the LN plugin fork, starting with a volume-paged chapter list** `[M]` - one English translation site now puts only the first volume's chapters on a novel's page and loads the rest per volume (`?tab=table_contents&lnt_volume=<id>&lnt_page=<n>`, 50 a page), so the plugin lists 32 of 610 chapters on a long series; make each volume a `parsePage` page labelled with its name, which the host already supports, after bringing `reikai-lnreader-plugins` back in step with upstream.
 
 ### Translation
