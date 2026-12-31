@@ -18,6 +18,7 @@ import reikai.domain.entry.CarryCustomInfo
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.HideSeries
+import reikai.domain.library.StoredType
 import reikai.domain.migration.ChapterTransfer
 import reikai.domain.migration.MigrationSwapEffects
 import reikai.domain.migration.forMigration
@@ -143,6 +144,7 @@ class MigrateNovelUseCase(
                     currentChapters.map { it.forMigration(fromLanguage) },
                     targetChapters.map { it.forMigration(toLanguage) },
                     novelChapterRepository.getByNovelId(current.id).mapTo(hashSetOf()) { it.id },
+                    swapEffects.hiddenIn(StoredType.NOVELS, current.source),
                 )
                 val carried = computeChapterMigration(transfers, targetChapters)
                 // One transaction, the twin of the manga carry's repository write, and checked: a

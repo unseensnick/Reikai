@@ -105,6 +105,7 @@ class RestoreRepositoryImpl(
             entry.activity,
             entry.reportConflicts,
             removed = entry.chapterTombstones,
+            chapterLinks = entry.chapterLinks,
             insertRetained = { index, at ->
                 with(entry.chapters[index]) {
                     database.chapterQueries.restoreRetained(

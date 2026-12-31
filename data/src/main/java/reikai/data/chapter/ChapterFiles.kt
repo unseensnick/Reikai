@@ -444,8 +444,9 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
             it.forEach(::validateName)
         }
 
+        // Not NFKC, which reads the "…" or "／" a title's folder can hold as dots and a path separator.
         private fun foldName(name: String): String =
-            Normalizer.normalize(name, Normalizer.Form.NFKC).uppercase().lowercase()
+            Normalizer.normalize(name, Normalizer.Form.NFC).uppercase().lowercase()
 
         private fun validateName(name: String) {
             val folded = foldName(name)

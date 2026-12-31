@@ -112,11 +112,11 @@ class KitsuScoreRestoreConformanceTest {
         restore(
             RestoreOptions(libraryEntries = true, categories = false, appSettings = false),
             mockk<MangaRestorer>(relaxed = true) {
-                coEvery { restore(any(), any(), reportConflicts = any()) } coAnswers
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } coAnswers
                     { manga += firstArg<List<BackupManga>>() }
             },
             mockk<NovelRestorer>(relaxed = true) {
-                coEvery { restore(any(), any(), reportConflicts = any()) } coAnswers
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } coAnswers
                     { novels += firstArg<BackupNovel>() }
             },
         )

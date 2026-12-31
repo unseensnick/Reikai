@@ -6,8 +6,9 @@ import android.os.Bundle
 import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +20,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import reikai.util.MainActivityTarget
 import reikai.util.runCatchingCancellable
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.i18n.MR
 
 /** Every main-process entry point shares the same decision, including a worker that starts the process. */
 internal object RecoveryStartup {
@@ -64,10 +67,7 @@ internal object RecoveryStartup {
         }
         val waiting = !isReady
         if (waiting) {
-            val loading = FrameLayout(activity).apply {
-                addView(ProgressBar(activity), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-            }
-            activity.setContentView(loading)
+            activity.setContentView(loading(activity))
         }
         activity.lifecycleScope.launch {
             val result = session.awaitSelection()
@@ -82,6 +82,24 @@ internal object RecoveryStartup {
             }
             redirect(activity)
             activity.finish()
+        }
+    }
+
+    // The upgrade can copy a whole library. Compose's own screen needs settings no one can read yet.
+    private fun loading(activity: Activity) = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        val space = (32 * resources.displayMetrics.density).toInt()
+        setPadding(space, space, space, space)
+        addView(ProgressBar(activity), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        for ((text, size) in listOf(MR.strings.app_migrating_title to 22f, MR.strings.app_migrating_summary to 14f)) {
+            val label = TextView(activity).apply {
+                this.text = activity.stringResource(text)
+                textSize = size
+                gravity = Gravity.CENTER
+                setPadding(0, space / 2, 0, 0)
+            }
+            addView(label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
     }
 

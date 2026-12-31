@@ -119,6 +119,18 @@ class HiddenChapterCarry(
         }
     }
 
+    /** Hides at its links here each chapter [incoming] hid at another, and frees the old link unless it is [kept]. */
+    internal suspend fun restoreMoved(
+        type: StoredType,
+        incoming: Set<String>,
+        moves: Map<String, Set<String>>,
+        kept: Set<String>,
+    ) {
+        hidden(type).changeHidden { current ->
+            current.unhiding(moves.keys - kept + moves.values.flatten()) + incoming.hiddenAt(moves)
+        }
+    }
+
     private companion object {
         const val PARKED = "release:"
     }

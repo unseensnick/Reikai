@@ -694,6 +694,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The missing-sources list before a restore names a novel source this device has seen, instead of showing its id.**
 - **A novel's edited author, artist, description, genres or status in a backup from Reikai 0.1 or 0.2 now survives the next refresh after a restore.**
 - **After a restore, a decimal manga chapter such as 10.1 that its source lists again now keeps its read and bookmark state.**
+- **A chapter you hid now stays hidden after a restore, even if its site changed its link since the backup.**
 
 ### Tracking
 

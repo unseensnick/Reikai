@@ -95,6 +95,7 @@ class NovelDownloadCache(
 
     private var saveJob: Job? = null
     private val initialIndex: Job
+    private val initialScan: Job
 
     init {
         fileGuard.reservations(StoredType.NOVELS).onEach {
@@ -103,8 +104,13 @@ class NovelDownloadCache(
         }.launchIn(scope)
         // Re-scan when the storage location moves: the files relocate under the new root.
         storageManager.changes.onEach { invalidate() }.launchIn(scope)
+        // Only an index with nothing saved waits for a scan. A saved one answers while it is scanned again.
         initialIndex = scope.launch {
             restoreIndex()
+            if (lastRenew == 0L) renew()
+        }
+        initialScan = scope.launch {
+            initialIndex.join()
             if (isStale()) renew()
         }
     }
@@ -147,7 +153,7 @@ class NovelDownloadCache(
 
     // Search and export take one snapshot. A later badge update cannot repair an empty book.
     internal suspend fun awaitInitialIndex() {
-        initialIndex.join()
+        initialScan.join()
         if (reservations == null) changes.first { reservations != null }
     }
 

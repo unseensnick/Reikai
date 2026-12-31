@@ -122,7 +122,8 @@ private sealed interface OfflineBody {
     class Novel(val blocks: List<OfflineBlock>) : OfflineBody
 }
 
-private const val MAX_HTML = 8L * 1024 * 1024
+// A novel's download holds its pictures, each up to 5 MB before encoding
+private const val MAX_HTML = 64L * 1024 * 1024
 private const val MAX_PAGE = 32L * 1024 * 1024
 private const val MAX_ENTRIES = 10_000
 

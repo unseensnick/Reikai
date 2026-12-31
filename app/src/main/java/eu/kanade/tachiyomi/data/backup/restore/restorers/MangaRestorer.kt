@@ -76,6 +76,7 @@ class MangaRestorer(
         backupCategories: List<BackupCategory>,
         keepLibraryCategories: Boolean = false, // RK
         reportConflicts: (Int) -> Unit = {}, // RK
+        chapterLinks: (source: Long, links: Map<String, String>) -> Unit = { _, _ -> }, // RK
     ) {
         // RK: through the kernel the novel restore calls, since a universal row may share a manga row's name
         val categoryIdOf = backupCategoryIds(backupCategories.backedUpByOrder(), getCategories.await())
@@ -115,6 +116,7 @@ class MangaRestorer(
                 },
                 activity = backupManga.releaseActivity,
                 reportConflicts = reportConflicts,
+                chapterLinks = { chapterLinks(backupManga.source, it) },
                 readingSessions = backupManga.readingSessions.map { it.toUrlReadingSession() },
                 manualOrder = backupManga.restoredManualOrder(categoryIdOf),
                 chapterTombstones = backupManga.chapterTombstones.map { it.toChapterTombstone(Int.MAX_VALUE.toLong()) },

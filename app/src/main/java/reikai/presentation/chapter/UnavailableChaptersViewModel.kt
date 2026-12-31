@@ -10,6 +10,7 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import mihon.core.metro.AppCoroutineScope
 import reikai.data.chapter.RecentLink
 import reikai.data.chapter.ReleaseRow
 import reikai.data.chapter.UnavailableChapter
@@ -75,6 +77,7 @@ class UnavailableChaptersViewModel(
     novelGroups: NovelMergeManager,
     mangaSources: SourceManager,
     novelSources: NovelSourceManager,
+    @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -180,10 +183,11 @@ class UnavailableChaptersViewModel(
         if (dialog.value != ReviewDialog.Working) dialog.value = null
     }
 
+    // A closed screen must not cut a removal, link or undo off half way
     private fun work(block: suspend () -> ReviewDialog?) {
         if (dialog.value == ReviewDialog.Working) return
         dialog.value = ReviewDialog.Working
-        viewModelScope.launchIO {
+        appScope.launchIO {
             dialog.value = runCatchingCancellable { block() }.getOrElse { ReviewDialog.Failed }
         }
     }

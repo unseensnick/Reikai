@@ -52,10 +52,10 @@ internal class ChapterTransfer(
     val readOnly: Boolean = false,
     alignedRead: Boolean = false,
     val unique: Boolean = true,
+    val dateFetch: Instant = from.dateFetch,
 ) {
     val read = to.read || ((from.read || alignedRead) && !to.identity.match.explicitUnread)
     val bookmark = to.bookmark || (!readOnly && from.bookmark)
-    val dateFetch = if (readOnly) to.dateFetch else from.dateFetch
 }
 
 private class Candidate {
@@ -85,6 +85,7 @@ internal fun matchedSourceChapters(
     current: List<MigrationChapter>,
     target: List<MigrationChapter>,
     listed: Set<Long>? = null,
+    hidden: (url: String) -> Boolean = { false },
 ): List<ChapterTransfer> {
     val origin = current.firstOrNull()?.sourceLanguage
     val destination = target.firstOrNull()?.sourceLanguage
@@ -134,6 +135,8 @@ internal fun matchedSourceChapters(
     val owners = mutableMapOf<MigrationChapter, Candidate>()
     val destinations = mutableMapOf<MigrationChapter, Candidate>()
     val read = mutableMapOf<MigrationChapter, MigrationChapter>()
+    // Every upload of a chapter the series already had is as old as that chapter, or Updates lists it as new.
+    val known = mutableMapOf<MigrationChapter, MigrationChapter>()
     val supported = hashSetOf<String>()
     val agreed = hashSetOf<String>()
     named.keys.mapTo(agreed) { it.printed!! }
@@ -164,6 +167,8 @@ internal fun matchedSourceChapters(
                 if (from.read) read[to] = from
                 // A translated caption can establish a read, never ownership from a supplied index.
                 if (!printed) continue
+                // Only the owner takes a hide, and an older copy without it would show a hidden merged chapter again.
+                if (compatible && !hidden(from.url)) known.putIfAbsent(to, from)
                 agreed += number
                 supported += number
                 if (pinned) continue
@@ -191,6 +196,7 @@ internal fun matchedSourceChapters(
         }
         val owner = named[to] ?: exact ?: titles[to]?.takeIf { allowTitles }
         val donor = read[to]
+        val same = known[to]
         when {
             owner != null -> ChapterTransfer(
                 owner,
@@ -198,7 +204,8 @@ internal fun matchedSourceChapters(
                 alignedRead = donor != null,
                 unique = exact == null || (candidate?.unique == true && destinations.getValue(owner).unique),
             )
-            donor != null && !to.identity.match.explicitUnread -> ChapterTransfer(donor, to, readOnly = true)
+            donor != null || same != null ->
+                ChapterTransfer(donor ?: same!!, to, readOnly = true, dateFetch = (same ?: to).dateFetch)
             else -> null
         }
     }

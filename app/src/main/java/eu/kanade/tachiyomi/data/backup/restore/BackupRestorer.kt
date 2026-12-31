@@ -264,7 +264,7 @@ class BackupRestorer(
             if (options.libraryEntries) {
                 launch {
                     appPreferences?.join()
-                    restoreLibraryStream(uri, mangaLibrary(summary, options))
+                    restoreLibraryStream(uri, mangaLibrary(summary, options, incoming))
                 }
             }
             // RK -->
@@ -280,7 +280,7 @@ class BackupRestorer(
             if (options.libraryEntries) {
                 launch {
                     appPreferences?.join()
-                    restoreLibraryStream(uri, novelLibrary(summary, options))
+                    restoreLibraryStream(uri, novelLibrary(summary, options, incoming))
                 }
             }
             // RK <--
@@ -290,7 +290,7 @@ class BackupRestorer(
         }
         if (options.libraryEntries && incoming.deferred.isNotEmpty()) {
             restoreIsolated(RestoreSection.APP_SETTINGS, "hidden chapters") {
-                preferenceRestorer.restoreUnavailableMarks(incoming)
+                preferenceRestorer.restoreChapterMarks(incoming)
             }
         }
         restoreExtensions(summary, options, trusted) // RK
@@ -516,6 +516,7 @@ class BackupRestorer(
     private fun novelLibrary(
         summary: BackupSummary,
         options: RestoreOptions,
+        incoming: IncomingHiddenMarks,
     ): LibraryRestore<BackupNovel, String, BackupNovelSourceRef> {
         // With Categories off, novels are not assigned to same-named pre-existing categories either, as manga's
         // are not. Pinned by RestoreCategoryGateConformanceTest.
@@ -546,6 +547,7 @@ class BackupRestorer(
                     options.keepLibraryCategories,
                     universalOrders,
                     restoreReport::chapterConflicts,
+                    { source, links -> incoming.placed(StoredType.NOVELS, source, links) },
                 )
             },
             title = { it.title },
@@ -622,6 +624,7 @@ class BackupRestorer(
     private fun mangaLibrary(
         summary: BackupSummary,
         options: RestoreOptions,
+        incoming: IncomingHiddenMarks, // RK
     ): LibraryRestore<BackupManga, Long, BackupMangaSourceRef> {
         val backupCategories = if (options.categories) summary.backupCategories else emptyList()
         return LibraryRestore(
@@ -648,6 +651,7 @@ class BackupRestorer(
                         backupCategories,
                         options.keepLibraryCategories,
                         restoreReport::chapterConflicts,
+                        { source, links -> incoming.placed(StoredType.MANGA, source.toString(), links) },
                     )
                 }
             },

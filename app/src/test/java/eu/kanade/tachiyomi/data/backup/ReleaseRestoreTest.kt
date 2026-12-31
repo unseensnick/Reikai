@@ -1740,12 +1740,14 @@ class ReleaseRestoreTest {
                 is BackupManga -> {
                     val wire = ProtoBuf.encodeToByteArray(BackupManga.serializer(), entry)
                     val decoded = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
-                    mangaRestorer(database, copyMarks = marks).restore(listOf(decoded), emptyList()) { conflicts += it }
+                    mangaRestorer(database, copyMarks = marks)
+                        .restore(listOf(decoded), emptyList(), reportConflicts = { conflicts += it })
                 }
                 is BackupNovel -> {
                     val wire = ProtoBuf.encodeToByteArray(BackupNovel.serializer(), entry)
                     val decoded = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
-                    novelBackupRestorer(database, marks).restore(decoded, emptyList()) { conflicts += it }
+                    novelBackupRestorer(database, marks)
+                        .restore(decoded, emptyList(), reportConflicts = { conflicts += it })
                 }
                 else -> error("Unexpected backup type")
             }

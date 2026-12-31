@@ -6,6 +6,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.library.StoredType
 import reikai.util.runCatchingCancellable
+import java.util.concurrent.ConcurrentHashMap
 
 // A live address can carry aliases even in the ordinary chapter list. Field 16 is a scalar
 // on novels, so reading the manga projection on a novel would reject a valid backup.
@@ -89,7 +90,30 @@ class IncomingHiddenMarks {
 
     internal fun retained(type: StoredType): Map<String, String> = byType.getValue(type).retained
 
+    /** The hidden marks each type's settings restored, for the ones only the restored library can place. */
     internal val deferred = mutableMapOf<StoredType, Set<String>>()
+
+    /** The addresses at which the settings left the device's own marks. */
+    internal val kept = mutableMapOf<StoredType, Set<String>>()
+
+    private val places = StoredType.entries.associateWith { ConcurrentHashMap<String, Set<String>>() }
+
+    /** [links] are one restored series' chapters, the backup's link to the one here. Only hidden ones are kept. */
+    internal fun placed(type: StoredType, source: String, links: Map<String, String>) {
+        val marks = deferred[type] ?: return
+        for ((from, to) in links) {
+            val key = hiddenChapterKey(source, from)
+            if (key !in marks) continue
+            // Two series of one source can share a link, and each keeps the hide
+            val _ = places.getValue(type).merge(key, setOf(hiddenChapterKey(source, to))) { a, b -> a + b }
+        }
+    }
+
+    /** Where each hidden chapter the file ties to one link is here, when that is another link for any of them. */
+    internal fun moves(type: StoredType): Map<String, Set<String>> {
+        val disputed = reserved(type) ?: return emptyMap()
+        return places.getValue(type).filter { (from, to) -> from !in disputed && to.any { it != from } }
+    }
 
     private class Addresses {
         var keys: MutableSet<String>? = hashSetOf()

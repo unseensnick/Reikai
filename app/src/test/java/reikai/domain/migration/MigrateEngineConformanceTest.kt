@@ -520,6 +520,52 @@ class MigrateEngineConformanceTest {
         outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
     }
 
+    /** Updates lists what was fetched after the series was added, so a later date reads as a new release. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `every upload of a chapter the series had is as old as that chapter`(engine: MigrateEngine) = runTest {
+        val source = listOf(
+            Ch(1, 1.0, read = true, dateFetch = 100, name = "Chapter 1"),
+            Ch(2, 2.0, dateFetch = 200, name = "Chapter 2"),
+        )
+        val target = listOf(
+            Ch(11, 1.0, dateFetch = 900, groups = listOf("A")),
+            Ch(12, 1.0, dateFetch = 900, groups = listOf("B")),
+            Ch(13, 2.0, dateFetch = 900, groups = listOf("A")),
+            Ch(14, 2.0, dateFetch = 900, groups = listOf("B")),
+            Ch(15, 2.0, dateFetch = 900, match = ChapterMatch(explicitUnread = true)),
+            Ch(16, 3.0, dateFetch = 900),
+        )
+        val outcome = engine.migrate(
+            Setup(sourceChapters = source, targetChapters = target),
+            replace = true,
+            flags = setOf(Flag.CHAPTER),
+        )
+        outcome.error shouldBe null
+        outcome.targetChapters.sortedBy { it.id }.map { it.read to it.dateFetch } shouldBe
+            listOf(true to 100L, true to 100L, false to 200L, false to 200L, false to 200L, false to 900L)
+    }
+
+    /** Only the clear match takes the hide. An older copy beside it, not hidden, would show the merged row again. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `the extra upload of a hidden chapter does not look older than the hide`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(
+            Setup(
+                sourceChapters = listOf(Ch(1, 1.0, dateFetch = 100, groups = listOf("A"))),
+                targetChapters = listOf(
+                    Ch(11, 1.0, dateFetch = 900, groups = listOf("A")),
+                    Ch(12, 1.0, dateFetch = 900, groups = listOf("B")),
+                ),
+                hidden = listOf(Hide(1, at = 500)),
+            ),
+            replace = true,
+            flags = setOf(Flag.CHAPTER),
+        )
+        outcome.error shouldBe null
+        outcome.targetChapters.sortedBy { it.id }.map { it.dateFetch } shouldBe listOf(100L, 900L)
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
     fun `translated uploads share read flags but only one receives activity`(engine: MigrateEngine) =

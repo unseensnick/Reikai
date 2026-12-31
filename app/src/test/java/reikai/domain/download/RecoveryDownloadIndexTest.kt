@@ -532,12 +532,14 @@ class RecoveryDownloadIndexTest {
         val mangaQueue = mockk<DownloadManager>(relaxUnitFun = true) {
             coEvery { awaitQueueRestored() } returns Unit
             every { isQueueRestored } returns true
+            coEvery { awaitQueueRestored() } returns Unit
             every { getQueuedDownloadOrNull(any()) } returns null
             every { isWriting(any()) } returns false
         }
         val novelQueue = mockk<NovelDownloadManager>(relaxUnitFun = true) {
             coEvery { awaitQueueRestored() } returns Unit
             every { isQueueRestored } returns true
+            coEvery { awaitQueueRestored() } returns Unit
             every { queueState } returns MutableStateFlow(emptyList())
         }
         private val downloads = RecoveryDownloads(
@@ -676,10 +678,12 @@ class RecoveryDownloadIndexTest {
             val novelIndex by lazy { NovelDownloadCache(scope, context, storage, novels, interval, guard) }
             val mangaQueue = mockk<DownloadManager> {
                 every { isQueueRestored } returns true
+                coEvery { awaitQueueRestored() } returns Unit
                 every { getQueuedDownloadOrNull(any()) } returns null
             }
             val novelQueue = mockk<NovelDownloadManager> {
                 every { isQueueRestored } returns true
+                coEvery { awaitQueueRestored() } returns Unit
                 every { queueState } returns MutableStateFlow(emptyList())
             }
             val downloads = RecoveryDownloads(

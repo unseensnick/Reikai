@@ -25,6 +25,8 @@ data class RestoredManga(
     val releases: List<ReleaseInput> = emptyList(),
     val activity: List<ReleaseActivity> = emptyList(),
     val reportConflicts: (Int) -> Unit = {},
+    // Told each restored chapter's link in the backup and the one it has here
+    val chapterLinks: (Map<String, String>) -> Unit = {},
     // The reading log's sessions, keyed by url, which land after the chapters do.
     val readingSessions: List<UrlReadingSession> = emptyList(),
     // The entry's places in Manual library orders, as this device's (category id, position).

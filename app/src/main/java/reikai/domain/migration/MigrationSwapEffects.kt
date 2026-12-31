@@ -12,6 +12,7 @@ import reikai.domain.chapter.isApart
 import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.library.StoredType
 import reikai.domain.library.libraryMembershipChanged
 import reikai.domain.manga.MangaGroupCategories
 import reikai.domain.manga.MangaMergeManager
@@ -38,6 +39,11 @@ class MigrationSwapEffects(
     private val copyMarks: ChapterCopyMarkRepository,
     private val hiddenCarry: HiddenChapterCarry,
 ) {
+
+    internal fun hiddenIn(type: StoredType, source: String): (url: String) -> Boolean {
+        val marks = hiddenCarry.sourceMarks(type)
+        return { url -> marks(source, url) }
+    }
 
     /** Keep existing target decisions. A manual join identifies its original releases only. */
     internal suspend fun carryChapterMarks(

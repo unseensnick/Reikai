@@ -20,6 +20,7 @@ import reikai.domain.entry.CarryCustomInfo // RK
 import reikai.domain.entry.EntryId // RK
 import reikai.domain.library.ContentType // RK
 import reikai.domain.library.HideSeries // RK
+import reikai.domain.library.StoredType // RK
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.migration.MigrationSwapEffects // RK
 import reikai.domain.migration.forMigration // RK
@@ -126,6 +127,7 @@ class MigrateMangaUseCase(
                     prevMangaChapters.map { it.forMigration(fromLanguage) },
                     mangaChapters.map { it.forMigration(toLanguage) },
                     getChaptersByMangaId.await(current.id).mapTo(hashSetOf()) { it.id },
+                    swapEffects.hiddenIn(StoredType.MANGA, current.source.toString()),
                 )
                 val matches = transfers.filterNot { it.readOnly }
                 val period = historyRepository.activity.current

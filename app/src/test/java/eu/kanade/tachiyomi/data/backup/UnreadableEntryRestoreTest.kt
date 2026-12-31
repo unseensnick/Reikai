@@ -56,11 +56,11 @@ class UnreadableEntryRestoreTest(private val type: Type) {
             file,
             RestoreOptions(appSettings = false, sourceSettings = false),
             mangaRestorer = mockk(relaxed = true) {
-                coEvery { restore(any(), any(), reportConflicts = any()) } answers
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } answers
                     { restored += firstArg<List<BackupManga>>().map { it.url } }
             },
             novelRestorer = mockk(relaxed = true) {
-                coEvery { restore(any(), any(), reportConflicts = any()) } answers
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } answers
                     { restored += firstArg<BackupNovel>().url }
             },
             cacheDir = cache.root,

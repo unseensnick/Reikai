@@ -6,7 +6,9 @@ import androidx.sqlite.execSQL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import reikai.domain.recovery.RecoveryPurge
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import java.io.File
 import java.util.UUID
@@ -86,7 +88,8 @@ class DatabaseRecovery internal constructor(
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "Could not check the library database" }
         true
     }
 
@@ -175,7 +178,8 @@ class DatabaseRecovery internal constructor(
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "Could not prepare the library database" }
         RecoveryIssue.Failure
     }
 
@@ -249,7 +253,8 @@ class DatabaseRecovery internal constructor(
     private suspend fun convert(file: File, db: SQLiteConnection, version: Long, revision: Long): RecoveryIssue? {
         try {
             upgradeDatabase(file, db, version, revision)
-        } catch (_: UnsafeConversion) {
+        } catch (e: UnsafeConversion) {
+            logcat(LogPriority.ERROR, e) { "The library upgrade failed its checks" }
             publish(state.copy(failedBuild = build()))
             return RecoveryIssue.UpgradeFailed
         }
@@ -419,7 +424,8 @@ class DatabaseRecovery internal constructor(
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "Could not remove the library's recovery copy" }
         false
     }
 
@@ -435,7 +441,8 @@ class DatabaseRecovery internal constructor(
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "Could not remove the library's recovery copy" }
         false
     }
 

@@ -50,6 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.backup.AppPreferenceCarry
 import reikai.data.backup.IncomingHiddenMarks
 import reikai.data.backup.ReleaseBackupStore
@@ -221,6 +222,64 @@ class PreferenceRestorerTest {
             }
         }
     }
+
+    /** The series was added again after its site changed links, so the settings alone name a link it no longer has. */
+    @ParameterizedTest(name = "another series still at the old link: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a hidden chapter stays hidden, and dated, when the library has it under another link`(shared: Boolean) =
+        runTest {
+            MangaRestoreHarness.create().use { device ->
+                val manga = MangaPreferences(store).hiddenChapters()
+                val novel = novelPreferences.hiddenChapters()
+                val marks = ChapterCopyMarkRepositoryImpl(device.database, backgroundScope)
+                suspend fun restore(link: String, prefs: List<BackupPreference>) {
+                    val books = listOfNotNull("book" to link, ("other" to "/a").takeIf { shared })
+                    restoreEncoded(
+                        Backup(
+                            books.map { (book, at) ->
+                                BackupManga(
+                                    7L,
+                                    book,
+                                    title = book,
+                                    chapters = listOf(
+                                        BackupChapter("$at/5", "Chapter 5: Rain", chapterNumber = 5f),
+                                        BackupChapter("$at/6", "Chapter 6: Snow", chapterNumber = 6f),
+                                    ),
+                                )
+                            },
+                            backupPreferences = prefs,
+                            backupNovels = books.map { (book, at) ->
+                                BackupNovel(
+                                    "7",
+                                    book,
+                                    title = book,
+                                    chapters = listOf(
+                                        BackupNovelChapter("$at/5", "Chapter 5: Rain", chapterNumber = 5.0),
+                                        BackupNovelChapter("$at/6", "Chapter 6: Snow", chapterNumber = 6.0),
+                                    ),
+                                )
+                            },
+                        ),
+                        RestoreOptions(
+                            libraryEntries = true,
+                            categories = false,
+                            appSettings = true,
+                            sourceSettings = false,
+                        ),
+                        mangaRestorer = mangaRestorer(device.database, copyMarks = marks),
+                        novelRestorer = novelBackupRestorer(device.database, marks),
+                        preferenceRestorer = preferences(ReleaseBackupStore(device.database)),
+                    )
+                }
+                restore("/b", emptyList())
+                val value = StringSetPreferenceValue(setOf("7|/a/5", "at:1|7|/a/5", "7|away"))
+                restore("/a", listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value)))
+
+                val moved = setOf("7|/b/5", "at:1|7|/b/5", "7|away")
+                manga.get() shouldBe if (shared) moved + setOf("7|/a/5", "at:1|7|/a/5") else moved
+                novel.get() shouldBe manga.get()
+            }
+        }
 
     @Test
     fun `settings cannot hide a new occupant or erase an existing mark at a reserved address`() = runTest {

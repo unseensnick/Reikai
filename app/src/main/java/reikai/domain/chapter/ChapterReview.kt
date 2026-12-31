@@ -72,7 +72,7 @@ class ChapterReview(
         changes + moves
     }
 
-    internal suspend fun batch(type: StoredType, owner: Long, action: ReviewAction): ReviewBatch = locked(type, owner) {
+    internal suspend fun batch(type: StoredType, owner: Long, action: ReviewAction): ReviewBatch = ready(type, owner) {
         val rows = ledger.rows(type, owner)
         val keys = recovery.hidden(type)
         val parked = ledger.placeholders(type, listOf(owner))
@@ -259,7 +259,13 @@ class ChapterReview(
     private suspend fun <T> changing(type: StoredType, owner: Long, block: suspend () -> T): T =
         translationLinks.around(type, owner) { locked(type, owner, block) }
 
-    suspend fun inspect(type: StoredType, owner: Long, id: Long, since: Long): ReviewItem = locked(type, owner) {
+    // As [locked], once the saved queue is back: until then every chapter looks busy and offers no action
+    private suspend fun <T> ready(type: StoredType, owner: Long, block: suspend () -> T): T {
+        downloads.awaitReady(type)
+        return locked(type, owner, block)
+    }
+
+    suspend fun inspect(type: StoredType, owner: Long, id: Long, since: Long): ReviewItem = ready(type, owner) {
         preview(type, owner, id, since)
     }
 

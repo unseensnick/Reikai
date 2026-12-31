@@ -451,6 +451,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     report: (Int) -> Unit,
     insertRetained: suspend (Int, Long) -> Long,
     removed: List<ChapterTombstone> = emptyList(),
+    chapterLinks: (Map<String, String>) -> Unit = {},
     restoreActive: suspend (ReleaseSelection) -> T,
 ): T = database.transactionWithResult {
     val queries = database.release_referenceQueries
@@ -546,6 +547,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     }.toMap()
     val writer = ReleaseWriter(database, type, owner, imports)
     val claimed = mutableSetOf<Long>()
+    val links = mutableMapOf<String, String>()
     val bindings = mutableMapOf<Long, String>()
     // A new upload can reuse the old link with a fresh file key. Two existing URLs
     // pointing at each other, on the other hand, do not authorize a swap.
@@ -568,6 +570,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             if (info.key.isNotEmpty()) byKey[info.key] = row
             val saved = missing[row.url]?.state?.takeIf { !match.retained && ownership.selection.safe(row.url) }
             writer.merge(match, row, saved)
+            if (info.unavailableAt == null && row.info.unavailableAt == null) links[match.input.url] = row.url
             val address = info.fileAddress
             if (address != null && (match.device == null || address != (row.info.fileAddress ?: row.url))) {
                 val holder = byUrl[address]
@@ -627,6 +630,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     val skipped = ownership.selection.skipped.count { it !in ownership.rejectedUrls }
     val conflicts = ownership.conflicts + writer.conflicts + skipped
     if (conflicts > 0) afterCommit { report(conflicts) }
+    if (links.isNotEmpty()) afterCommit { chapterLinks(links) }
     result
 }
 

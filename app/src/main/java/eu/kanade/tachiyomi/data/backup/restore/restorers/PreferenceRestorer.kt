@@ -77,9 +77,7 @@ class PreferenceRestorer(
             for (preference in toWrite) {
                 val type = hidden.hiddenType(preference.key) ?: continue
                 val marks = (preference.value as? StringSetPreferenceValue)?.value ?: continue
-                if (preference.key !in failed && incoming.retained(type).keys.any { it in marks }) {
-                    incoming.deferred[type] = marks
-                }
+                if (preference.key !in failed && marks.isNotEmpty()) incoming.deferred[type] = marks
             }
         }
         // An older backup carries plugin settings here rather than in Source settings, read when an engine is built
@@ -108,15 +106,21 @@ class PreferenceRestorer(
         releases.reservedAddresses(type).mapTo(reserved) { (source, url) ->
             hiddenChapterKey(source, url)
         }
+        incoming.kept[type] = reserved
         val marks = hidden.restoredMarks(type, restored.value, reserved)
         return preference.copy(value = StringSetPreferenceValue(marks))
     }
 
     // RK <--
 
-    // Defer the marks whose portable release must first prove sole ownership in the restored library.
-    suspend fun restoreUnavailableMarks(incoming: IncomingHiddenMarks) {
+    // Defer the marks whose portable release must first prove sole ownership in the restored library, and
+    // those of chapters the library has under another link than the backup.
+    suspend fun restoreChapterMarks(incoming: IncomingHiddenMarks) {
         for ((type, marks) in incoming.deferred) {
+            val moves = incoming.moves(type)
+            if (moves.isNotEmpty()) {
+                hidden.restoreMoved(type, marks, moves, incoming.kept[type].orEmpty())
+            }
             val retained = incoming.retained(type)
             val owned = releases.soleUnavailable(type).mapNotNullTo(hashSetOf()) { (source, url, owner) ->
                 val address = hiddenChapterKey(source, url)

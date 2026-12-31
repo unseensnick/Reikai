@@ -49,6 +49,12 @@ fun Set<String>.movingHidden(moved: Map<String, String>): Set<String> = mapTo(Ha
     moved[key]?.let { entry.removeSuffix(key) + it } ?: entry
 }
 
+/** Only the marks of the keys in [links], and their times, under every key each one links to. */
+internal fun Set<String>.hiddenAt(links: Map<String, Set<String>>): Set<String> = flatMapTo(HashSet()) { entry ->
+    val key = entry.hiddenEntryKey()
+    links[key].orEmpty().map { entry.removeSuffix(key) + it }
+}
+
 /** When each hidden key was hidden. A time without its key is an older version's unhide, and counts for nothing. */
 private fun Set<String>.hiddenTimes(): Map<String, Long> = asSequence()
     .filter { it.startsWith(AT) && it.hiddenEntryKey() in this }

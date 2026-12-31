@@ -143,6 +143,7 @@ class NovelRestorer(
         keepLibraryCategories: Boolean = false,
         universalOrders: Set<Long> = emptySet(),
         reportConflicts: (Int) -> Unit = {},
+        chapterLinks: (source: String, links: Map<String, String>) -> Unit = { _, _ -> },
     ) {
         val dbNovel = novelRepository.getByUrlAndSource(backupNovel.url, backupNovel.source)
         val novel = backupNovel.toNovelImpl()
@@ -188,6 +189,7 @@ class NovelRestorer(
                 backupNovel.releaseActivity,
                 reportConflicts,
                 removed = backupNovel.chapterTombstones.map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },
+                chapterLinks = { chapterLinks(restored.source, it) },
                 insertRetained = { index, at -> releases.retainNovel(decoded[index], at) },
             ) { selection ->
                 val numbers = selection.returningNumbers(StoredType.NOVELS, novelId, chapterNumberOverrides)

@@ -65,8 +65,11 @@ internal class RecoveryFiles(private val original: File, val root: File) {
         return !live.isFile || live.length() == 0L
     }
 
+    /** Only the schema the library has now is verified, or an older build would open a newer library unchecked. */
     fun verified(version: Long) {
-        val _ = root.resolve("verified-$version").createNewFile()
+        val name = "verified-$version"
+        root.listFiles { file -> file.name.startsWith("verified-") && file.name != name }?.forEach { it.delete() }
+        val _ = root.resolve(name).createNewFile()
     }
 
     suspend fun <T> locked(action: suspend () -> T): T = mutex.withLock {
