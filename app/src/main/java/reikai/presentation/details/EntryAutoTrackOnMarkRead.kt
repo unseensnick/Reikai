@@ -10,11 +10,14 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
 import reikai.domain.track.ChapterPushOutcome
 import reikai.domain.track.ConfirmChapterUpdate
 import reikai.presentation.track.trackerFailuresMessage
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -37,6 +40,9 @@ class EntryAutoTrackOnMarkRead<C>(
     private val expandToGroup: suspend (chapters: List<C>) -> List<C>,
     // Whether the write landed, which a tracker push rests on.
     private val writeRead: suspend (chapters: List<C>, read: Boolean) -> Boolean,
+    // The entry a chapter is of, and those whose trackers one push reaches, which sharing switched off makes one each
+    private val ownerOf: (C) -> Long,
+    private val trackedWith: suspend (entryId: Long) -> List<Long>,
     // Trunk numbers for shared services. The push also checks source numbers for server trackers.
     private val trackedNumbers: suspend (List<C>) -> List<Double>,
     private val refresh: suspend (entryId: Long) -> List<Pair<Tracker?, Throwable>>,
@@ -58,7 +64,18 @@ class EntryAutoTrackOnMarkRead<C>(
         var stored = false
         appScope.launch { stored = writeRead(expandToGroup(chapters), read) }.join()
         // Never told of a chapter still unread here: nothing would bring the tracker back
-        if (read && stored) reportFailures(push(entryId, chapters))
+        if (!read || !stored) return
+        val together = trackedWith(entryId).toSet()
+        val apart = chapters.groupBy { chapter -> ownerOf(chapter).takeIf { it !in together } ?: entryId }
+        // At once, so a slow service or an open prompt of one keeps no other from being told
+        val failed = supervisorScope {
+            apart.map { (id, own) -> async { push(id, own) } }.map { pushing ->
+                runCatchingCancellable { pushing.await() }
+                    .onFailure { logcat(LogPriority.ERROR, it) { "Trackers of entryId=$entryId could not be told" } }
+                    .getOrDefault(emptyList())
+            }
+        }
+        reportFailures(failed.flatten())
     }
 
     /** Every tracker that failed along the way, at the refresh or at the push. */

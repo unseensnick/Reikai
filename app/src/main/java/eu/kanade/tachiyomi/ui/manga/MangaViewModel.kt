@@ -1674,6 +1674,8 @@ class MangaViewModel(
         writeRead = { chapters, read ->
             setReadStatus.await(read = read, chapters = chapters.toTypedArray()) !is SetReadStatus.Result.InternalError
         },
+        ownerOf = Chapter::mangaId,
+        trackedWith = { getTracksInGroup.groupIds(it) },
         trackedNumbers = { trackedChapterNumber.ofManga(it) },
         refresh = { refreshTracks.await(it) },
         pushProgress = { id, chapterNumber, read, confirm ->

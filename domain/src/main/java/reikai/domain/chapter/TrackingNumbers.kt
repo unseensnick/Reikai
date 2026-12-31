@@ -126,6 +126,15 @@ fun ChapterIdentity.trackingValue(): Double {
     return if (isPartNumber(chapter, part)) chapter.toDouble() else number
 }
 
+/** Which part of its chapter this release is, by hand or by its name; null for a whole one. */
+fun ChapterIdentity.partIndex(): Int? = when (val set = chapterCoverage(match.coverage)) {
+    null -> shape?.takeIf { it.startsWith("part:") }?.split(':')?.get(1)?.let(ChapterRecognition::parsePart)?.takeIf {
+        it >
+            0
+    }
+    else -> set.part.takeIf { set.total > 1 }
+}
+
 private fun ChapterIdentity.isPartNumber(chapter: Int, part: Int) = number == chapter.toDouble() ||
     (part in 1..9 && chapterNumberKey(number) == chapterNumberKey(chapter + part / 10.0))
 

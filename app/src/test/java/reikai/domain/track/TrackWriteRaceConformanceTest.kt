@@ -1434,6 +1434,7 @@ class TrackWriteRaceConformanceTest {
                 every { relatedIdsChanges() } returns flowOf(Unit)
                 coEvery { relatedIdsList(any()) } answers { if (merged) listOf(LOW, HIGH) else listOf(firstArg()) }
             },
+            serverTracks = { null },
         )
         private val trackChapter by lazy { TrackChapter(inGroup, trackerManager, upsertTrack, queue, dropUnread) }
         private val refreshTracks by lazy {

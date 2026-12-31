@@ -47,7 +47,7 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 class EntryAutoTrackOnMarkReadTest {
 
     /** A chapter as the step sees it: an id and the number its own source gave it. */
-    private data class Copy(val id: Long, val number: Double)
+    private data class Copy(val id: Long, val number: Double, val entry: Long = 1L)
 
     private val marked = Copy(id = 1L, number = 10.0)
     private val siblingCopy = Copy(id = 2L, number = 11.0)
@@ -68,6 +68,7 @@ class EntryAutoTrackOnMarkReadTest {
     private val written = mutableListOf<Copy>()
     private val writtenRead = mutableListOf<Boolean>()
     private val pushed = mutableListOf<Double>()
+    private val pushedFor = mutableListOf<Long>()
     private val toasts = mutableListOf<String?>()
 
     @BeforeEach
@@ -223,6 +224,30 @@ class EntryAutoTrackOnMarkReadTest {
         pushed shouldBe listOf(10.0)
     }
 
+    // Marked together on the merged page: with sharing off each source's trackers hear of its own chapters alone
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a mark across sources reaches one push where they share trackers and one each where they do not`(
+        isShared: Boolean,
+    ) = runTest {
+        val others = Copy(6L, 12.0, entry = 2L)
+        step(AutoTrackState.ALWAYS, sharedWith = if (isShared) listOf(1L, 2L) else listOf(1L))
+            .setRead(1L, listOf(marked, others), read = true)
+
+        pushedFor shouldBe if (isShared) listOf(1L) else listOf(1L, 2L)
+        pushed shouldBe if (isShared) listOf(12.0) else listOf(10.0, 12.0)
+    }
+
+    // The first cannot be told at all, which must neither keep the second from hearing nor hide what failed there
+    @Test
+    fun `one source's failing push keeps no other's from its trackers`() = runTest {
+        step(AutoTrackState.ALWAYS, pushFailed = listOf(kitsu to RATE_LIMITED), brokenFor = 1L)
+            .setRead(1L, listOf(marked, Copy(6L, 12.0, entry = 2L)), read = true)
+
+        pushed shouldBe listOf(12.0)
+        toasts shouldBe listOf("Kitsu failed")
+    }
+
     @Test
     fun `the Never setting tells no tracker`() = runTest {
         step(state = AutoTrackState.NEVER).setRead(entryId = 1L, chapters = listOf(marked), read = true)
@@ -293,6 +318,8 @@ class EntryAutoTrackOnMarkReadTest {
             every { name } returns anilist.name
         },
         other: BaseTracker? = null,
+        sharedWith: List<Long> = listOf(1L),
+        brokenFor: Long? = null,
     ) = EntryAutoTrackOnMarkRead<Copy>(
         appScope = testAppScope(),
         context = mockk(relaxed = true),
@@ -314,9 +341,13 @@ class EntryAutoTrackOnMarkReadTest {
             writtenRead += read
             stored
         },
+        ownerOf = Copy::entry,
+        trackedWith = { sharedWith },
         trackedNumbers = { chapters -> chapters.map { trunkNumbers[it] ?: it.number } },
         refresh = { refreshFailed },
-        pushProgress = { _, number, chapters, confirm ->
+        pushProgress = { entry, number, chapters, confirm ->
+            pushedFor += entry
+            if (entry == brokenFor) error("No queue")
             val queue = mangaTrackingQueue()
             val services = listOfNotNull(loggedIn, other).associateBy { it.id }
             val rows = (services.keys.map { it to lastRead } + staleRows).mapNotNull { (trackerId, last) ->

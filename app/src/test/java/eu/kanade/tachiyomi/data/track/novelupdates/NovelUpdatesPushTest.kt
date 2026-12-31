@@ -19,6 +19,8 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.track.trackerTestDependencies
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -42,6 +44,7 @@ class NovelUpdatesPushTest {
     private var extraReads = emptyList<NovelChapter>()
 
     private val askedFor = mutableListOf<String>()
+    private val bookmarked = mutableListOf<String?>()
 
     /** The note read answers 400, as the site did on device for a series being bound. */
     private var notesRefused = false
@@ -66,6 +69,7 @@ class NovelUpdatesPushTest {
         val form = request.body as? FormBody
         val action = form?.let { f -> (0 until f.size).firstOrNull { f.name(it) == "action" }?.let(f::value) }
         askedFor += action ?: request.url.encodedPath
+        if (request.url.encodedPath == "/readinglist_update.php") bookmarked += request.url.queryParameter("rid")
         val refused = action == "wi_notestagsfic" && notesRefused
         val body = when (action) {
             "wi_notestagsfic" -> if (notesUnreadable) "<html>not a note</html>" else NOTE
@@ -100,6 +104,9 @@ class NovelUpdatesPushTest {
                     .filterKeys { it in firstArg<List<Long>>() }
             }
         }
+        val sharingOff = ReikaiLibraryPreferences(
+            InMemoryPreferenceStore(sequenceOf(InMemoryPreference("sync_tracker_links_grouped", false, true))),
+        )
         val numbers = TrackedChapterNumber(
             mockk(),
             emptySet(),
@@ -107,9 +114,7 @@ class NovelUpdatesPushTest {
             mockk { coEvery { groupIdOf(any()) } returns null },
             mockk(),
             chapters,
-        )
-        val sharingOff = ReikaiLibraryPreferences(
-            InMemoryPreferenceStore(sequenceOf(InMemoryPreference("sync_tracker_links_grouped", false, true))),
+            sharingOff,
         )
         tracker = NovelUpdates(
             trackerTestDependencies(
@@ -154,6 +159,27 @@ class NovelUpdatesPushTest {
         val _ = tracker.update(track(7.0), didReadChapter = true)
 
         askedFor.count { it == "nd_getchapters" } shouldBe 1
+    }
+
+    // Every read part reports the chapter's number, and so does a first part of the next one
+    @ParameterizedTest
+    @CsvSource("8, 42", "8 and 9 part 1, 42", "8 twice over,")
+    fun `a chapter released in parts moves the bookmark to its last part`(read: String, release: String?) = runTest {
+        fun part(chapter: Int, part: Int, id: Int) = chapter(SOURCE_A, chapter * 10 + part).copy(
+            id = id.toLong(),
+            name = "Chapter $chapter Part $part",
+            url = "extnu/$id/",
+            chapterNumber = chapter + part / 10.0,
+        )
+        extraReads = listOf(part(8, 1, 41), part(8, 2, 42)) + when (read) {
+            "8" -> emptyList()
+            "8 twice over" -> listOf(part(8, 2, 52))
+            else -> listOf(part(9, 1, 61), part(9, 2, 62).copy(read = false))
+        }
+
+        val _ = tracker.update(track(8.0), didReadChapter = true)
+
+        bookmarked shouldBe listOfNotNull(release)
     }
 
     @Test

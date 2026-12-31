@@ -1667,6 +1667,8 @@ class NovelDetailsViewModel(
         writeRead = { chapters, read ->
             setNovelReadStatus.await(read, chapters) !is SetNovelReadStatus.Result.InternalError
         },
+        ownerOf = NovelChapter::novelId,
+        trackedWith = { getNovelTracks.groupIds(it) },
         trackedNumbers = { trackedChapterNumber.ofNovels(it) },
         refresh = { refreshNovelTracks.await(it) },
         pushProgress = { id, chapterNumber, read, confirm ->

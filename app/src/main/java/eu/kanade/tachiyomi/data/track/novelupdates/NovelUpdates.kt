@@ -19,6 +19,8 @@ import reikai.data.track.MetadataAccess
 import reikai.data.track.NovelStatusTracker
 import reikai.data.track.NovelTrackerStatuses
 import reikai.data.track.TrackerSignedOutException
+import reikai.domain.chapter.ChapterIdentity
+import reikai.domain.chapter.partIndex
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.track.UnreadPushTracker
@@ -32,6 +34,7 @@ import reikai.domain.track.site.OwnedSites
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import java.io.IOException
+import kotlin.math.floor
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 /**
@@ -300,9 +303,21 @@ class NovelUpdates(
         }.onFailure { logcat(LogPriority.WARN, it) { "Could not mark a NovelUpdates release" } }
     }
 
-    /** The site release ids of the read chapters numbered [number]. */
+    /** The site release ids of the read chapters numbered [number], a chapter's last part standing for all of them. */
     private fun readReleaseIds(chapters: List<Pair<NovelChapter, Double>>, number: Double): Set<String> =
-        chapters.filter { it.second == number }.mapNotNullTo(HashSet()) { releaseIdOf(it.first.url) }
+        chapters.filter { it.second == number }.map { it.first }.groupBy { it.novelId }.values
+            .flatMap { lastPartOf(it) }
+            .mapNotNullTo(HashSet()) { releaseIdOf(it.url) }
+
+    // A part of the next chapter reports this one's number too, and is no release of it. Two uploads of one part
+    // are two groups' and stay two, as of a whole chapter
+    private fun lastPartOf(rows: List<NovelChapter>): List<NovelChapter> {
+        if (rows.size < 2) return rows
+        val first = rows.minOf { floor(it.chapterNumber) }
+        val own = rows.filter { floor(it.chapterNumber) == first }
+        val parts = own.groupBy { ChapterIdentity(it.name, it.chapterNumber, it.match).partIndex() }
+        return if (null in parts) own else parts.maxBy { checkNotNull(it.key) }.value
+    }
 
     /** Progress and the site's bookmark have to agree on the same completed release. */
     private suspend fun groupReads(novelId: Long) =

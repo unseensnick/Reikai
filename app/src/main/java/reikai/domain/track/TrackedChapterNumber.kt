@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.trackingNumbers
 import reikai.domain.library.ContentType
+import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.EntryMergeManager
@@ -17,10 +18,10 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 
 /**
- * The number a chapter push sends for a chapter just read: the number of the trunk's copy of the same
- * merged chapter, because a merged series is tracked by the trunk's numbering and a sibling source
- * counts its own way. Only proven gaps can use the sibling number directly. Keep the result
- * aligned with the input even for a held push (-1), since binding pairs the answers by position.
+ * The number a chapter push sends for a chapter just read: the trunk's copy's, because a merged series is tracked by
+ * the trunk's numbering and a sibling source counts its own way. Only proven gaps can use the sibling number directly.
+ * An entry that tracks on its own keeps its own: every one with sharing off, and one that has left the library, whose
+ * group row stays. A held push stays in the result (-1), since binding pairs the answers by position.
  */
 @Inject
 class TrackedChapterNumber(
@@ -30,6 +31,7 @@ class TrackedChapterNumber(
     private val novelMergeManager: NovelMergeManager,
     private val mangaChapters: ChapterRepository,
     private val novelChapters: NovelChapterRepository,
+    private val preferences: ReikaiLibraryPreferences,
 ) {
 
     // An undo arrives after the read flags changed. Replay just those reads against the current
@@ -124,7 +126,7 @@ class TrackedChapterNumber(
             val all = available[entryId].orEmpty()
             val numbers = all.trackingNumbers(name, number, match) { read(it) || id(it) in wasRead }
             val own = all.indices.associate { id(all[it]) to numbers[it] }
-            val groupId = mergeManager.groupIdOf(entryId)
+            val groupId = if (preferences.syncTrackerLinksGrouped.get()) mergeManager.groupIdOf(entryId) else null
             val group = if (groupId == null) {
                 null
             } else {
@@ -138,7 +140,7 @@ class TrackedChapterNumber(
             for (chapter in requested) {
                 val key = id(chapter)
                 val local = own[key] ?: continue
-                result[key] = group?.numberOf(key, local) ?: local
+                result[key] = if (group?.places(own.keys) == true) group.numberOf(key, local) else local
             }
         }
         return chapters.map { result[id(it)] ?: -1.0 }
@@ -152,6 +154,8 @@ class TrackedChapterNumber(
 
         private var completed: Set<Long> = emptySet()
         private var gaps: Map<Long, Double> = emptyMap()
+
+        fun places(entry: Set<Long>) = entry.any(unitOf::containsKey)
 
         suspend fun numberOf(id: Long, local: Double): Double {
             val unit = unitOf[id] ?: return -1.0

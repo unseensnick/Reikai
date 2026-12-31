@@ -259,6 +259,40 @@ class TrackedChapterNumberConformanceTest {
             -1.0
     }
 
+    // The tracker is that source's alone, so what the trunk lists or how it counts says nothing about it
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `with sharing off a source's own tracker takes its own numbers`(side: Side) = runTest {
+        siblingAhead(side)
+
+        preferences.syncTrackerLinksGrouped.set(false)
+
+        side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 9)) shouldBe 9.0
+    }
+
+    // It keeps its group row and the trackers it was handed, and is still read from History
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `a merged source that left the library pushes its own number`(side: Side) = runTest {
+        siblingAhead(side)
+        val leave = if (side == Side.MANGA) {
+            "UPDATE manga SET user_favorite_at = NULL WHERE id"
+        } else {
+            "UPDATE novels SET favorite_at = NULL WHERE _id"
+        }
+        exec("$leave = $SIBLING")
+
+        side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 9)) shouldBe 9.0
+    }
+
+    /** The sibling's chapter 9 is far past the trunk's last, so nothing proves how the trunk would number it. */
+    private suspend fun siblingAhead(side: Side) {
+        side.entry(this, TRUNK, plainRows(TRUNK, 1..4, 0))
+        side.entry(this, SIBLING, plainRows(SIBLING, listOf(3, 9), 0))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+        side.tracked(this, chapterId(SIBLING, 9)) shouldBe -1.0
+    }
+
     @ParameterizedTest
     @EnumSource(Side::class)
     fun `a chapter of an unmerged series pushes its own number`(side: Side) = runTest {
@@ -731,6 +765,7 @@ class TrackedChapterNumberConformanceTest {
             novelMerge,
             mangaChapters,
             NovelChapterRepositoryImpl(database),
+            preferences,
         )
     }
 

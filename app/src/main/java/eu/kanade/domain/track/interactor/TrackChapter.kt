@@ -48,9 +48,10 @@ class TrackChapter(
     ): ChapterPushOutcome = queueThenPush(
         {
             // A server's chapter numbers belong to the source it serves, so a group row a server tracker holds on
-            // a sibling source never takes the number read here
+            // a source nothing was read on never takes the number read here
+            val sources = read.mapTo(hashSetOf()) { it.mangaId }.ifEmpty { setOf(mangaId) }
             trackerManager.signedIn(getTracks.await(mangaId), Track::trackerId)
-                .filterNot { (track, service) -> service is EnhancedTracker && track.mangaId != mangaId }
+                .filterNot { (track, service) -> service is EnhancedTracker && track.mangaId !in sources }
         },
         { it.toDbTrack() },
         chapterNumber,
@@ -60,7 +61,7 @@ class TrackChapter(
         serverNumbers = if (read.isEmpty()) {
             null
         } else {
-            { dropUnreadProgress.sourceNumbers(mangaId, read) }
+            { source -> dropUnreadProgress.sourceNumbers(source, read) }
         },
         recheck = { dropUnreadProgress.recheck(read) },
         setupJob = { if (setupJobOnFailure) DelayedTrackingUpdateWorker.setupTask(context) },

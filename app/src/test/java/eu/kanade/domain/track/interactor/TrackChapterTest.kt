@@ -12,6 +12,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.manga.MangaMergeManager
@@ -19,6 +21,7 @@ import reikai.domain.novel.track.TrackNovelChapter
 import reikai.domain.track.mangaTrackingQueue
 import reikai.domain.track.novelTrackingQueue
 import reikai.presentation.recents.EmittingPreferenceStore
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -50,6 +53,7 @@ class TrackChapterTest {
                 every { relatedIdsChanges() } returns flowOf(Unit)
                 coEvery { relatedIdsList(any()) } returns listOf(WEB_COPY, SERVER_COPY)
             },
+            serverTracks = { true },
         ),
         trackerManager = mockk<TrackerManager> { every { get(SERVER_ID) } returns server },
         upsertTrack = mockk(relaxed = true),
@@ -75,9 +79,21 @@ class TrackChapterTest {
 
     @Test
     fun `a server bound on another source cannot prompt on a mark`() = runTest {
-        val _ = trackChapter.await(mockk(), WEB_COPY, 45.0, listOf(mockk()), confirm = { error("Sibling server") })
+        val _ = trackChapter.await(mockk(), WEB_COPY, 45.0, listOf(readOn(WEB_COPY)), confirm = {
+            error("Sibling server")
+        })
 
         pushedToServer.shouldBeEmpty()
+    }
+
+    // The page is the web source's, and the mark was made under the server source's chip or across both
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a chapter marked on the server's own source reaches it from another's page`(isBoth: Boolean) = runTest {
+        val read = listOfNotNull(readOn(SERVER_COPY), readOn(WEB_COPY).takeIf { isBoth })
+        val _ = trackChapter.await(mockk(relaxed = true), WEB_COPY, 45.0, read)
+
+        pushedToServer shouldContainExactly listOf(105.0)
     }
 
     @Test
@@ -100,7 +116,7 @@ class TrackChapterTest {
     fun `the source number on the prompt reaches its server even when the trunk is behind`() = runTest {
         bound = bound.copy(lastChapterRead = 104.0)
         val offered = mutableListOf<Double>()
-        val _ = trackChapter.await(mockk(), SERVER_COPY, 45.0, listOf(mockk()), confirm = { targets ->
+        val _ = trackChapter.await(mockk(), SERVER_COPY, 45.0, listOf(readOn(SERVER_COPY)), confirm = { targets ->
             offered += targets.single().second
             true
         })
@@ -112,7 +128,7 @@ class TrackChapterTest {
     @Test
     fun `a title rebound during the prompt cannot receive the approved update`() = runTest {
         val offered = mutableListOf<Double>()
-        val _ = trackChapter.await(mockk(), SERVER_COPY, 45.0, listOf(mockk()), confirm = { targets ->
+        val _ = trackChapter.await(mockk(), SERVER_COPY, 45.0, listOf(readOn(SERVER_COPY)), confirm = { targets ->
             offered += targets.single().second
             bound = bound.copy(remoteId = 20L)
             true
@@ -121,6 +137,8 @@ class TrackChapterTest {
         offered shouldContainExactly listOf(105.0)
         pushedToServer.shouldBeEmpty()
     }
+
+    private fun readOn(source: Long) = Chapter.create().copy(id = 1L, mangaId = source)
 
     private fun serverRow() = Track(
         id = 5L,

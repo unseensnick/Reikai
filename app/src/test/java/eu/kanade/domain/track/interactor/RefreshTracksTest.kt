@@ -49,6 +49,7 @@ class RefreshTracksTest {
             every { relatedIdsChanges() } returns flowOf(Unit)
             coEvery { relatedIdsList(any()) } returns listOf(VIEWED, SERVER_COPY)
         },
+        serverTracks = { true },
     )
 
     private val refreshTracks = RefreshTracks(

@@ -43,7 +43,8 @@ typealias ConfirmChapterUpdate = suspend (List<Pair<Tracker, Double>>) -> Boolea
  * The push of a chapter just read to [tracks], which both chapter interactors make: queued for every row first
  * ([queueRead]), then [recheck] takes back what was unread before it got here, then [push] sends each row what
  * still waits. Other pushes see the queue only after the recheck. The chapter is queued even when the caller is
- * cut off, as by its screen closing, which leaves [setupJob]'s retry to send it.
+ * cut off, as by its screen closing, which leaves [setupJob]'s retry to send it. [serverNumbers] are those of the
+ * chapters read on the entry a server's row is bound to, as a server counts its own source's.
  */
 suspend fun <T> queueThenPush(
     tracks: suspend () -> List<Pair<T, Tracker>>,
@@ -52,18 +53,18 @@ suspend fun <T> queueThenPush(
     queue: DelayedTrackingStore,
     alternatives: suspend () -> List<Double>,
     stale: suspend (T, Double) -> Boolean,
-    serverNumbers: (suspend () -> List<Double>)? = null,
+    serverNumbers: (suspend (entryId: Long) -> List<Double>)? = null,
     confirm: ConfirmChapterUpdate? = null,
     recheck: suspend () -> Unit,
     setupJob: () -> Unit,
     push: suspend (tracks: List<Pair<T, Tracker>>, onFailure: () -> Unit) -> ChapterPushOutcome,
 ): ChapterPushOutcome {
     var lower: List<Double>? = null
-    var source: List<Double>? = null
+    val source = HashMap<Long, List<Double>>()
     suspend fun numberFor(service: Tracker, row: DbTrack): Double? {
         val format = service.reportingFormat(row.tracking_url)
         if (service is EnhancedTracker && serverNumbers != null) {
-            val numbers = source ?: serverNumbers().also { source = it }
+            val numbers = source.getOrPut(row.manga_id) { serverNumbers(row.manga_id) }
             return numbers.filter(format::canReportChapter).maxOrNull()
         }
         if (format.canTrackRead(chapterNumber)) return chapterNumber

@@ -705,6 +705,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **With Share trackers across merged sources off, each source's own tracker follows that source's chapter numbers again.** Marking chapters of several sources read tells each its own.
+- **Marking a chapter read on a merged series tells the Komga, Kavita or Suwayomi server it came from, whichever source's page you opened.** With two of them merged, each hears of its own chapters.
+- **Unmerging a series no longer links your Komga, Kavita or Suwayomi entry to its other sources, which could send the server their chapter numbers.** Links an older version left there are ignored.
+- **The NovelUpdates bookmark now moves to the last part you read when a chapter is released in parts.**
 - **Syncing a later chapter to Suwayomi with server deletion enabled now leaves skipped downloads alone.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
 - **CMK tracking keeps fractional scores when you sync progress (from Mihon).** Upstream: mihonapp/mihon#4404.
