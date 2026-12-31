@@ -122,6 +122,13 @@ data class ComicInfo(
     val source: SourceMihon?,
     val languageISO: LanguageISO? = null, // RK
     val notes: Notes? = null, // RK
+    // RK --> the standard fields of mihon 63a691cc9, all read as text so a malformed one fails no file
+    val volume: Volume? = null,
+    val pageCount: PageCount? = null,
+    val manga: Manga? = null,
+    val ageRating: AgeRating? = null,
+    val communityRating: CommunityRating? = null,
+    // RK <--
 ) {
     @XmlElement(false)
     @XmlSerialName("xmlns:xsd", "", "")
@@ -221,6 +228,26 @@ data class ComicInfo(
     // Where a translated export marks itself machine-translated, v2.0 having no field of its own for it
     @XmlSerialName("Notes", "", "")
     data class Notes(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("Volume", "", "")
+    data class Volume(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("PageCount", "", "")
+    data class PageCount(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("Manga", "", "")
+    data class Manga(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("AgeRating", "", "")
+    data class AgeRating(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("CommunityRating", "", "")
+    data class CommunityRating(@XmlValue(true) val value: String = "")
     // RK <--
 }
 

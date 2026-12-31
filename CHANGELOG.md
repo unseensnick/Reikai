@@ -224,6 +224,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Manga downloads can now wait between chapters, globally or per source, and the per-source delay list gains a search, a type filter and a reset, in Settings -> Downloads -> Download speed.** Off by default for manga.
 - **Settings -> Downloads -> Recheck downloads folder sets how often the app notices chapters added or removed outside it, from hourly to daily or only on Reindex downloads (from Komikku).** Covers manga and novels; hourly stays the default.
+- **Downloaded manga chapters now tell other readers their language, volume, page count, reading direction and age rating when the source gives them (from Mihon).** They go into each chapter's ComicInfo.xml.
 
 #### Changed
 

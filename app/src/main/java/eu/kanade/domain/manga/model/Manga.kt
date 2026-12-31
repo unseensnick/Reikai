@@ -12,7 +12,10 @@ import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.ComicInfoPublishingStatus
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.ContentRating
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.PreferredReadingMode
+import kotlin.math.roundToInt
 
 // TODO: move these into the domain model
 val Manga.readingMode: Long
@@ -64,6 +67,7 @@ fun getComicInfo(
     urls: List<String>,
     categories: List<String>?,
     sourceName: String,
+    pageCount: Int? = null, // RK
 ): ComicInfo {
     val date = chapter.dateUpload?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
 
@@ -96,5 +100,26 @@ fun getComicInfo(
         year = date?.year?.let { ComicInfo.Year(it) },
         month = date?.month?.number?.let { ComicInfo.Month(it) },
         day = date?.day?.let { ComicInfo.Day(it) },
+        // RK --> what the source tells beyond the older fields (mihon 63a691cc9)
+        languageISO = (chapter.match.language ?: manga.details.language)?.let { ComicInfo.LanguageISO(it) },
+        notes = chapter.details.note?.let { ComicInfo.Notes(it) },
+        volume = chapter.match.volume?.takeIf { it.toIntOrNull() != null }?.let { ComicInfo.Volume(it) },
+        pageCount = pageCount?.let { ComicInfo.PageCount(it.toString()) },
+        manga = when (manga.details.preferredReadingMode) {
+            PreferredReadingMode.RightToLeft -> ComicInfo.Manga("YesAndRightToLeft")
+            PreferredReadingMode.LeftToRight -> ComicInfo.Manga("No")
+            else -> null
+        },
+        ageRating = when (manga.details.contentRating) {
+            ContentRating.Everyone -> "Everyone"
+            ContentRating.Teen -> "Teen"
+            ContentRating.Mature -> "Mature 17+"
+            ContentRating.Adults -> "Adults Only 18+"
+            null -> null
+        }?.let(ComicInfo::AgeRating),
+        // From 0.0 to 5.0 with one decimal
+        communityRating = manga.details.rating
+            ?.let { ComicInfo.CommunityRating(((it.score / 2.0).roundToInt() / 10.0).toString()) },
+        // RK <--
     )
 }

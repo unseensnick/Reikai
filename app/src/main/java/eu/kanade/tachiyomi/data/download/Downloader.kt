@@ -931,6 +931,7 @@ class Downloader(
                 track.remoteUrl.takeUnless { url -> url.isBlank() }?.trim()
             }
             .plus(source.getChapterUrl(chapter.toSChapter()).trim())
+            .plus(manga.details.externalLinks.map { it.url.trim().replace(" ", "%20") }) // RK
             .distinct()
 
         val comicInfo = getComicInfo(
@@ -939,6 +940,7 @@ class Downloader(
             urls,
             categories,
             source.name,
+            pageCount = dir.listFiles().orEmpty().count { it.name != COMIC_INFO_FILE }, // RK
         )
 
         // Remove the old file
