@@ -123,7 +123,6 @@ fun CustomThemeColorScreen() {
                 onClick = {
                     uiPreferences.customThemeSeed.set(selectedColor.toArgb())
                     uiPreferences.appTheme.set(AppTheme.CUSTOM)
-                    (context as? Activity)?.let { ActivityCompat.recreate(it) }
                 },
                 modifier = Modifier
                     .padding(vertical = MaterialTheme.padding.medium)

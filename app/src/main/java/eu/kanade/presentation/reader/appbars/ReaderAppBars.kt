@@ -208,7 +208,11 @@ fun ReaderAppBars(
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (sliderOnLeft) LayoutDirection.Ltr else LayoutDirection.Rtl,
             ) {
-                Row(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
                     AnimatedVisibility(
                         visible = bottomVisible, // RK
                         // RK: shared bar animation specs (see ReaderChrome).

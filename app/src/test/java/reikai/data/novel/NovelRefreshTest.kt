@@ -12,7 +12,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import org.junit.jupiter.api.AfterEach
@@ -563,7 +563,7 @@ class NovelRefreshTest {
     }
 
     private suspend fun daysUntilNextUpdate(novel: Novel): Int {
-        val zone = TimeZone.currentSystemDefault()
+        val zone = TimeZoneContext.System.currentTimeZone()
         val today = Clock.System.now().toLocalDateTime(zone).date
         return today.daysUntil(novels.getById(novel.id)!!.nextUpdate!!.toLocalDateTime(zone).date)
     }

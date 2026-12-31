@@ -1483,7 +1483,7 @@ class NovelReaderViewModel(
                     commitOpen(row, text, bookmarked) {
                         if (leaving != null && departed != null && !departedIncognito) {
                             val now = Clock.System.now()
-                            readTime = now to chapterReadSession.take(now, leaving.period)
+                            readTime = now to chapterReadSession.take(leaving.period)
                         }
                     }
                     if (leaving != null && departed != null && !departedPreview) {
@@ -1621,7 +1621,7 @@ class NovelReaderViewModel(
         val chapter = this.chapter.value ?: return
         // Stop at pause, before the owner lookup can suspend through a clear or a reader resume.
         val now = Clock.System.now()
-        val duration = chapterReadSession.take(now, period)
+        val duration = chapterReadSession.take(period)
         // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
         // Its time is taken all the same, or the clock ran on behind the app into the first save after a move.
         if (searchPreview) return
@@ -1693,14 +1693,14 @@ class NovelReaderViewModel(
     }
 
     private fun holdReadClock() =
-        chapterReadSession.hold(held = isMenuOpen || isOpening || isSpeaking(), now = Clock.System.now())
+        chapterReadSession.hold(held = isMenuOpen || isOpening || isSpeaking())
 
     /** Called through [ReaderProvider.restartReadTimer] on resume, since leaving the reader stamped
      *  [updateHistory] and stopped the clock. */
     fun restartReadTimer() {
         onScreen = true
         readAloudSession.setOnScreen(readAloud, true)
-        chapterReadSession.resume(Clock.System.now())
+        chapterReadSession.resume()
     }
 
     /**
@@ -1710,8 +1710,7 @@ class NovelReaderViewModel(
      */
     private fun startReadSession(resume: Boolean = false) {
         if (!onScreen) return
-        val now = Clock.System.now()
-        if (resume) chapterReadSession.resume(now) else chapterReadSession.start(now)
+        if (resume) chapterReadSession.resume() else chapterReadSession.start()
     }
 
     /** Opens each chapter read aloud moves on to by itself, whether or not this reader is on screen. */

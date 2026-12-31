@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.plus
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
@@ -61,7 +61,7 @@ class UpcomingViewModel(
 
     private val selectedYearMonth = MutableStateFlow(
         value = Clock.System.now()
-            .toLocalDateTime(TimeZone.currentSystemDefault())
+            .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
             .date
             .yearMonth,
     )
@@ -120,11 +120,11 @@ class UpcomingViewModel(
 
                 val beforeDate = before?.manga
                     ?.expectedNextUpdate
-                    ?.toLocalDateTime(TimeZone.currentSystemDefault())
+                    ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                     ?.date
                 val afterDate = after?.manga
                     ?.expectedNextUpdate
-                    ?.toLocalDateTime(TimeZone.currentSystemDefault())
+                    ?.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                     ?.date
 
                 if (beforeDate != afterDate && afterDate != null) {

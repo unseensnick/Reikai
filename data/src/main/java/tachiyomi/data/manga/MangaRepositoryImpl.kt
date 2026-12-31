@@ -9,7 +9,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonObject
@@ -112,7 +112,7 @@ class MangaRepositoryImpl(
         excludedCategories: List<Long>,
         includedCategories: List<Long>,
     ): Flow<List<Manga>> {
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val startOfDay = Clock.System.now().toLocalDateTime(timeZone).date.atStartOfDayIn(timeZone)
         return database.mangaQueries
             .getUpcomingManga(

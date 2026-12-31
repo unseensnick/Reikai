@@ -130,6 +130,7 @@ import reikai.domain.reader.ChapterProgress // RK
 import reikai.navigation.ReaderReturn // RK
 import reikai.presentation.character.ReaderCharacterSheet
 import reikai.presentation.components.copyPictureToClipboard
+import reikai.presentation.components.rememberPictureSave
 import reikai.presentation.details.linkedDetailsIntent // RK
 import reikai.presentation.reader.ACTION_OPEN_NOVEL
 import reikai.presentation.reader.EXTRA_FOLLOW_SESSION
@@ -666,6 +667,8 @@ class ReaderActivity : BaseActivity() {
 
             // RK: the dialogs are the shared engine's ReaderDialog; each case renamed from upstream is marked // RK
             val onDismissRequest = engine::dismissDialog
+            // RK: here rather than in the dialog, which closes as Save is tapped
+            val savePicture = rememberPictureSave()
             when (val dialog = engineDialog) {
                 // RK -->
                 is ReaderDialog.LoadFailed -> {
@@ -788,7 +791,7 @@ class ReaderActivity : BaseActivity() {
                         onDismissRequest = onDismissRequest,
                         onSetAsCover = dialog.actions::setAsCover,
                         onShare = dialog.actions::share,
-                        onSave = dialog.actions::save,
+                        onSave = { savePicture(dialog.actions::save) }, // RK
                     )
                 }
                 // RK -->

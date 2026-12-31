@@ -20,6 +20,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Saved cover colors no longer grow without limit as you browse.** They now load and save in the background when Reikai opens and closes.
+- **Swiping back now shrinks the screen to preview the one you return to, as other apps do (from Mihon).** Upstream: mihon fc09f265b.
+- **A theme change now shows on every open screen at once (from Mihon).** Upstream: mihon dc9428d8d.
+- **Sheets on tablets stay above the keyboard and fit narrow screens (from Mihon).** Upstream: mihon b7e338732 and mihon e93a68fad.
 
 ### Local files
 
@@ -48,6 +51,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A local manga with one damaged chapter archive now still takes its details from the ComicInfo in its other archives (from Komikku).** A ComicInfo.xml whose copy fails partway is no longer left behind.
 - **Setting a smaller cover on a local manga no longer leaves part of the old picture's file behind.**
 - **Opening or sharing a book, comic, backup or link into Reikai from another app no longer leaves an extra Reikai card in Recents.** It opens in Reikai itself.
+- **Local EPUBs show their release date in more books (from Mihon).** Upstream: mihon 561cc77dc.
 
 ### Library
 
@@ -425,6 +429,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A custom novel reader colour you are picking now stays open through a rotation or unfold.** TalkBack also names each colour slider.
 - **In landscape with button navigation, the reader's chapter slider no longer sits under the navigation bar or a screen cutout (from Komikku).** Upstream: komikku-app/komikku#1660.
 - **The reader menu no longer hides while auto-scroll or a jump moves the page, and now also hides on a fling in novels.** Every scrolling reader uses Sensitivity for hiding menu on scroll the same way.
+- **Reading time stays right when the device's clock changes while you read, in both readers and read aloud (from Mihon).** Upstream: mihon cb58711f2.
+- **Saving a page, picture or cover on Android 9 and below now asks for storage access instead of failing (from Mihon).** Upstream: mihon 3c394bbce.
 
 ### Translation
 
@@ -511,6 +517,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **TalkBack now says which novel font is selected and whether a novel find-and-replace rule or code snippet is on.**
 - **TalkBack now names the show and hide password button in sign-in dialogs.**
 - **More -> About -> Open source licenses now credits the high quality renderer's library.**
+- **The app lock now waits as long as you set even when the clock changes (from Mihon).** Upstream: mihon 1f889493d.
+- **Typing in a filter, category or settings text field no longer makes the cursor jump (from Mihon).** Upstream: mihon db0da613d.
+- **Counts in messages now read right, such as "1 file deleted" (from Mihon).** Upstream: mihon 1ca3404bd.
 
 ### Browse
 
@@ -615,6 +624,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Light-novel plugins that use LNReader's new error helpers load again instead of failing (from LNReader).** Upstream: LNReader/lnreader#2139.
 - **Clearing a site's Cloudflare clearance now also works when its http address redirects to https.**
 - **A source's language in the Browse lists stays readable at a large text size.** Badges that do not fit beside it go below.
+- **A site opened with a desktop or tablet user agent no longer still learns it is on a phone (from Mihon).** Upstream: mihonapp/mihon#4482.
 
 ### Updates & History
 
@@ -743,6 +753,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Progress waiting to be sent to a tracker is no longer dropped when Reikai fails to look up the tracked series, on manga and novels.**
 - **Trackers are no longer told a manga or novel chapter is read when Reikai failed to save it as read.** Its download is kept too, and finishing the chapter again retries.
 - **A tracker's start date before 1970 is no longer replaced when you set the first chapter read.**
+- **The tracker sheet opens without a delay (from Mihon).** Upstream: mihon f0c8ccac1.
+- **MangaBaka tracking shows the total chapters of finished and cancelled series, and adds a series to the list you chose there (from Mihon).** Upstream: mihon cc65d22f1 and mihonapp/mihon#4434.
 
 ### Other
 

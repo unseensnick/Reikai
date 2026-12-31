@@ -19,7 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
@@ -317,7 +317,7 @@ class LocalSource(
         val day = (comicInfo.day?.value?.coerceIn(1, 31) ?: 1).toString().padStart(2, '0')
 
         val dateInstant = try {
-            LocalDate.parse("$year-$month-$day").atStartOfDayIn(TimeZone.currentSystemDefault())
+            LocalDate.parse("$year-$month-$day").atStartOfDayIn(TimeZoneContext.System.currentTimeZone())
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             null
@@ -378,7 +378,7 @@ class LocalSource(
                         val format = Format.valueOf(chapterFile)
                         if (format is Format.Epub) {
                             format.file.epubReader(context).use { epub ->
-                                epub.fillMetadata(manga, this)
+                                epub.fillMetadata(manga, this, TimeZoneContext.System.currentTimeZone())
                             }
                         } else {
                             val _ = getComicInfoForChapter(chapterFile) { stream ->

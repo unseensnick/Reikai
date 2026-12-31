@@ -324,7 +324,7 @@ fun SearchToolbar(
 
             val keyboardController = LocalSoftwareKeyboardController.current
             val focusManager = LocalFocusManager.current
-            val inputModeManager = LocalInputModeManager.current // RK
+            val inputModeManager = LocalInputModeManager.current
 
             val searchAndClearFocus: () -> Unit = f@{
                 val query = searchFieldState.text.toString()
@@ -332,9 +332,9 @@ fun SearchToolbar(
                 onSearch(query)
                 focusManager.clearFocus()
                 keyboardController?.hide()
-                // RK: only a hardware Enter leaves focus on the back button, which this steps off. In touch
-                //     mode nothing is focused, so Next lands on this field and opens the keyboard again.
-                if (inputModeManager.inputMode == InputMode.Keyboard) focusManager.moveFocus(FocusDirection.Next)
+                if (inputModeManager.inputMode == InputMode.Keyboard) {
+                    focusManager.moveFocus(FocusDirection.Next)
+                }
             }
 
             BasicTextField(

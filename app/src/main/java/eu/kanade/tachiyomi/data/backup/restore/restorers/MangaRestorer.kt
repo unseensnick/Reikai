@@ -14,7 +14,7 @@ import exh.metadata.metadata.base.FlatMetadata
 import exh.metadata.sql.models.SearchMetadata
 import exh.metadata.sql.models.SearchTag
 import exh.metadata.sql.models.SearchTitle
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.data.backup.TranslationBackup
 import reikai.data.backup.backedUpByOrder
@@ -64,7 +64,7 @@ class MangaRestorer(
     // RK <--
 ) {
 
-    private val timeZone = TimeZone.currentSystemDefault()
+    private val timeZone = TimeZoneContext.System.currentTimeZone()
     private val now = Clock.System.now().toLocalDateTime(timeZone)
     private val currentFetchWindow = fetchInterval.getWindow(now.date, timeZone)
 

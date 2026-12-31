@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
@@ -60,7 +60,7 @@ fun EntryActionRow(
 
     val nextUpdateDays = remember(nextUpdate) {
         if (nextUpdate != null) {
-            Clock.System.now().daysUntil(nextUpdate, TimeZone.currentSystemDefault()).coerceAtLeast(0)
+            Clock.System.now().daysUntil(nextUpdate, TimeZoneContext.System.currentTimeZone()).coerceAtLeast(0)
         } else {
             null
         }

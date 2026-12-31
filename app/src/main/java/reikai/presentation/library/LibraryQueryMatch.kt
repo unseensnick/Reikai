@@ -1,7 +1,7 @@
 package reikai.presentation.library
 
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.domain.library.model.search.AndNode
 import mihon.domain.library.model.search.ComparisonField
@@ -276,7 +276,7 @@ private fun <T> matchesSource(row: T, fields: LibraryQueryFields<T>, value: Stri
 private fun <T> ComparisonQueryNode.matches(row: T, fields: LibraryQueryFields<T>): Boolean {
     fun compareDates(date: Instant): Boolean? {
         val inputDate = runCatching { LocalDate.parse(value) }.getOrNull() ?: return null
-        val rowDate = date.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val rowDate = date.toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
         return queryComparator.apply(rowDate, inputDate)
     }
 

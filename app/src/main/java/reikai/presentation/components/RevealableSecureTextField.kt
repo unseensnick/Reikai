@@ -67,11 +67,3 @@ fun RevealableSecureTextField(
         isError = isError,
     )
 }
-
-/** [RevealableSecureTextField] over a plain [text], for a dialog that keeps its value as a string; empty clears it. */
-@Composable
-fun SecretTextField(text: String, label: String, onChange: (String) -> Unit) {
-    val state = rememberTextFieldState(text)
-    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect(onChange) }
-    RevealableSecureTextField(state, label)
-}

@@ -53,7 +53,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.lang.toTimestampString
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
@@ -652,7 +652,7 @@ private fun mixedLaneTime(
 
 /** Whether the row happened today, in the device's own zone, which is the zone its date header uses. */
 private fun RecentsItem.isFromToday(): Boolean =
-    timestamp.toLocalDate() == Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    timestamp.toLocalDate() == Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
 
 private fun LazyListScope.recentsRows(
     rows: List<RecentsRow>,

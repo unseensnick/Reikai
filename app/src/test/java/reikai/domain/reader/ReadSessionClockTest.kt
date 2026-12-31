@@ -4,7 +4,9 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.readinglog.ReadingActivity
-import kotlin.time.Instant
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** The reading session both readers time into history (mihon 553762fae). */
 class ReadSessionClockTest {
@@ -20,7 +22,7 @@ class ReadSessionClockTest {
         activity.clear {}
         clock.hold(false, at(8_000L))
 
-        clock.take(at(9_000L), activity.current) shouldBe 1_000L
+        clock.take(activity.current, at(9_000L)) shouldBe 1_000L
     }
 
     @Test
@@ -31,23 +33,23 @@ class ReadSessionClockTest {
         activity.clear {}
         clock.start(at(4_000L))
 
-        clock.take(at(5_000L), queued) shouldBe 0L
-        clock.take(at(6_000L), activity.current) shouldBe 2_000L
+        clock.take(queued, at(5_000L)) shouldBe 0L
+        clock.take(activity.current, at(6_000L)) shouldBe 2_000L
     }
 
     @Test
     fun `a session reads its length once`() {
         val clock = ReadSessionClock(activity).apply { start(now = at(1_000L)) }
 
-        clock.take(at(4_000L), activity.current) shouldBe 3_000L
+        clock.take(activity.current, at(4_000L)) shouldBe 3_000L
     }
 
     @Test
     fun `a second save of the same session counts nothing`() {
         val clock = ReadSessionClock(activity).apply { start(now = at(1_000L)) }
-        val _ = clock.take(at(4_000L), activity.current)
+        val _ = clock.take(activity.current, at(4_000L))
 
-        clock.take(at(5_000L), activity.current) shouldBe 0L
+        clock.take(activity.current, at(5_000L)) shouldBe 0L
     }
 
     /** Read aloud kept the session running through the pause, and that time is the reader's. */
@@ -57,19 +59,19 @@ class ReadSessionClockTest {
 
         clock.resume(now = at(4_000L))
 
-        clock.take(at(5_000L), activity.current) shouldBe 4_000L
+        clock.take(activity.current, at(5_000L)) shouldBe 4_000L
     }
 
     @Test
     fun `resuming a stopped clock starts it`() {
         val clock = ReadSessionClock(activity).apply { resume(now = at(4_000L)) }
 
-        clock.take(at(5_000L), activity.current) shouldBe 1_000L
+        clock.take(activity.current, at(5_000L)) shouldBe 1_000L
     }
 
     @Test
     fun `a clock that was never started counts nothing`() {
-        ReadSessionClock(activity).take(at(5_000L), activity.current) shouldBe 0L
+        ReadSessionClock(activity).take(activity.current, at(5_000L)) shouldBe 0L
     }
 
     /** The reader's menu was open from 2 s to 5 s, which is not reading. */
@@ -79,7 +81,7 @@ class ReadSessionClockTest {
         clock.hold(held = true, now = at(2_000L))
         clock.hold(held = false, now = at(5_000L))
 
-        clock.take(at(6_000L), activity.current) shouldBe 2_000L
+        clock.take(activity.current, at(6_000L)) shouldBe 2_000L
     }
 
     @Test
@@ -87,7 +89,7 @@ class ReadSessionClockTest {
         val clock = ReadSessionClock(activity).apply { start(now = at(1_000L)) }
         clock.hold(held = true, now = at(3_000L))
 
-        clock.take(at(9_000L), activity.current) shouldBe 2_000L
+        clock.take(activity.current, at(9_000L)) shouldBe 2_000L
     }
 
     /** Coming back to the reader with its menu still open starts nothing until the menu closes. */
@@ -97,7 +99,7 @@ class ReadSessionClockTest {
         clock.resume(now = at(2_000L))
         clock.hold(held = false, now = at(7_000L))
 
-        clock.take(at(8_000L), activity.current) shouldBe 1_000L
+        clock.take(activity.current, at(8_000L)) shouldBe 1_000L
     }
 
     /** The reader was left with its menu still open, so none of that time was reading. */
@@ -106,7 +108,7 @@ class ReadSessionClockTest {
         val clock = ReadSessionClock(activity).apply { hold(held = true, now = at(1_000L)) }
         clock.resume(now = at(2_000L))
 
-        clock.take(at(8_000L), activity.current) shouldBe 0L
+        clock.take(activity.current, at(8_000L)) shouldBe 0L
     }
 
     @Test
@@ -114,8 +116,10 @@ class ReadSessionClockTest {
         val clock = ReadSessionClock(activity).apply { hold(held = true, now = at(1_000L)) }
         clock.hold(held = false, now = at(2_000L))
 
-        clock.take(at(8_000L), activity.current) shouldBe 0L
+        clock.take(activity.current, at(8_000L)) shouldBe 0L
     }
 
-    private fun at(millis: Long) = Instant.fromEpochMilliseconds(millis)
+    private val origin = TimeSource.Monotonic.markNow()
+
+    private fun at(millis: Long): ComparableTimeMark = origin + millis.milliseconds
 }

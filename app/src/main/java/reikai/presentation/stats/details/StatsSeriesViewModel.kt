@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import reikai.domain.entry.EntryCustomInfo
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
@@ -95,7 +95,7 @@ class StatsSeriesViewModel(
         if (contentType.includes(ContentType.NOVELS)) novelLibraryRows.rows.map { it.items } else flowOf(emptyList()),
         getEntryCustomInfo.subscribeAll(),
     ) { library, manga, novels, customInfo ->
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val titles = library.titles(contentType).titlesIn(key, timeZone)
         val readStates = titles.associate { it.entryId to it.readState }
         // Raw rows: the library sorts by source values and overlays Edit info only at its display read.

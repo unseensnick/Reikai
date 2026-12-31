@@ -1027,7 +1027,7 @@ class ReaderViewModel(
         period: ReadingActivity.Period,
     ): Pair<Long, HistoryUpdate> {
         val endTime = Clock.System.now()
-        val update = HistoryUpdate(readerChapter.chapter.id, endTime, chapterReadSession.take(endTime, period))
+        val update = HistoryUpdate(readerChapter.chapter.id, endTime, chapterReadSession.take(period))
         return readerChapter.chapter.mangaId to update
     }
 
@@ -1556,7 +1556,7 @@ class ReaderViewModel(
     // RK <--
 
     fun restartReadTimer() {
-        chapterReadSession.start(Clock.System.now()) // RK
+        chapterReadSession.start() // RK
     }
 
     // RK --> time with the menu open is not reading
@@ -1565,7 +1565,7 @@ class ReaderViewModel(
         applyReadHold()
     }
 
-    private fun applyReadHold() = chapterReadSession.hold(menuHeld || loadHeld, Clock.System.now())
+    private fun applyReadHold() = chapterReadSession.hold(menuHeld || loadHeld)
     // RK <--
 
     // RK: the host calls this on pause, so a kill cannot drop the page the reader settled on

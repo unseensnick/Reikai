@@ -1,7 +1,7 @@
 package reikai.domain.recents
 
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.minus
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -15,4 +15,4 @@ private const val RECENTS_FEED_MONTHS = 3L
 
 /** Recomputed per call, so a long-running process keeps a window from now rather than from startup. */
 fun recentsFeedCutoff(): Instant = Clock.System.now()
-    .minus(RECENTS_FEED_MONTHS, DateTimeUnit.MONTH, TimeZone.currentSystemDefault())
+    .minus(RECENTS_FEED_MONTHS, DateTimeUnit.MONTH, TimeZoneContext.System.currentTimeZone())

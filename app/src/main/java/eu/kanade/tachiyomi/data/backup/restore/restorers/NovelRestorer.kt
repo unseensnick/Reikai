@@ -17,7 +17,7 @@ import eu.kanade.tachiyomi.data.backup.models.customInfo
 import eu.kanade.tachiyomi.data.backup.models.evidence
 import eu.kanade.tachiyomi.data.backup.models.legacyEdits
 import eu.kanade.tachiyomi.data.backup.models.toUrlReadingSession
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.core.common.extensions.toInstantOrNull
 import reikai.data.backup.BackedUpManualBase
@@ -101,7 +101,7 @@ class NovelRestorer(
     private val translationBackup: TranslationBackup,
 ) {
 
-    private val timeZone = TimeZone.currentSystemDefault()
+    private val timeZone = TimeZoneContext.System.currentTimeZone()
     private val now = Clock.System.now().toLocalDateTime(timeZone)
     private val currentFetchWindow = ReleaseInterval.window(now.date, timeZone)
 

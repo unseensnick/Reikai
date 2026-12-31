@@ -2,6 +2,7 @@ package reikai.data.novel
 
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.domain.library.ChapterDates
 import reikai.domain.library.ReleaseInterval
@@ -24,7 +25,7 @@ suspend fun updateNovelFetchInterval(
     chapters: suspend () -> List<NovelChapter>,
     novelRepository: NovelRepository,
     window: ClosedRange<Instant>? = null,
-    zone: TimeZone = TimeZone.currentSystemDefault(),
+    zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
 ) {
@@ -39,7 +40,7 @@ suspend fun novelFetchInterval(
     novel: Novel,
     chapters: suspend () -> List<NovelChapter>,
     window: ClosedRange<Instant>? = null,
-    zone: TimeZone = TimeZone.currentSystemDefault(),
+    zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
 ): NovelUpdate {

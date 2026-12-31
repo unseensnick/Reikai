@@ -209,7 +209,6 @@ None of these is held for a decision. They sit below commits already ported from
 **Tracker dates and statuses**
 
 - mihon 8aae4668f: Compare days instead of times in the tracker date pickers
-- mihon 426bc365a: Read Hikka's publishing dates in UTC
 - mihon bf7927e17: Set reading dates where chapters are tracked, not in each tracker
 - mihon 1a9550a5f: Ask for the time of reading dates on supported trackers
 - mihon 25986cb2e: Store tracker reading dates without a made-up time
@@ -222,50 +221,22 @@ None of these is held for a decision. They sit below commits already ported from
 
 **Other tracker work**
 
-- mihon 09a68402a: Fall back to MAL's medium cover in tracker search
-- mihon cc65d22f1: Show total chapters for completed and cancelled MangaBaka series
-- mihon aa491cf63: Add support for MangaBaka default list preference
-- mihon f0c8ccac1: Fix delay when opening the tracker sheet
 
 **Dates and clocks elsewhere**
 
-- mihon c830c969e: Update dependency org.jetbrains.kotlinx:kotlinx-datetime to v0.9.1
-- mihon cb58711f2: Measure read time without the device's clock
-- mihon 1f889493d: Measure the app lock's delay without the device's clock
-- mihon 561cc77dc: Read EPUB dates that end in Z or have no time
-- mihon f3b8f705a: Use Kotlin's date and time APIs instead of Java's
+- mihon f3b8f705a: Use Kotlin's date and time APIs instead of Java's (skipped: no change in behaviour, and it clashes with the backup, restore and download index code Reikai rewrote)
 - mihon 2c2122124: Store the next expected update as a day
 
 **Sheets and back animations**
 
-- mihon fc09f265b: Add predictive back animations based on AOSP
-- mihon 8faba29ac: Use ModalBottomSheet in AdaptiveSheet
-- mihon b7e338732: Keep tablet sheets above the keyboard
-- mihon e93a68fad: Fit tablet sheets to screens narrower than their maximum width
-- mihon 51a7f7528: Fade out tablet sheets before closing them
-- mihon 814add06a: Keep the reader settings sheet at the bottom of the screen
-- mihon 611c9ccba: Fix predictive back animation not working on devices with ColorOS 17
 
 **Reader controls**
 
-- mihon 65ef8e3e2: Fix the vertical chapter navigator layout after adding auto scroll
-- mihon 260e053ff: Keep the chapter navigator clear of side system bars and cutouts
-- mihon 767cfe0fd: Keep the auto scroll controls clear of side system bars and cutouts
 
 **The rest**
 
-- mihon ca4a154c5: Read the window size from WindowInfo instead of Configuration
-- mihon dc9428d8d: Apply theme settings as soon as they change
-- mihon db0da613d: Use state-based text fields for the remaining editable fields
-- mihon 780b4f6a7: Update the restore notification from one thread at a time
-- mihon 3c394bbce: Ask for storage permission before saving images on Android 9 and below
-- mihon 2d8f0075d: Keep sources that share a name and language in global search
-- mihon 312904047: Keep the keyboard closed after searching from a toolbar
-- mihon 3c3194dcf: Show the settings search path in order in right-to-left languages
-- mihon 1ca3404bd: Use plural forms for counts in cache, database and update messages
-- mihon 2cf5477dd: Show a thumbnail next to each chapter
-- mihon 2e4a8e036: Fix Kotlin compiler warnings
-- mihon f6e731777: Match WebView's device client hints to the user agent
+- mihon 2cf5477dd: Show a thumbnail next to each chapter (needs API 1.7)
+- mihon 2e4a8e036: Fix Kotlin compiler warnings (the sheet is in; the rest needs API 1.7)
 - mihon b4fa1f23c: Translations update from Hosted Weblate
 
 **Above the base, read up to 762f71d4d**
@@ -276,9 +247,7 @@ None of these is held for a decision. They sit below commits already ported from
 - mihon 63a691cc9: Save more source details in ComicInfo.xml (needs API 1.7)
 - mihon 298ed7128: Read only 0 to 9 in a chapter's own number (changes a pattern that came with API 1.7)
 - mihon 4912e9477: Keep a chapters-only refresh from counting as details fetched (Reikai's path stores no details then, so it lacks the fault)
-- mihon 298efa88c: Share the status icons and names
-- mihon ee45b2efd: Simplify saving and restoring chapters
-- mihon acd97b6d7: Stop injecting the system time zone
+- mihon ee45b2efd: Simplify saving and restoring chapters (skipped: it simplifies upstream's chapter save and restore, which Reikai's release records replaced)
 
 API 1.7 itself (mihon f8d0357e2) is only partly in, and extensions fill its fields in already.
 
@@ -319,6 +288,7 @@ Newest first. "Base" is the `refs/mihon` SHA Reikai is synced through; "Reikai" 
 
 | Base (mihon) | Reikai | Date | Ported |
 |---|---|---|---|
+| `824efae44` (unchanged) | `chore: sync Mihon fixes that need no database change` | 2026-12-31 | 31 of the commits held above the base, each checked on its own; two skipped, and the ones that change the database or need API 1.7 stay listed under Not yet ported. Already here: 260e053ff, 298efa88c and the source order of 2d8f0075d. Not applicable: 767cfe0fd, since Reikai draws its own auto-scroll controls. |
 | `824efae44` | `chore: sync Mihon` Kotlin 2.5 and the return value checker (ten commits) | 2026-12-02 | Kotlin 2.5.0 (mihon 1fd461c19, mihonapp/mihon#4393), with two Reikai expression bodies given a `Unit` return type 2.5 requires; the full return value checker (mihon e303b2c90) with upstream's `val _`, `forEach` and `@IgnorableReturnValue` edits hand-merged, and Reikai's own code swept to build without a return value warning; the reader's back arrow opening the entry when the reader is the task root (mihon 42edc14e3), through `openEntryScreen` so both types get it; a tracker's own status and dates kept after a progress push (mihon 77bc46ca2): its `TrackChapter` half Reikai already had through `pushChapterProgress`, and its `SyncChapterProgressWithTrack` half, taken for parity, changes nothing a user sees today, since the server trackers set a status in `update` only when told a chapter was read; the extension language error toast (mihon 140ffd396); `InMemoryPreferenceStore` emitting its value and changes (mihon bd85c8ff3), which exposed two `RecentsEngineTest` cases relying on the silent store; the cover-save error (mihon d2adafaab), already in `EntryCoverViewModel`; the enhanced-tracker cast (mihon 824efae44), N/A to `EntryTrackInfoDialog`. mockk 1.14.13 (mihon 4ccef579e), taken once `mockIoDispatcher` stubbed every `Dispatchers` getter: its value-class boxing looks up an unstubbed getter's property, which kotlin-reflect 2.5.0 throws on for objects compiled by an older Kotlin. Skipped: issue types in the issue templates (mihon 0bc04f212), a GitHub feature of organisation repos only. |
 | `dbc9af009` | `chore: sync Mihon` reader input, source names and user agent (eight commits) | 2026-12-02 | Ctrl and mouse wheel zoom with eased wheel scrolling (mihon 9668cbaf6) and upstream's `ViewerEasing` (mihon 51084dd8b), `Viewer.kt` and `ReaderPageImageView.kt` verbatim, the four viewers hand-merged, with novels declining zoom (no zoom state); a held key scrolling a long strip (mihon 51084dd8b) taken as Reikai's own design, a held key running the viewport's auto-scroller in both readers, with its Volume keys summary in both settings screens; the WebView-version user agent (mihon da5817e23, mihonapp/mihon#4224); sources implementing `Source` directly listed in the language filter and migration (mihon 1c8c1a932), carried to `MangaMigrationFlowAdapter`; `displayName` for their download folder and titles (mihon d16a3867f), whose `DownloadCache` still indexes online and stub sources only, as upstream's does; `Manga.copyFrom` removed (mihon dbc9af009). Declined: auto scroll and page flip (mihon fb309c6c1), since Reikai's covers both types, with its screen-on rule taken as `holdsScreenOn`. Skipped: agent instructions (mihon 692fac7c9), N/A. |
 | `315743122` | `chore: sync Mihon` WebView cookies and client hints, sampler parameters and release action (four commits) | 2026-12-01 | Third-party cookies in WebView (mihon e79a47ef5) and Chrome's brand list and exact version in its client hints (mihon f61a205ed), both mihonapp/mihon#4372, whose rewrite drops the RK brand patch, since the list is now built from the version on every call; a scaling shader's own parameters (mihon 3866a8520, mihonapp/mihon#4380), its `Sampler` values and retune taken verbatim, the expandable rows carried into `WebGpuShaderRows` for the off-path `WebGpuViewerSettings`, with titles losing the type suffix; the release action at v3.0.5 (mihon 315743122, mihonapp/mihon#4381). Skipped: that commit's library bump, since Reikai's fork is at 60.1.0, past upstream 60. |

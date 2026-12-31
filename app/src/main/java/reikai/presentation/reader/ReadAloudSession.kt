@@ -449,7 +449,7 @@ class ReadAloudSession(
             if (playing && chapter != null) {
                 if (chapter != heardChapter) writeHeard()
                 heardChapter = chapter
-                heard.resume(clock.now())
+                heard.resume()
             } else if (!playing) {
                 writeHeard()
             }
@@ -526,7 +526,7 @@ class ReadAloudSession(
             val period = upsertNovelHistory.activity.current
             val chapterId = heardChapter ?: return
             val now = clock.now()
-            val duration = heard.take(now, period)
+            val duration = heard.take(period)
             if (duration <= 0L) return
             lastStamp = now
             appScope.launch {

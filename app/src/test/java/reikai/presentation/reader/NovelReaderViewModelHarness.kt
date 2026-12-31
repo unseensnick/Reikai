@@ -140,6 +140,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 /**
  * A real [NovelReaderViewModel] over an in-memory database, the real repositories, interactors and
@@ -279,7 +280,10 @@ class NovelReaderViewModelHarness private constructor(
     val downloadedOnly = store.getBoolean(Preference.appStateKey("pref_downloaded_only"), false)
     val incognito = store.getBoolean(Preference.appStateKey("incognito_mode"), false)
     private val sourcePreferences = SourcePreferences(store)
-    private val history = NovelHistoryRepositoryImpl(database, ReadingActivity(scheduler.timeSource))
+
+    /** What reading is timed by, moved by hand so a test counts only the time it lets pass. */
+    val readingTime = TestTimeSource()
+    private val history = NovelHistoryRepositoryImpl(database, ReadingActivity(readingTime))
 
     suspend fun clearHistory(): Boolean = history.deleteAllNovelHistory()
 

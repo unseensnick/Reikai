@@ -9,7 +9,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.coroutines.NonCancellable // RK
 import kotlinx.coroutines.withContext // RK
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import reikai.data.manga.toSourceChapters
@@ -85,7 +85,7 @@ class SyncChaptersWithSource(
             throw NoChaptersException()
         }
 
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val now = Clock.System.now().toLocalDateTime(timeZone)
         val nowInstant = now.toInstant(timeZone)
 

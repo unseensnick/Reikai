@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
@@ -67,7 +67,7 @@ class StatsReadingViewModel(
     private val mangaRepository: MangaRepository,
 ) : ViewModel() {
 
-    private val timeZone = TimeZone.currentSystemDefault()
+    private val timeZone = TimeZoneContext.System.currentTimeZone()
 
     // Read again on each refresh, so a screen kept across midnight reaches the new day.
     private val today = MutableStateFlow(currentDate())

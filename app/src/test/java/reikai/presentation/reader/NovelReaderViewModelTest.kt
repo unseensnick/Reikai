@@ -39,6 +39,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 /** The novel reader's session rules that only show once a real model is driven, over [NovelReaderViewModelHarness]. */
 class NovelReaderViewModelTest {
@@ -1172,7 +1173,7 @@ class NovelReaderViewModelTest {
     /** [readerTest] with the wall clock the read time is taken from under the test's hand. */
     private fun readTimeTest(block: suspend TestScope.(NovelReaderViewModelHarness, TestClock) -> Unit) =
         readerTest { harness ->
-            val clock = TestClock()
+            val clock = TestClock(harness.readingTime)
             mockkObject(Clock.System)
             try {
                 every { Clock.System.now() } answers { clock.now }
@@ -1324,13 +1325,14 @@ class NovelReaderViewModelTest {
         (result to harness.customCovers[novel]) shouldBe (SetAsCoverResult.AddToLibraryFirst to null)
     }
 
-    private class TestClock {
+    private class TestClock(private val readingTime: TestTimeSource) {
         @Volatile
         var now: Instant = Instant.fromEpochMilliseconds(1_000_000_000_000L)
             private set
 
         fun advance(by: Duration) {
             now += by
+            readingTime += by
         }
     }
 }

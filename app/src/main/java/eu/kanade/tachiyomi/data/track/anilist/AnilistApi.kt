@@ -19,7 +19,7 @@ import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.lang.htmlDecode
 import kotlinx.coroutines.Dispatchers
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
@@ -317,7 +317,9 @@ class AnilistApi(
         // all absent/null
         if (dateValue == 0L) return FuzzyDateInput()
 
-        val dateTime = Instant.fromEpochMilliseconds(dateValue).toLocalDateTime(TimeZone.currentSystemDefault())
+        val dateTime = Instant.fromEpochMilliseconds(
+            dateValue,
+        ).toLocalDateTime(TimeZoneContext.System.currentTimeZone())
         return FuzzyDateInput(
             year = Optional.present(dateTime.year),
             month = Optional.present(dateTime.month.number),

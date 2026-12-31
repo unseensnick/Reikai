@@ -2,6 +2,7 @@ package reikai.domain.readinglog
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.ComparableTimeMark
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -10,7 +11,10 @@ import kotlin.time.TimeSource
  * owner. A clear either waits for the complete write or retires its period before it can start.
  * Nothing needs to survive a restart since the queued work cannot survive one either.
  */
-class ReadingActivity(private val time: TimeSource = TimeSource.Monotonic) {
+class ReadingActivity(private val time: TimeSource.WithComparableMarks = TimeSource.Monotonic) {
+
+    /** What reading is timed by. */
+    fun now(): ComparableTimeMark = time.markNow()
 
     private val mutex = Mutex()
 

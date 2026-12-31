@@ -19,7 +19,7 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
 import mihon.app.di.AppGraph
@@ -175,7 +175,7 @@ class NovelUpdateWorker(
         // Smart-update restrictions apply to a manual update of one category too, matching manga.
         val trackErrors = reikaiLibraryPreferences.trackNovelUpdateErrors.get()
         val updateDetails = libraryPreferences.autoUpdateMetadata.get()
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val fetchWindow = ReleaseInterval.window(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
         val restrictions = preferences.novelUpdateRestrictions().get()
         val include = preferences.novelUpdateCategories().get().mapTo(mutableSetOf()) { it.toLong() }

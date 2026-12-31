@@ -6,7 +6,7 @@ import app.cash.sqldelight.db.QueryResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import reikai.domain.recents.UPDATES_FEED_MAX_ROWS
 import reikai.domain.recents.UPDATES_FEED_MIN_GROUPS
 import reikai.domain.recents.takeWholeDays
@@ -31,7 +31,7 @@ internal fun <T : Any> Query<T>.subscribeToWholeDays(
     // One read waiting at most: a slow read must not leave a queue of stale ones behind it.
     .conflate()
     .map {
-        val zone = TimeZone.currentSystemDefault()
+        val zone = TimeZoneContext.System.currentTimeZone()
         // Read inside the callback: the driver closes the cursor as soon as it returns.
         execute { cursor ->
             val rows = object : Iterator<T> {

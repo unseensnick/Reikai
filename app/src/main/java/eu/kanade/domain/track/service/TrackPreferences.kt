@@ -63,6 +63,10 @@ class TrackPreferences(
 
     val kitsuScoreType: Preference<String> = preferenceStore.getString("kitsu_score_type", Kitsu.RATING_ADVANCED)
 
+    val mangabakaDefaultStatus: Preference<String> = preferenceStore.getString(
+        "mangabaka_default_status",
+        MangaBaka.PREF_PTR,
+    )
     val mangabakaScoreType: Preference<String> = preferenceStore.getString("mangabaka_score_type", MangaBaka.STEP_1)
 
     // RK: whether reading a novel pushes its status to RanobeDB. On, because a read-driven push only

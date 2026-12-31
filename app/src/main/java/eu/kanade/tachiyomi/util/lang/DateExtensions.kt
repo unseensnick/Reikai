@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toJavaLocalDate
@@ -23,7 +24,7 @@ fun LocalDateTime.toDateTimestampString(dateTimeFormatter: DateTimeFormatter): S
 }
 
 fun Instant.toTimestampString(timeFormatter: DateTimeFormatter): String {
-    return timeFormatter.format(toLocalDateTime(TimeZone.currentSystemDefault()).toJavaLocalDateTime())
+    return timeFormatter.format(toLocalDateTime(TimeZoneContext.System.currentTimeZone()).toJavaLocalDateTime())
 }
 
 fun Long.convertEpochMillisZone(
@@ -40,8 +41,8 @@ fun Long.toLocalDate(): LocalDate {
     return Instant.fromEpochMilliseconds(this).toLocalDate()
 }
 
-fun Instant.toLocalDate(): LocalDate {
-    return toLocalDateTime(TimeZone.currentSystemDefault()).date
+fun Instant.toLocalDate(timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): LocalDate {
+    return toLocalDateTime(timeZone).date
 }
 
 fun Instant.toJavaLocalDate(): java.time.LocalDate {
@@ -56,7 +57,7 @@ fun LocalDate.toRelativeString(
     if (!relative) {
         return dateFormat.format(this.toJavaLocalDate())
     }
-    val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
     val difference = this.daysUntil(today)
     return when {
         difference < -7 -> dateFormat.format(this.toJavaLocalDate())

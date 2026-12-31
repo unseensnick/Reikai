@@ -99,6 +99,7 @@ fun PictureViewerDialog(
         if (useNewRenderer == true) GpuAvailability.lost.collect { if (it) useNewRenderer = false }
     }
     val view = LocalView.current
+    val savePicture = rememberPictureSave()
     var turned by remember(picture) { mutableStateOf(false) }
 
     Dialog(
@@ -143,7 +144,7 @@ fun PictureViewerDialog(
                                 AppBar.Action(
                                     title = stringResource(MR.strings.action_save),
                                     icon = MaterialSymbols.Rounded.Save,
-                                    onClick = onSaveClick,
+                                    onClick = { savePicture(onSaveClick) },
                                 ),
                             ),
                         )

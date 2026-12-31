@@ -50,6 +50,37 @@ class NovelFilterItemTest {
         sent.toString() shouldBe """["isekai","magic"]"""
     }
 
+    /** A text field keeps its own text, so Reset has to start it afresh. */
+    @Test
+    fun `Reset empties a text filter that was typed into`() {
+        val filters = Json.parseToJsonElement("""{"q":{"type":"Text","label":"Author","value":""}}""").jsonObject
+        var values by mutableStateOf(emptyMap<String, JsonElement>())
+        var resets by mutableStateOf(0)
+        compose.setContent {
+            ComposeTestHost {
+                NovelSourceFilterSheet(
+                    filters = filters,
+                    values = values,
+                    onValueChange = { key, value -> values = values + (key to value) },
+                    onApply = {},
+                    onReset = {
+                        values = emptyMap()
+                        resets++
+                    },
+                    onDismiss = {},
+                    resets = resets,
+                )
+            }
+        }
+        compose.onNodeWithText("Author").performTextInput("Sanderson")
+        compose.waitForIdle()
+        values["q"].toString() shouldBe "\"Sanderson\""
+
+        compose.onNodeWithText("Reset").performClick()
+
+        compose.onNodeWithText("Sanderson").assertDoesNotExist()
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun `suggestions that arrive after typing show, and picking one adds it to the list`() {

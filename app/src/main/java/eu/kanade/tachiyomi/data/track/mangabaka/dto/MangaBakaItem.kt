@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 private val TITLE_PRIORITIES = listOf("en", "ja-Latn", "ja", "ko-Latn", "ko", "zh-Latn", "zh")
+private val COMPLETED_STATUSES = setOf("completed", "cancelled")
 
 @Serializable
 data class MangaBakaItemResult(
@@ -31,6 +32,8 @@ data class MangaBakaItem(
     // clean broad-category list (distinct from the 200+ granular `tags` we intentionally skip).
     val genres: List<String>? = null,
     // RK <--
+    @SerialName("total_chapters")
+    private val totalChapters: String? = null,
 ) {
     fun chooseBestTitle(): String {
         // based on https://mangabaka.org/pages/announcements/15-titles-v2#finding-the-title-you-want
@@ -52,6 +55,9 @@ data class MangaBakaItem(
             ?: titles?.firstOrNull()?.title
             ?: "ID: $id - Could not find name! (report on the MangaBaka Discord)"
     }
+
+    val finalChapter: Long
+        get() = if (status in COMPLETED_STATUSES) totalChapters?.toDoubleOrNull()?.toLong() ?: 0 else 0
 }
 
 @Serializable
