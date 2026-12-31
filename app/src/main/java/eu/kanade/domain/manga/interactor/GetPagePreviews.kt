@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.take
+import reikai.util.endsCaller
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -72,9 +73,8 @@ class GetPagePreviews(
                 pagePreviews.hasNextPage,
                 pagePreviews.pagePreviewPages,
             )
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            if (e.endsCaller()) throw e
             Result.Error(e)
         } catch (e: LinkageError) {
             // An extension built against a missing class can still load until it requests previews.

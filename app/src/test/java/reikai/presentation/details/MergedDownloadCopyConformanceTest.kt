@@ -387,7 +387,8 @@ class MergedDownloadCopyConformanceTest {
                 finishedOnly(ids.getValue(Copy.A_SHARED)),
             )
             val loaded = behavior.settled(rows = 4)
-            return probe(Group(behavior, loaded, ids, queued, cancelled, scheduler, model::exportSelectedPages))
+            val export: (Uri) -> Unit = { model.exportPages(model.selectedChapterRows().map { row -> row.id }, it) }
+            return probe(Group(behavior, loaded, ids, queued, cancelled, scheduler, export))
         } finally {
             // The model stops reading before the database closes.
             val job = model.viewModelScope.coroutineContext.job

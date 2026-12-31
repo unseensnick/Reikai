@@ -101,7 +101,8 @@ class ImageSaver(
 
         try {
             data().use { input ->
-                context.contentResolver.openOutputStream(picture, "w").use { output ->
+                // RK: "wt", since "w" leaves the end of a bigger picture already there
+                context.contentResolver.openOutputStream(picture, "wt").use { output ->
                     input.copyTo(output!!)
                 }
             }

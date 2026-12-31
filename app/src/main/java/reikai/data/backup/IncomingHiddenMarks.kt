@@ -5,7 +5,6 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.library.StoredType
-import reikai.util.runCatchingCancellable
 import java.util.concurrent.ConcurrentHashMap
 
 // A live address can carry aliases even in the ordinary chapter list. Field 16 is a scalar
@@ -61,7 +60,7 @@ class IncomingHiddenMarks {
     internal fun read(type: StoredType, parser: ProtoBuf, data: ByteArray) {
         val addresses = byType.getValue(type)
         if (addresses.keys == null) return
-        val row = runCatchingCancellable {
+        val row = runCatching {
             when (type) {
                 StoredType.MANGA -> parser.decodeFromByteArray(HiddenMangaFields.serializer(), data)
                 StoredType.NOVELS -> parser.decodeFromByteArray(HiddenNovelFields.serializer(), data)

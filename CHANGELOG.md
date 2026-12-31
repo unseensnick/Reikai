@@ -537,6 +537,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
 - **Failed website checks now close the browser view and warn you if WebView needs updating (from Komikku and Mihon).**
 - **A website check no longer closes the app while Android's WebView is being updated.**
+- **A manga source that times out while you browse, read or download now shows an error instead of loading forever.**
 - **More manga covers and page previews load when the site changes its image server (from TachiyomiSY).**
 - **A broken extension can no longer close the app when you open page previews (from Komikku).**
 - **Backing up favorites to a site now stops if your login has expired (from TachiyomiSY).**
@@ -646,6 +647,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Moving or copying a series keeps bookmarks and hidden chapters on clear individual matches.** Reikai can use the old source's saved language even after you uninstall it.
 - **A migration that cannot read or carry an entry's tracker links or reading history now shows that entry as failed, so Retry can finish it.**
 - **A migration whose database write fails now shows as failed instead of reporting success.**
+- **Moving manga no longer searches one series forever, or stops partway through the list, when a source times out (from Anikku).**
 - **The Copy and Migrate buttons in the migration list no longer sit under the navigation bar.**
 - **Tapping a migration target twice while browsing a source no longer closes the migration list too.**
 - **The migration list now closes when a refused manual pick was the last row left to settle.**
@@ -677,6 +679,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Restoring a Yōkai backup no longer leaves most of its manga out.** Before, most of them failed to restore and the restore could stop partway.
+- **Create backup keeps the options you picked when Android closes Reikai behind the file picker (from Komikku).** So do the library list export, the translated pages export and a cover you pick.
+- **Exporting the library list can replace an earlier export, leaves none of it behind, and says so when it fails (from Komikku).**
+- **Saving a page or cover over a bigger one with the same name no longer leaves part of the old picture in the file (from Anikku).**
 - **Automatic backups made within the same minute now have distinct names down to the second (from Mihon).** Upstream: mihonapp/mihon#4403.
 - **Merged series in a TachiyomiSY or Komikku backup now restore as merged series in your library.** Before, each came back broken with its sources hidden, and their saved gallery details were lost.
 - **A backup with App settings now carries the reader fonts you imported or downloaded, so a restore finds them.** Before, the font setting came back and the reader fell back to the default face.
@@ -711,6 +716,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Marking a chapter read on a merged series tells the Komga, Kavita or Suwayomi server it came from, whichever source's page you opened.** With two of them merged, each hears of its own chapters.
 - **Unmerging a series no longer links your Komga, Kavita or Suwayomi entry to its other sources, which could send the server their chapter numbers.** Links an older version left there are ignored.
 - **Logging in to Shikimori works again (from Mihon).** Upstream: mihonapp/mihon#4429.
+- **Updating a series on the Hikka tracker no longer wipes the note and the volumes read you set there (from Mihon).** Upstream: mihon 45554ecb3.
 - **The NovelUpdates bookmark now moves to the last part you read when a chapter is released in parts.**
 - **Syncing a later chapter to Suwayomi with server deletion enabled now leaves skipped downloads alone.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**

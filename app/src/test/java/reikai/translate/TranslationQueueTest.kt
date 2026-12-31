@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import mihon.app.di.ReikaiBindings
 import org.junit.jupiter.api.Test
@@ -150,6 +152,9 @@ class TranslationQueueTest {
         val lookedUp = mutableListOf<Long>()
         var lookingUp: CompletableDeferred<Unit>? = null
 
+        /** Runs as a chapter is planned, where its source is read. */
+        var beforePlan: suspend (QueueEntry) -> Unit = {}
+
         private suspend fun lookUp(series: Collection<Long>) {
             lookedUp += series
             lookingUp?.await()
@@ -175,7 +180,7 @@ class TranslationQueueTest {
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
-            override suspend fun plan(entry: QueueEntry) = planOf(entry.also { planned += it })
+            override suspend fun plan(entry: QueueEntry) = planOf(entry.also { planned += it }.also { beforePlan(it) })
 
             private suspend fun planOf(entry: QueueEntry) = when {
                 gone -> QueuePlan.Gone
@@ -361,6 +366,21 @@ class TranslationQueueTest {
         run.join()
 
         startedWhileHeld shouldBe listOf("10", "20")
+    }
+
+    /** Taken for a cancelled run, it went back to its place and the site was asked for it without end. */
+    @Test
+    fun `a chapter whose source times out fails once and the next one runs`() = runTest {
+        var asked = 0
+        // Bounded, so the fault fails this test rather than hanging it
+        specs.beforePlan = { if (it.chapterId == 10L && ++asked < 5) withTimeout(1) { awaitCancellation() } }
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 20L to 2L))
+
+        queue.run()
+
+        asked shouldBe 1
+        engine.requests.map { it.first().substringBefore('-') }.distinct() shouldBe listOf("20")
     }
 
     @Test

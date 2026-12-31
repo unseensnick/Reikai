@@ -63,7 +63,6 @@ import exh.pagepreview.previewChapterOf
 import exh.source.ExhPreferences
 import exh.source.getMainSource
 import exh.source.isEhBasedManga
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -201,6 +200,7 @@ import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationActions
 import reikai.translate.page.MangaPagesExportWorker
 import reikai.translate.page.toPicked
+import reikai.util.endsCaller
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -814,10 +814,10 @@ class MangaViewModel(
             }
             firstError?.let { throw it }
             // RK <--
-        } catch (_: CancellationException) {
-            // ignore
         } catch (e: Exception) {
-            // RK --> a local series whose folder is gone may have been renamed outside the app, so the
+            // RK --> a cancelled refresh says nothing
+            if (e.endsCaller()) return
+            // a local series whose folder is gone may have been renamed outside the app, so the
             // folders holding its files are offered in place of the failure; a failure of that question
             // itself must not throw out of this handler, so it falls back to the message
             val candidates = localSeriesRelink.offerAfterFailure(StoredType.MANGA, manga.id, manga.isLocal())
@@ -1940,9 +1940,10 @@ class MangaViewModel(
 
     fun deleteSelectedTranslations() = translationVerbs.delete(selectedChapterRows().map { it.chapter })
 
-    /** The selected chapters on the device written into [tree], each as a CBZ of its translated pages. */
-    fun exportSelectedPages(tree: Uri) {
-        val picked = selectedChapterRows().filter { it.isDownloaded }.map { it.chapter.toPicked() }
+    /** The [selected] chapters on the device written into [tree], each as a CBZ of its translated pages. */
+    fun exportPages(selected: Collection<Long>, tree: Uri) {
+        val picked = successState?.chapters.orEmpty().filter { it.id in selected && it.isDownloaded }
+            .map { it.chapter.toPicked() }
         toggleAllSelection(false)
         if (picked.isEmpty()) {
             viewModelScope.launch {

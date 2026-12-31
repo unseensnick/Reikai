@@ -30,6 +30,7 @@ import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.logTranslationFailure
+import reikai.util.endsCaller
 import reikai.util.mapState
 import tachiyomi.core.common.util.system.logcat
 import kotlin.time.Duration.Companion.minutes
@@ -504,9 +505,8 @@ class TranslationQueue(
                     launch {
                         try {
                             translate(entry)
-                        } catch (e: CancellationException) {
-                            throw e
                         } catch (e: Exception) {
+                            if (e.endsCaller()) throw e
                             // Caught here, so one chapter's failure never cancels the others running beside it
                             logTranslationFailure(e) { "The background queue failed on chapter ${entry.chapterId}" }
                             settle(entry, QueueState.Failed.of(ErrorCode.UNKNOWN))
@@ -582,9 +582,8 @@ class TranslationQueue(
                         }
                     }
                 }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                if (e.endsCaller()) throw e
                 logTranslationFailure(e) { "Translating chapter ${entry.chapterId} in the background failed" }
                 ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
             }.let {

@@ -13,7 +13,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -501,12 +500,9 @@ class ReadAloudSession(
         suspend fun textOf(chapterId: Long, row: NovelChapter): NovelChapterText {
             val fetched = prefetch?.second?.takeIf { prefetched == chapterId || !it.isCompleted }
             if (fetched != null) {
-                val text = try {
-                    runCatchingCancellable { fetched.await() }.getOrNull()
-                } catch (_: TimeoutCancellationException) {
-                    // Its limit began as the chapter before was spoken; the one waiting now gets a fetch of its own
-                    null
-                }
+                // Null when it timed out too: its limit began as the chapter before was spoken, and the one waiting
+                // now gets a fetch of its own
+                val text = runCatchingCancellable { fetched.await() }.getOrNull()
                 // Fetched before the tap that lets it be translated, it is read again
                 if (text != null && prefetched == chapterId && !asked.reopens(chapterId, text.translation)) return text
             }

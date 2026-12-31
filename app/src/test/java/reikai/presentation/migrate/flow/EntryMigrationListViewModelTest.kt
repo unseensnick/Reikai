@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -62,6 +63,22 @@ class EntryMigrationListViewModelTest {
 
         model.state.value.allSearched shouldBe true
         model.state.value.searchedCount shouldBe 2
+    }
+
+    /** Taken for an abandoned row, it went back in the queue and was searched again for good. */
+    @Test
+    fun `a source that times out fails its row once and the rest are still searched`() = runTest(dispatcher.scheduler) {
+        var searches = 0
+        val adapter = FakeMigrationFlowAdapter(listOf(entry(1), entry(2)), beforeSuggest = {
+            // Bounded, so the fault fails this test rather than hanging it
+            if (it.id == EntryId.Manga(1) && ++searches < 5) withTimeout(1) { awaitCancellation() }
+        })
+        val model = EntryMigrationListViewModel(listOf(1L, 2L), adapter, extraQuery = null, io = dispatcher)
+
+        advanceUntilIdle()
+
+        searches shouldBe 1
+        model.state.value.allSearched shouldBe true
     }
 
     @Test
@@ -408,6 +425,22 @@ class EntryMigrationListViewModelTest {
             // kept its target and cannot be un-accepted mid-commit, so it is still committable and a
             // retry has something to run.
             model.state.value.committableCount shouldBe 1
+        }
+
+    @Test
+    fun `a source that times out during a batch fails its own row and the rest are moved`() =
+        runTest(dispatcher.scheduler) {
+            val adapter = FakeMigrationFlowAdapter(listOf(entry(1), entry(2)), beforeMigrate = {
+                if (it.id == EntryId.Manga(1)) withTimeout(1) { awaitCancellation() }
+            })
+            val model = EntryMigrationListViewModel(listOf(1L, 2L), adapter, extraQuery = null, io = dispatcher)
+            advanceUntilIdle()
+
+            model.acceptAll()
+            model.commit(replace = true, flags = emptySet())
+            advanceUntilIdle()
+
+            adapter.migrated shouldBe listOf(EntryId.Manga(2))
         }
 
     @Test

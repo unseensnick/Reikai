@@ -114,7 +114,7 @@ internal object RecoveryStartup {
 
     fun redirect(activity: Activity) {
         pending = if (state.value === State.Preparing && !session.requiredDecision) {
-            runCatchingCancellable { pendingLaunch(activity, activity.javaClass, activity.intent) }.getOrNull()
+            runCatching { pendingLaunch(activity, activity.javaClass, activity.intent) }.getOrNull()
         } else {
             null
         }

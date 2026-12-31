@@ -41,6 +41,10 @@ class FakeMigrationFlowAdapter(
     private val beforeCandidates: suspend (query: String) -> Unit = {},
     /** The options the entries are offered. */
     private val offered: Set<MigrationDataFlag> = MigrationDataFlag.entries.toSet(),
+    /** Runs before the automatic search answers, so a test can make it throw. */
+    private val beforeSuggest: suspend (entry: MigrationEntry) -> Unit = {},
+    /** Runs before a migration, so a test can make it throw. */
+    private val beforeMigrate: suspend (entry: MigrationEntry) -> Unit = {},
 ) : MigrationFlowAdapter {
     val migrated = mutableListOf<EntryId>()
     val blocked = CompletableDeferred<Unit>()
@@ -81,6 +85,7 @@ class FakeMigrationFlowAdapter(
         tuning: MigrationTuning,
     ): MigrationCandidate? {
         suggestedWith += tuning
+        beforeSuggest(entry)
         return candidateFor(entry).takeUnless { entry.id in matchless }
     }
 
@@ -117,6 +122,7 @@ class FakeMigrationFlowAdapter(
         targetJustSynced: Boolean,
     ) {
         if (entry.id == blockOn) blocked.await()
+        beforeMigrate(entry)
         if (entry.id in failFor) error("migrate failed for ${entry.id}")
         migrated += entry.id
         migratedEntries += entry

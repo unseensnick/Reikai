@@ -164,6 +164,7 @@ import reikai.translate.TranslationRun
 import reikai.translate.TranslationTaps
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
+import reikai.util.endsCaller // RK
 import reikai.util.logFailure // RK
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
@@ -935,7 +936,7 @@ class ReaderViewModel(
                 //     are resolved there too) rather than mixing it with the skip-filtered set.
                 loadChapter(loader!!, fullChapterList.first { chapterId == it.chapter.id })
             } catch (e: Throwable) {
-                if (e is CancellationException) {
+                if (e.endsCaller()) { // RK
                     throw e
                 }
                 mutableState.update { it.copy(initError = e) }
@@ -1092,7 +1093,7 @@ class ReaderViewModel(
             try {
                 loadChapter(loader, chapter, pageSwitch) // RK: ChapterSwitches token
             } catch (e: Throwable) {
-                if (e is CancellationException) {
+                if (e.endsCaller()) { // RK
                     throw e
                 }
                 logFailure(e) { "Chapter load failed" } // RK
@@ -1165,7 +1166,7 @@ class ReaderViewModel(
         try {
             load()
         } catch (e: Throwable) {
-            if (e is CancellationException) {
+            if (e.endsCaller()) { // RK
                 throw e
             }
             logFailure(e) { "Adjacent chapter load failed" } // RK
@@ -1271,7 +1272,7 @@ class ReaderViewModel(
             logcat { "Preloading ${chapter.chapter.id}" }
             loader.loadChapter(chapter)
         } catch (e: Throwable) {
-            if (e is CancellationException) {
+            if (e.endsCaller()) { // RK
                 throw e
             }
             preloadFailures.record(chapterId, SystemClock.elapsedRealtime(), e.message) // RK

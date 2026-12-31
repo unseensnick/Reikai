@@ -23,7 +23,6 @@ import reikai.storage.recoverInFlightRenames
 import reikai.storage.recoverSetAside
 import reikai.storage.rename
 import reikai.storage.replace
-import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
@@ -195,7 +194,7 @@ class NovelDownloadProvider(
     ): Boolean = synchronized(folderLock) {
         // Under the folder lock, so a delete of a folder found empty can never land between making it and the write
         val dir = novelDir(novel) ?: return false
-        runCatchingCancellable {
+        runCatching {
             dir.replace(context, finalName) { it.bufferedWriter().use { writer -> writer.write(html) } }
         }
             .onFailure { logcat(LogPriority.WARN, it) { "Could not write ${novel.title} / $finalName" } }

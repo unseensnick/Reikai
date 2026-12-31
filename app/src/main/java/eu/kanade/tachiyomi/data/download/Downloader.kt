@@ -16,7 +16,6 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -75,6 +74,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType // RK
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.source.SourceKey
+import reikai.util.endsCaller // RK
 import reikai.util.logFailure // RK
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
@@ -443,7 +443,7 @@ class Downloader(
             }
             stopIfFinished(owner)
         } catch (e: Throwable) {
-            if (e is CancellationException) throw e
+            if (e.endsCaller()) throw e // RK
             logFailure(e) { "Chapter download failed" } // RK
             notifier.onError(e.message)
             stopIfCurrent(owner)
@@ -722,7 +722,7 @@ class Downloader(
             }
             // RK <--
         } catch (error: Throwable) {
-            if (error is CancellationException) throw error
+            if (error.endsCaller()) throw error // RK
             // If the page list threw, it will resume here
             logFailure(error) { "Chapter download failed" } // RK
             fail(download, error.message) // RK
@@ -778,7 +778,7 @@ class Downloader(
             page.progress = 100
             page.status = Page.State.Ready
         } catch (e: Throwable) {
-            if (e is CancellationException) throw e
+            if (e.endsCaller()) throw e // RK
             // A cancelled image call fails its read with an IOException
             currentCoroutineContext().ensureActive()
             // Mark this page as error and allow to download the remaining

@@ -34,6 +34,7 @@ import reikai.presentation.browse.SOURCE_SEARCH_CONCURRENCY
 import reikai.presentation.migrate.flow.MigratingEntryRow.Acceptance
 import reikai.presentation.migrate.flow.MigratingEntryRow.CommitPhase
 import reikai.presentation.migrate.flow.MigratingEntryRow.SearchPhase
+import reikai.util.endsCaller
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 
@@ -734,12 +735,10 @@ class EntryMigrationListViewModel(
             // claim: there is no terminal phase to write it to.
             removeRow(row)
             return
-        } catch (e: CancellationException) {
-            row.commit.value = CommitPhase.Failed(replace, flags)
-            throw e
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e) { "Migration failed for ${row.entry.id}" }
             row.commit.value = CommitPhase.Failed(replace, flags)
+            if (e.endsCaller()) throw e
+            logcat(LogPriority.ERROR, e) { "Migration failed for ${row.entry.id}" }
         } finally {
             syncCounts()
         }
