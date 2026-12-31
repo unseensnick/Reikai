@@ -217,6 +217,8 @@ Usually leftover code from the source page rather than part of the chapter.
 ### CSS snippets and JavaScript snippets
 Your own styles and code, added to every chapter page. A restored backup brings JavaScript snippets back switched off.
 
+To override what a chapter sets for its whole page, such as its background, style `.rk-chapter` as well as `body`.
+
 ## Navigation
 
 ### Volume keys <Badge type="info" text="Off" />

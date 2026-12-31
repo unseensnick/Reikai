@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.presentation.ComposeTestHost
+import tachiyomi.presentation.core.components.TextItem
 
 /** A plugin filter's row in the novel filter sheet, for the types that draw no fixed option list. */
 @RunWith(RobolectricTestRunner::class)
@@ -79,6 +81,22 @@ class NovelFilterItemTest {
         compose.onNodeWithText("Reset").performClick()
 
         compose.onNodeWithText("Sanderson").assertDoesNotExist()
+    }
+
+    /** The field brings its text back after a rotation, but what it edits may have been read afresh by then. */
+    @Test
+    fun `text brought back after a rotation is reported again`() {
+        val restoration = StateRestorationTester(compose)
+        var typed: String? = null
+        restoration.setContent { ComposeTestHost { TextItem("Server", initialValue = "") { typed = it } } }
+        compose.onNodeWithText("Server").performTextInput("home.lan")
+        compose.waitForIdle()
+        typed = null
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        typed shouldBe "home.lan"
     }
 
     @OptIn(ExperimentalTestApi::class)

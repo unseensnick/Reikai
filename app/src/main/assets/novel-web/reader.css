@@ -79,7 +79,9 @@ body {
  * reader.js), where a fixed height would run its text into the next chapter.
  */
 .rk-chapter {
+  display: block;
   height: auto;
+  max-height: none;
   overflow: visible;
   padding: calc(var(--rk-margin-top) + var(--rk-inset-top)) var(--rk-margin-right)
     var(--rk-margin-bottom) var(--rk-margin-left);

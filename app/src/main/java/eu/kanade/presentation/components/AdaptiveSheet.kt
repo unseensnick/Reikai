@@ -16,6 +16,7 @@ fun AdaptiveSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     enableImplicitDismiss: Boolean = true,
+    dimmed: Boolean = true, // RK
     content: @Composable () -> Unit,
 ) {
     AdaptiveSheetImpl(
@@ -23,6 +24,7 @@ fun AdaptiveSheet(
         enableImplicitDismiss = enableImplicitDismiss,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        dimmed = dimmed, // RK
     ) {
         content()
     }

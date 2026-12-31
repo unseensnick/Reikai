@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -25,9 +26,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.launch
 
 /**
@@ -42,6 +46,7 @@ fun AdaptiveSheet(
     enableImplicitDismiss: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    dimmed: Boolean = true, // RK: whether the screen behind is dimmed
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -50,6 +55,11 @@ fun AdaptiveSheet(
             onDismissRequest = onDismissRequest,
             properties = dialogProperties,
         ) {
+            // RK -->
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            val dim = remember(window) { window?.attributes?.dimAmount ?: 0f }
+            LaunchedEffect(window, dimmed) { window?.setDimAmount(if (dimmed) dim else 0f) }
+            // RK <--
             val alpha = remember { Animatable(0f) }
             val internalOnDismissRequest: () -> Unit = {
                 if (alpha.targetValue > 0f) {
@@ -110,6 +120,7 @@ fun AdaptiveSheet(
             sheetMaxWidth = 460.dp,
             sheetGesturesEnabled = enableImplicitDismiss,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            scrimColor = if (dimmed) BottomSheetDefaults.ScrimColor else Color.Transparent, // RK
             dragHandle = null,
             properties = ModalBottomSheetProperties(
                 shouldDismissOnBackPress = enableImplicitDismiss,

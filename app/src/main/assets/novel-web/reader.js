@@ -1845,17 +1845,19 @@
     });
   }
 
+  // Weighs what the body or html it stands for did, so a chapter's own rules still settle among themselves.
+  var CHAPTER_ITSELF = 'div:where(:scope)';
   var ROOT_ONLY = /^(?:html|:root)(?:, (?:html|:root))*$/i;
   var ROOT_OR_BODY = /(?<![\w.#"-])(?:(?:(?:html|:root) (?:> )?)?body(?![\w"-])|(?:html|:root)(?= ))/gi;
   function retargetRoot(rule) {
     if (rule.selectorText) {
       var rootOnly = ROOT_ONLY.test(rule.selectorText);
-      rule.selectorText = rootOnly ? ':where(:scope)' : rule.selectorText.replace(ROOT_OR_BODY, ':where(:scope)');
-      var onChapter = /:where\(:scope\)(?:,|$)/.test(rule.selectorText);
+      rule.selectorText = rootOnly ? CHAPTER_ITSELF : rule.selectorText.replace(ROOT_OR_BODY, CHAPTER_ITSELF);
+      var onChapter = /div:where\(:scope\)(?:,|$)/.test(rule.selectorText);
       Array.from(rule.style).forEach(function (name) {
         if (rootOnly && name.indexOf('--') !== 0) {
           rule.style.removeProperty(name);
-        } else if (onChapter && /^(?:overflow|(?:m(?:in|ax)-)?height|margin|padding)/.test(name)) {
+        } else if (onChapter && /^(?:display|overflow|(?:m(?:in|ax)-)?height|margin|padding)/.test(name)) {
           // An important page size or clipping would beat the reader's own layout of the chapter. Empty for a
           // shorthand written with var(), and setting that would remove it.
           var value = rule.style.getPropertyValue(name);

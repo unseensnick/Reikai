@@ -53,11 +53,13 @@ fun TabbedDialog(
     tabIcons: List<ImageVector>? = null,
     // RK: tabs that would each get less than a tap's width scroll instead of squeezing.
     scrollableTabs: Boolean = false,
+    dimmed: Boolean = true, // RK
     content: @Composable (Int) -> Unit,
 ) {
     AdaptiveSheet(
         modifier = modifier,
         onDismissRequest = onDismissRequest,
+        dimmed = dimmed, // RK
     ) {
         val scope = rememberCoroutineScope()
 

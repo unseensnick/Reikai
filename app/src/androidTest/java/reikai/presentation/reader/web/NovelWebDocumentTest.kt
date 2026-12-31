@@ -461,7 +461,8 @@ class NovelWebDocumentTest {
     fun aChaptersBodyRulesReachThatChapterWithoutClippingIt() {
         loadDocument(document(chapterHtml = "<p>one</p>"))
         val added = "<style>html { --tint: 4px } body { letter-spacing: var(--tint); " +
-            "height: 10px !important; overflow: hidden !important }</style>" + "<p>two</p>".repeat(20)
+            "height: 10px !important; max-height: 10px; overflow: hidden !important; display: flex }</style>" +
+            "<p>two</p>".repeat(20)
         val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(added)}, null, $SEAM)")
         settleFrames()
 
@@ -471,6 +472,21 @@ class NovelWebDocumentTest {
                 " return s.letterSpacing + ' ' + s.overflowY + ' ' + (el.offsetHeight > 100); })",
         )
         assertEquals(listOf("normal", "4px visible true"), listOf(shown[0].substringBefore(' '), shown[1]))
+    }
+
+    /** Moved onto the chapter, a rule for body still weighs the same against the chapter's other rules. */
+    @Test
+    fun aChaptersRulesKeepTheirOrderOfWeight() {
+        val own = "<style>body p { border-top-style: solid } p { border-top-style: none }" +
+            ".note { border-top-style: dotted } body p { border-left-style: none } </style><p>one</p><p class=\"note\">two</p>"
+        loadDocument(document(chapterHtml = own))
+        settleFrames()
+
+        val tops = evalList(
+            "Array.from(document.querySelectorAll('.rk-chapter p')).map(function (p) {" +
+                " return getComputedStyle(p).borderTopStyle; })",
+        )
+        assertEquals(listOf("solid", "dotted"), tops)
     }
 
     /** A font and an animation are only named by the chapter's rules, so scoping those must not lose them. */

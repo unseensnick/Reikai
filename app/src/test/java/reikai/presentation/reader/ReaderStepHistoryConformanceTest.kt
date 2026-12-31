@@ -17,6 +17,7 @@ import reikai.util.virtualDispatchers
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 /**
  * A step or a chapter-sheet pick stamps the chapter it leaves into history, with the time read in it,
@@ -73,9 +74,10 @@ class ReaderStepHistoryConformanceTest {
         @Volatile
         private var now = Instant.fromEpochMilliseconds(0L)
 
-        /** The reader reading for [READ]. */
-        fun read() {
+        /** The reader reading for [READ], by [time] as by the clock. */
+        fun read(time: TestTimeSource) {
             now += READ
+            time += READ
         }
 
         @JvmStatic
@@ -93,7 +95,7 @@ class ReaderStepHistoryConformanceTest {
                 val gate = CompletableDeferred<Unit>()
                 harness.open(manga, chapterId = 10L, holding = mapOf(second.id to gate)) { model, _ ->
                     model.restartReadTimer()
-                    read()
+                    read(harness.readingTime)
                     model.loadNewChapterFromDialog(second)
                     settled(model) { it.isLoadingAdjacentChapter }
                     model.saveHistory()
@@ -114,7 +116,7 @@ class ReaderStepHistoryConformanceTest {
                 val second = harness.chapter(20L, manga, 2.0)
                 harness.open(manga, chapterId = 10L) { model, _ ->
                     model.restartReadTimer()
-                    read()
+                    read(harness.readingTime)
                     if (pick) {
                         model.loadNewChapterFromDialog(second)
                         settled(model) { it.viewerChapters?.currChapter?.chapter?.id == 20L }
@@ -139,7 +141,7 @@ class ReaderStepHistoryConformanceTest {
                 source.holding[second.url] = gate
                 val model = harness.open(novel, first.id)
                 scope.advanceUntilIdle()
-                read()
+                read(harness.readingTime)
                 val _ = model.open(second.id)
                 scope.advanceUntilIdle()
                 model.chapter.value?.chapterId shouldBe first.id
@@ -161,7 +163,7 @@ class ReaderStepHistoryConformanceTest {
                 val second = harness.chapter(novel, 2.0)
                 val model = harness.open(novel, first.id)
                 scope.advanceUntilIdle()
-                read()
+                read(harness.readingTime)
 
                 val _ = if (pick) model.open(second.id) else model.nextChapter()
                 scope.advanceUntilIdle()

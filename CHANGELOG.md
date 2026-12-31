@@ -20,7 +20,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Saved cover colors no longer grow without limit as you browse.** They now load and save in the background when Reikai opens and closes.
-- **Swiping back now shrinks the screen to preview the one you return to, as other apps do (from Mihon).** Upstream: mihon fc09f265b.
+- **On Android 14 and up, swiping back now shrinks the screen to preview the one you return to (from Mihon).** Upstream: mihon fc09f265b.
 - **A theme change now shows on every open screen at once (from Mihon).** Upstream: mihon dc9428d8d.
 - **Sheets on tablets stay above the keyboard and fit narrow screens (from Mihon).** Upstream: mihon b7e338732 and mihon e93a68fad.
 
@@ -311,7 +311,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Reopen an illustrated novel at your saved percentage even when pictures load late.** If you scroll first, the reader keeps your new place.
-- **A novel chapter's own styling no longer changes the chapters joined above and below it in WebView rendering (from LNReader).**
+- **Styles written in a novel chapter no longer change the chapters joined above and below it in WebView rendering (from LNReader).**
 - **Keep reading when the high quality renderer can’t start or its device is lost.** Manga pages, covers and novel pictures switch to the classic viewer without changing your saved choice.
 - **The high quality renderer now recovers when Android takes its screen away, as when you leave the app while a page is drawing.**
 - **Grayscale, invert and contrast now work in Webtoon and Continuous vertical with the high quality renderer.**

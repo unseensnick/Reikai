@@ -56,6 +56,7 @@ import reikai.domain.download.MangaChapterDownloadActions
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
 import reikai.domain.translate.TranslationPreferences
@@ -87,6 +88,7 @@ import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import java.io.IOException
+import kotlin.time.TestTimeSource
 
 /**
  * A real [ReaderViewModel] over an in-memory database and the real chapter interactors, so a mark or a
@@ -121,7 +123,10 @@ class MangaReaderViewModelHarness private constructor(
             chapterStore.update(chapterUpdate)
         }
     }
-    private val history = HistoryRepositoryImpl(database)
+
+    /** What reading is timed by, moved by hand so a test counts only the time it lets pass. */
+    val readingTime = TestTimeSource()
+    private val history = HistoryRepositoryImpl(database, ReadingActivity(readingTime))
     private val titles = mutableMapOf<Long, String>()
 
     /** The Never skip and copy groups the reader reads; a test sets them before opening. */

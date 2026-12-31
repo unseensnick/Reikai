@@ -55,7 +55,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
-import kotlinx.coroutines.flow.drop
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.ArrowDownward
 import mihon.icons.materialsymbols.rounded.ArrowUpward
@@ -409,9 +408,12 @@ fun TextItem(label: String, initialValue: String, onChange: (String) -> Unit) {
     val state = rememberTextFieldState(initialValue)
     val currentOnChange by rememberUpdatedState(onChange)
     LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }
-            .drop(1)
-            .collect { currentOnChange(it) }
+        // RK: from the value given, as the text restored after a rotation is not one the caller knows
+        var reported = initialValue
+        snapshotFlow { state.text.toString() }.collect {
+            if (it != reported) currentOnChange(it)
+            reported = it
+        }
     }
 
     OutlinedTextField(

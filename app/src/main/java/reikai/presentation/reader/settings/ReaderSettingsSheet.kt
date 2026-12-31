@@ -18,8 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
@@ -137,15 +135,12 @@ fun ReaderSettingsSheet(
             pagerState = pagerState,
             tabIcons = tabs.map { it.icon },
             scrollableTabs = true,
+            dimmed = tabs[pagerState.currentPage] != ReaderSettingsTab.Filters,
         ) { page ->
-            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-
             LaunchedEffect(pagerState.currentPage) {
                 if (tabs[pagerState.currentPage] == ReaderSettingsTab.Filters) {
-                    window?.setDimAmount(0f)
                     onHideMenus()
                 } else {
-                    window?.setDimAmount(0.5f)
                     onShowMenus()
                 }
             }

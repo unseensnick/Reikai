@@ -25,9 +25,8 @@ import tachiyomi.domain.history.repository.HistoryRepository
 @ContributesBinding(AppScope::class)
 class HistoryRepositoryImpl(
     private val database: Database,
+    override val activity: ReadingActivity = ReadingActivity(), // RK
 ) : HistoryRepository {
-
-    override val activity = ReadingActivity() // RK
 
     // RK: the two category id lists are Reikai's, from the recents filter; empty means no constraint.
     override fun getHistory(
