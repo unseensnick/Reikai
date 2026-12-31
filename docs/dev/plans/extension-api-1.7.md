@@ -1,6 +1,6 @@
 # Extension API 1.7 and the tracker dates
 
-**Status (2026-12-31):** the owner wants it, tested first. The database trial passed; building waits for the owner to see the results. Everything in the sync that needs no database change is in.
+**Status (2026-12-31):** the owner wants it, tested first. The database trial passed; building has started. Everything in the sync that needs no database change is in.
 
 Mihon added the tachiyomix 1.7 API in mihon f8d0357e2 (103 files), and hundreds of extensions already fill it when the app has it. They check for its methods at run time, so they still install as 1.6.
 
@@ -14,7 +14,7 @@ Mihon added the tachiyomix 1.7 API in mihon f8d0357e2 (103 files), and hundreds 
 
 Tried on 2026-12-31 outside the app, on the test library (6,958 chapters) and a made-up one (4,000 series, 450,000 chapters, 16,000 trackers).
 
-**Step 95, the details, in tables of their own.** `manga_details` and `novel_details`, one row a series: other titles, banner, language, original language, content rating, rating, reading mode, external links, extra info, tracker IDs and stats. A chapter's volume, exact number and language already have a home in `manga_release_facts` and `novel_release_facts`, which gain access, unlock time, note, thumbnail, stats and whether it has music. The series and chapter tables are not touched. The cost is a join, and a small hand-merge when Mihon reads these from its manga table.
+**Step 95, the details, as columns under Mihon's names** (owner, 2026-12-31: tables of their own would need a hand-merge at every sync, which is not worth their small gain). `manga` and `novels` gain other titles, banner, language, original language, content rating, rating, reading mode, external links, extra info, tracker IDs and stats. `chapter` and `novel_chapters` gain access, unlock time, note, thumbnail, stats and whether it has music. A chapter's volume, exact number and language stay where they already are, in `manga_release_facts` and `novel_release_facts`. Columns are only added, never a table rebuilt.
 
 **Step 96, the dates.** `manga_track` and `novel_tracks` gain a start and a finish day, filled from the old values (Kitsu and Hikka keep the exact time), as in mihon 25986cb2e. The next expected update becomes a day in place (mihon 2c2122124); a refresh works it out again.
 
@@ -26,10 +26,10 @@ Tried on 2026-12-31 outside the app, on the test library (6,958 chapters) and a 
 |---|---|---|
 | Existing values changed, the next update aside | none | none |
 | Killed partway, then opened again | intact, 4 of 4 | intact, 1 of 1 |
-| Steps 95 and 96 on the A22 | 69 ms | 223 to 523 ms |
+| Steps 95 and 96 on the A22 | 182 ms | 320 to 328 ms |
 | Step 97 on the A22 | 81 ms | about 118 ms |
 
-Columns on the series and chapter tables instead passed the same checks, at 182 ms and about 325 ms, and read the filled-in library about 10 to 20% slower on the PC. Dates were right in seven time zones and in the phone's own. Not tried: the app itself on the new layout, a backup and restore, and the owner's own library.
+Tables of their own passed the same checks, at 69 ms and 223 to 523 ms, and read the filled-in library about 10 to 20% faster on the PC. Dates were right in seven time zones and in the phone's own. Not tried: the app itself on the new layout, a backup and restore, and the owner's own library.
 
 Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 127 on a series), checked free or already the same here, and their twins for novels. Older Reikai and Mihon versions skip fields they don't know.
 
