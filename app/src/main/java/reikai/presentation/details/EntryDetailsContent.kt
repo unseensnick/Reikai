@@ -998,6 +998,8 @@ private fun LazyListScope.entryChapterItems(
                         null
                     },
                     translated = chapter.translatedName != null,
+                    thumbnail = state.chapters.thumbnails?.let { chapter.thumbnail ?: it.cover },
+                    thumbnailRatio = state.chapters.thumbnails?.ratio ?: 1f,
                 )
             }
         }

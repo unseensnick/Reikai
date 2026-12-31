@@ -1829,6 +1829,12 @@ class MangaViewModel(
         changeChapterSettings(manga) { setMangaChapterFlags.awaitSetDisplayMode(it, mode) } // RK
     }
 
+    fun setChapterThumbnail(enabled: Boolean) {
+        val manga = successState?.manga ?: return
+        val flag = if (enabled) Manga.CHAPTER_THUMBNAIL_MASK else 0L
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetChapterThumbnail(it, flag) } // RK
+    }
+
     /**
      * Sets the sorting method and requests an UI update.
      * @param sort the sorting mode.

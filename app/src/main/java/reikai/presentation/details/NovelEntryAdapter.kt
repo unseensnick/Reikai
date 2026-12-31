@@ -22,6 +22,8 @@ import reikai.domain.merge.GroupMarks
 import reikai.domain.merge.coverFallbacks
 import reikai.domain.novel.NovelChapterListEntry
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.novel.model.NovelCover
+import reikai.domain.novel.model.asNovelCover
 import reikai.domain.reader.ChapterProgress
 import reikai.presentation.components.DownloadProgress
 import reikai.presentation.components.UndatedChapterDate
@@ -171,6 +173,11 @@ class NovelEntryAdapter(
             chapters = EntryChapterListUiState(
                 items = mergeSourceLabels(mergeSources.associate { it.id to it.sourceName })
                     .let { sourceNames -> chapterListEntries.map { it.toNeutralItem(this, sourceNames) } },
+                thumbnails = if (showChapterThumbnail) {
+                    ChapterThumbnailsUi.of(display.asNovelCover(), chapters.map { it.details })
+                } else {
+                    null
+                },
                 missingChapterCount = missingChapterCount,
                 showHidden = showHidden,
                 hasHiddenChapters = hasHiddenChapters,
@@ -236,7 +243,14 @@ class NovelEntryAdapter(
                     loaded.marks,
                     loaded.downloadStateOf(chapter.id),
                     numberHinted = chapter.id in loaded.numberHints,
-                ).copy(volume = novelChapterVolume(loaded.ownerUrl(chapter.novelId), chapter.url, chapter.name))
+                ).copy(
+                    volume = novelChapterVolume(loaded.ownerUrl(chapter.novelId), chapter.url, chapter.name),
+                    // Not a library cover, so it is never kept as one
+                    thumbnail = chapter.details.thumbnail?.let { picture ->
+                        val owner = (loaded.groupNovels + loaded.novel).firstOrNull { it.id == chapter.novelId }
+                        owner?.let { NovelCover(picture.url, it.source, isNovelFavorite = false, lastModified = null) }
+                    },
+                )
             is NovelChapterListEntry.Missing -> EntryChapterListItem.Missing(id = id, count = count)
         }
 

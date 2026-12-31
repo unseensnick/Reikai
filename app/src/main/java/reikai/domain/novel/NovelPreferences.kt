@@ -143,6 +143,7 @@ class NovelPreferences(
 
     /** Default display: true shows "Chapter N", false shows the source chapter title. */
     fun defaultChapterHideTitles() = preferenceStore.getBoolean("ln_default_chapter_hide_titles", false)
+    fun defaultChapterThumbnail() = preferenceStore.getBoolean("ln_default_chapter_thumbnail", false)
 
     /**
      * Chapters the user manually hid (e.g. a source's own duplicate listings). Each entry is the

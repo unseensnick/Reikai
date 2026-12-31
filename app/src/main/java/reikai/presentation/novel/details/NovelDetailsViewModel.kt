@@ -134,6 +134,7 @@ import reikai.domain.novel.model.effectiveBookmarkedFilter
 import reikai.domain.novel.model.effectiveDownloadedFilter
 import reikai.domain.novel.model.effectiveHideChapterTitles
 import reikai.domain.novel.model.effectiveReadFilter
+import reikai.domain.novel.model.effectiveShowChapterThumbnail
 import reikai.domain.novel.model.effectiveSortDescending
 import reikai.domain.novel.model.effectiveSorting
 import reikai.domain.novel.model.readingOrderComparator
@@ -932,6 +933,7 @@ class NovelDetailsViewModel(
             downloadedFilter = anchor.effectiveDownloadedFilter(novelPreferences),
             downloadedFilterLocked = basePreferences.downloadedOnly.get(),
             hideChapterTitles = anchor.effectiveHideChapterTitles(novelPreferences),
+            showChapterThumbnail = anchor.effectiveShowChapterThumbnail(novelPreferences),
             mergeSources = mergeGroup.chipsOf(group),
             selectedSourceNovelId = group.selected,
             chapterSwipeActions = libraryPreferences.chapterSwipeActions(),
@@ -1373,6 +1375,9 @@ class NovelDetailsViewModel(
 
     fun setHideChapterTitles(hide: Boolean) =
         changeChapterSettings { setNovelChapterFlags.awaitSetHideTitles(it, hide) }
+
+    fun setChapterThumbnail(show: Boolean) =
+        changeChapterSettings { setNovelChapterFlags.awaitSetChapterThumbnail(it, show) }
 
     /**
      * Write the current view as the global chapter-settings default and drop this novel's overrides, and
@@ -2171,6 +2176,7 @@ sealed interface NovelDetailsState {
         /** The global Downloaded only switch is on, which forces the downloaded filter and locks it. */
         val downloadedFilterLocked: Boolean = false,
         val hideChapterTitles: Boolean = false,
+        val showChapterThumbnail: Boolean = false,
         /** Source-switcher chips for a merged group (empty/single = not merged, chips hidden). */
         val mergeSources: List<EntryMergeSource> = emptyList(),
         /** The selected source chip's novelId; null = the unified ("All") view. */

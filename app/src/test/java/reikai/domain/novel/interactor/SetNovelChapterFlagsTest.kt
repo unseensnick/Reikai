@@ -26,6 +26,7 @@ import reikai.domain.novel.model.effectiveBookmarkedFilter
 import reikai.domain.novel.model.effectiveDownloadedFilter
 import reikai.domain.novel.model.effectiveHideChapterTitles
 import reikai.domain.novel.model.effectiveReadFilter
+import reikai.domain.novel.model.effectiveShowChapterThumbnail
 import reikai.domain.novel.model.effectiveSortDescending
 import reikai.domain.novel.model.effectiveSorting
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -104,6 +105,20 @@ class SetNovelChapterFlagsTest {
     fun `a title display change sticks`() = runTest {
         val novel = written { awaitSetHideTitles(it, hide = false) }
         novel.effectiveHideChapterTitles(prefs) shouldBe false
+    }
+
+    // The two share one local bit, so changing either has to keep what the other shows.
+    @Test
+    fun `turning thumbnails on keeps the title display the novel shows`() = runTest {
+        val novel = written { awaitSetChapterThumbnail(it, show = true) }
+        (novel.effectiveShowChapterThumbnail(prefs) to novel.effectiveHideChapterTitles(prefs)) shouldBe (true to true)
+    }
+
+    @Test
+    fun `changing title display keeps the thumbnails the novel shows`() = runTest {
+        val shown = NovelChapterFlags.DISPLAY_LOCAL or NovelChapterFlags.THUMBNAIL_MASK
+        val novel = written(shown) { awaitSetHideTitles(it, hide = true) }
+        novel.effectiveShowChapterThumbnail(prefs) shouldBe true
     }
 
     @Test

@@ -41,6 +41,7 @@ import reikai.translate.page.translatedChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
@@ -176,6 +177,16 @@ class MangaEntryAdapter(
                     val owners = chapterOwners()
                     chapterListItems.map { it.toNeutralItem(names, owners, numberHints) }
                 },
+                thumbnails = if (manga.showChapterThumbnail) {
+                    ChapterThumbnailsUi.of(
+                        shown,
+                        chapterListItems.mapNotNull {
+                            (it as? ChapterList.Item)?.chapter?.details
+                        },
+                    )
+                } else {
+                    null
+                },
                 missingChapterCount = missingChapterCount,
                 showHidden = showHidden,
                 hasHiddenChapters = hasHiddenChapters,
@@ -256,6 +267,10 @@ class MangaEntryAdapter(
     ): EntryChapterListItem = when (this) {
         is ChapterList.Item -> toEntryChapter(sourceNames[chapter.mangaId], numberHinted = id in numberHints).copy(
             volume = mangaChapterVolume(owners[chapter.mangaId], chapter.url, chapter.name),
+            // Not a library cover, so it is never kept as one
+            thumbnail = chapter.details.thumbnail?.let { picture ->
+                owners[chapter.mangaId]?.let { MangaCover(-1L, it.source, false, picture.url, null) }
+            },
         )
         is ChapterList.MissingCount -> EntryChapterListItem.Missing(id = id, count = count)
     }

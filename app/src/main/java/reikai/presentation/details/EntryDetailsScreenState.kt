@@ -3,6 +3,7 @@ package reikai.presentation.details
 import androidx.compose.runtime.Immutable
 import eu.kanade.tachiyomi.data.download.model.Download
 import reikai.domain.download.offersDownload
+import reikai.domain.entry.ChapterDetails
 import reikai.domain.entry.EntryId
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.reader.ChapterProgress
@@ -146,7 +147,23 @@ data class EntryChapterListUiState(
     /** A local series' volumes over every chapter the viewed list holds before its filters, in list
      *  order, so the volume dialogs reach a volume the filter hides ([inVolumes]). */
     val volumes: List<ChapterVolume> = emptyList(),
+    /** How each row draws its picture; null while the series shows none. */
+    val thumbnails: ChapterThumbnailsUi? = null,
 )
+
+/**
+ * The chapter pictures of one list. A chapter without its own draws [cover], and all share the [ratio] most of them
+ * have, so the titles line up (mihon 2cf5477dd).
+ */
+@Immutable
+data class ChapterThumbnailsUi(val cover: Any, val ratio: Float) {
+    companion object {
+        fun of(cover: Any, chapters: List<ChapterDetails>): ChapterThumbnailsUi {
+            val ratios = chapters.mapNotNull { it.thumbnail?.aspectRatio }.sorted()
+            return ChapterThumbnailsUi(cover, ratios.getOrNull(ratios.size / 2)?.coerceIn(0.5, 2.0)?.toFloat() ?: 1f)
+        }
+    }
+}
 
 /**
  * One row in the neutral chapter list: a chapter or a "N missing chapters" separator. The neutral twin of
@@ -178,6 +195,8 @@ sealed interface EntryChapterListItem {
         val translatedName: String? = null,
         /** Its name translated by itself, with the list or before its chapter; it marks nothing as translated. */
         val listName: String? = null,
+        /** The Coil model of the picture its source gives the chapter, null where it gives none. */
+        val thumbnail: Any? = null,
     ) : EntryChapterListItem, ChapterMarks {
         /** The name its row shows: translated where one is kept, never what is searched, shared or saved. */
         val shownName: String get() = listName ?: translatedName?.takeIf { it.isNotBlank() } ?: name

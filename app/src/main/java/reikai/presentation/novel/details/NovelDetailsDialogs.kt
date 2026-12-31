@@ -39,12 +39,14 @@ fun NovelChapterSettingsDialog(
     onExcludeScanlators: (Set<String>) -> Unit,
     downloadedFilterLocked: Boolean,
     hideChapterTitles: Boolean,
+    showChapterThumbnail: Boolean,
     onDismiss: () -> Unit,
     onSortModeChange: (Long) -> Unit,
     onReadFilterChange: (Long) -> Unit,
     onBookmarkedFilterChange: (Long) -> Unit,
     onDownloadedFilterChange: (Long) -> Unit,
     onDisplayChange: (Boolean) -> Unit,
+    onChapterThumbnailChange: (Boolean) -> Unit,
     onSetAsDefault: (applyToLibrary: Boolean) -> Unit,
     onReset: () -> Unit,
 ) {
@@ -84,6 +86,8 @@ fun NovelChapterSettingsDialog(
             DisplayPage(
                 displayMode = if (hideChapterTitles) Manga.CHAPTER_DISPLAY_NUMBER else Manga.CHAPTER_DISPLAY_NAME,
                 onItemSelected = { onDisplayChange(it == Manga.CHAPTER_DISPLAY_NUMBER) },
+                showChapterThumbnail = showChapterThumbnail,
+                onChapterThumbnailChanged = onChapterThumbnailChange,
             )
         },
     )
