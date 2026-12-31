@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 class EntryTrackSelectorModelTest {
 
     private val written = mutableListOf<DbTrack>()
+    private val scores = mutableListOf<String>()
     private val stored = MutableStateFlow(listOf(track(lastChapterRead = 5.0)))
     private val tracker = mockk<BaseTracker>(relaxed = true) { every { id } returns TRACKER_ID }
 
@@ -44,7 +45,9 @@ class EntryTrackSelectorModelTest {
             TrackFieldMutations.applyLastChapterRead(tracker, track, chapterNumber)
             written += track
         }
-        override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) = Unit
+        override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) {
+            scores += scoreString
+        }
         override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, epochMillis: Long) = Unit
         override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, epochMillis: Long) = Unit
         override suspend fun setRemotePrivate(tracker: Tracker, track: DbTrack, private: Boolean) = Unit
@@ -111,6 +114,24 @@ class EntryTrackSelectorModelTest {
         model.setChapter()
 
         written.single().last_chapter_read shouldBe 13.0
+    }
+
+    /** Comick holds 7.5 while its wheel holds whole scores, and opening it on 5 sent that instead. */
+    @Test
+    fun `a score the wheel cannot show opens on its whole number and is kept unless the wheel moves`() = runTest {
+        every { tracker.getScoreList() } returns (0..10).map(Int::toString)
+        every { tracker.displayScore(any()) } returns "7.5"
+        val model =
+            EntryTrackScoreSelectorRoute.Model(TRACKER_ID, EntryId.Manga(1L), appScope(), trackerManager(), ports())
+
+        model.state.value shouldBe TrackPage.Loaded(EntryTrackScoreSelectorRoute.Model.State("7", rounded = "7"))
+        model.setSelection("7")
+        model.setScore()
+        scores shouldBe emptyList()
+
+        model.setSelection("8")
+        model.setScore()
+        scores shouldBe listOf("8")
     }
 
     private fun TestScope.chapterModel() =

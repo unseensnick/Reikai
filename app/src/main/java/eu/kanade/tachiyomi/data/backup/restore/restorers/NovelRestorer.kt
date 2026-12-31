@@ -245,7 +245,13 @@ class NovelRestorer(
         translationBackup.restore(backupNovel, TranslatedSeries.novel(novelId, restored.source, restored.url))
         // Predicted from the restored chapters, keeping a next update still ahead, as manga's restore does.
         novelRepository.getById(novelId)?.let { stored ->
-            val update = novelFetchInterval(stored, { chapters }, currentFetchWindow, timeZone, now).apply {
+            val update = novelFetchInterval(
+                stored,
+                { novelChapterRepository.getByNovelId(novelId, applyScanlatorFilter = true) },
+                currentFetchWindow,
+                timeZone,
+                now,
+            ).apply {
                 nextUpdate = restoredNextUpdate(restored.nextUpdate, nextUpdate, currentFetchWindow)
             }
             check(novelRepository.update(update)) { "Failed to update novel ${novel.url}" }

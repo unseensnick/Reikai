@@ -128,8 +128,8 @@ class Kavita(
             null
         }
 
-    fun loadOAuth() {
-        val oauth = OAuth()
+    fun loadOAuth(apiUrl: String) {
+        val oauth = authentications ?: OAuth()
         for (id in 1..3) {
             val authentication = oauth.authentications[id - 1]
             val sourceId by lazy {
@@ -151,6 +151,7 @@ class Kavita(
                 // Source not configured. Skip
                 continue
             }
+            if (prefApiUrl != apiUrl) continue
 
             val token = api.getNewToken(apiUrl = prefApiUrl, apiKey = prefApiKey)
             if (token.isNullOrEmpty()) {
@@ -158,8 +159,8 @@ class Kavita(
                 continue
             }
 
-            authentication.apiUrl = prefApiUrl
             authentication.jwtToken = token
+            authentication.apiUrl = prefApiUrl
         }
         authentications = oauth
     }

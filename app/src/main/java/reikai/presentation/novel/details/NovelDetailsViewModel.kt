@@ -1440,7 +1440,7 @@ class NovelDetailsViewModel(
         appScope.launchIO {
             updateNovelFetchInterval(
                 novel.copy(fetchInterval = -days),
-                { chapterRepo.getByNovelId(novel.id) },
+                { chapterRepo.getByNovelId(novel.id, applyScanlatorFilter = true) },
                 novelRepo,
             )
         }

@@ -89,6 +89,14 @@ class NovelRestorerChapterReadsTest {
     }
 
     @Test
+    fun `the update prediction leaves out the groups the reader hides`() = runTest {
+        // Only the last chapter names a group, so hiding the rest leaves one date and the default week.
+        restore(excluded = listOf(""))
+
+        NovelRepositoryImpl(database).getById(1L)?.fetchInterval shouldBe 7
+    }
+
+    @Test
     fun `restoring exclusions keeps device choices and does not hide a joint release with a visible group`() = runTest {
         chapters.setExcludedScanlators(1L, setOf(""))
         restore(excluded = listOf("A"))

@@ -26,7 +26,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import logcat.LogPriority
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -35,8 +34,6 @@ import okio.Buffer
 import reikai.network.MAX_REPOSITORY_INDEX_BYTES
 import reikai.network.RepositoryIndexTooLargeException
 import reikai.network.isRepositoryIndex
-import reikai.util.failureDetails
-import tachiyomi.core.common.util.system.logcat
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
@@ -169,15 +166,10 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
         val opened = CountDownLatch(1)
         val inbox = LinkedBlockingQueue<String>()
         main.post {
-            try {
-                // Registered as the page opens, on the thread that evicts, so it is busy before another fetch
-                // can take it for idle while this one waits for it to be ready.
-                page.set(openPage(origin, userAgent)?.also { it.inboxes[id] = inbox })
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR) { "WebView fetch unavailable ${e.failureDetails()}" }
-            } finally {
-                opened.countDown()
-            }
+            // Registered as the page opens, on the thread that evicts, so it is busy before another fetch
+            // can take it for idle while this one waits for it to be ready.
+            val _ = webViewStep { page.set(openPage(origin, userAgent)?.also { it.inboxes[id] = inbox }) }
+            opened.countDown()
         }
         if (!opened.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             // Posted after the open, so it lets go of an inbox the open registers late.
@@ -290,7 +282,7 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
             useRequestUserAgent(userAgent)
         }
         val page = Page(origin, webView)
-        return try {
+        val opened = webViewStep {
             WebViewCompat.addWebMessageListener(webView, BRIDGE, setOf(origin)) { _, message, source, isMain, proxy ->
                 if (!isMain || source != Uri.parse(origin) || page.dead) return@addWebMessageListener
                 val data = message.data ?: return@addWebMessageListener
@@ -306,12 +298,10 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
             webView.webViewClient = page.client
             webView.loadDataWithBaseURL("$origin/", FETCH_PAGE, "text/html", "utf-8", null)
             pages[origin] = page
-            page
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR) { "WebView page open failed ${e.failureDetails()}" }
-            webView.destroy()
-            null
         }
+        if (opened) return page
+        val _ = webViewStep { webView.destroy() }
+        return null
     }
 
     // Main thread.
@@ -336,8 +326,8 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
         val view = AtomicReference<WebView?>()
         // Main thread. Only destroy can be called on a WebView whose renderer is gone.
         var rendererGone = false
-        main.post {
-            val webView = WebView(context).apply {
+        fun open() {
+            val webView = WebView(context).also(view::set).apply {
                 setDefaultSettings()
                 useRequestUserAgent(request.header("User-Agent"))
                 webViewClient = object : WebViewClient() {
@@ -385,17 +375,17 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
                     }
                 }
             }
-            view.set(webView)
             // With the request's headers, as the solve loads its page: a credentialed redirect answers only to them.
             webView.loadUrl(request.url.toString(), request.headers.toWebViewHeaders())
         }
+        main.post { if (!webViewStep(::open)) done.countDown() }
         try {
             done.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } finally {
             main.post {
                 view.get()?.run {
-                    if (!rendererGone) stopLoading()
-                    destroy()
+                    if (!rendererGone) webViewStep { stopLoading() }
+                    webViewStep { destroy() }
                 }
             }
         }
@@ -440,8 +430,8 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
             readyLatch.countDown()
             inboxes.values.forEach { it.offer(PAGE_CLOSED) }
             main.removeCallbacksAndMessages(this)
-            if (!rendererGone) webView.stopLoading()
-            webView.destroy()
+            if (!rendererGone) webViewStep { webView.stopLoading() }
+            val _ = webViewStep { webView.destroy() }
         }
     }
 

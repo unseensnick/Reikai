@@ -528,7 +528,9 @@ data class EntryTrackScoreSelectorRoute(
         }
 
         init {
-            viewModelScope.launch { state.value = port.pageFor(trackerId) { State(tracker.displayScore(it)) } }
+            viewModelScope.launch {
+                state.value = port.pageFor(trackerId) { State.of(tracker.displayScore(it), getSelections()) }
+            }
         }
 
         fun getSelections(): List<String> = tracker.getScoreList()
@@ -536,12 +538,22 @@ data class EntryTrackScoreSelectorRoute(
         fun setSelection(selection: String) = state.updateLoaded { it.copy(selection = selection) }
 
         fun setScore() {
-            val selection = state.value.loaded?.selection ?: return
-            appScope.launch { port.editTrack(trackerId) { setRemoteScore(tracker, it, selection) } }
+            val state = state.value.loaded ?: return
+            if (state.selection == state.rounded || state.selection !in getSelections()) return
+            appScope.launch { port.editTrack(trackerId) { setRemoteScore(tracker, it, state.selection) } }
         }
 
+        /** [rounded] is where the wheel opened for a score it cannot show, so an unmoved one keeps 7.5. */
         @Immutable
-        data class State(val selection: String)
+        data class State(val selection: String, val rounded: String? = null) {
+            companion object {
+                fun of(score: String, scores: List<String>): State {
+                    if (score in scores) return State(score)
+                    val whole = score.substringBefore('.')
+                    return State(whole, rounded = whole)
+                }
+            }
+        }
     }
 }
 

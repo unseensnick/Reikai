@@ -620,20 +620,6 @@ class CloudflareInterceptor(
             throw CloudflareBypassException()
         }
     }
-
-    // RK --> A provider can disappear between probing its features and opening or closing a view.
-    private inline fun webViewStep(action: () -> Unit): Boolean {
-        try {
-            action()
-            return true
-        } catch (e: Exception) {
-            logcat(LogPriority.WARN) { "WebView lifecycle failure ${e.failureDetails()}" }
-        } catch (e: LinkageError) {
-            logcat(LogPriority.WARN) { "WebView provider unavailable ${e.failureDetails()}" }
-        }
-        return false
-    }
-    // RK <--
 }
 
 // RK: origin() is webViewFetchOrigin in WebViewFetch.kt, shared with the WebView fetch

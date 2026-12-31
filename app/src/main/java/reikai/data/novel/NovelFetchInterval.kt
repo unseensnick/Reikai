@@ -14,9 +14,10 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
- * Predicts when [novel] is next due from all of its [chapters] and stores it, the novel side of manga's
- * `UpdateManga.awaitUpdateFetchInterval`. An interval the user set is kept, and then [chapters] is never
- * read; no [window] means today's. [foundRelease] is whether the sync that led here found new chapters.
+ * Predicts when [novel] is next due from its [chapters], less any group the reader hides, and stores it: the
+ * novel side of manga's `UpdateManga.awaitUpdateFetchInterval`. An interval the user set is kept, and then
+ * [chapters] is never read; no [window] means today's. [foundRelease] is whether the sync that led here found
+ * new chapters.
  */
 suspend fun updateNovelFetchInterval(
     novel: Novel,
@@ -78,7 +79,7 @@ suspend fun predictNovelFetchInterval(
     if (listChanged || ReleaseInterval.needsPrediction(manualFetch, novel.fetchInterval, novel.nextUpdate, window)) {
         updateNovelFetchInterval(
             novel,
-            { novelChapterRepository.getByNovelId(novel.id) },
+            { novelChapterRepository.getByNovelId(novel.id, applyScanlatorFilter = true) },
             novelRepository,
             window,
             foundRelease = foundRelease,

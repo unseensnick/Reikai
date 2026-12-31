@@ -78,7 +78,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Refreshing a series keeps your progress, bookmarks and number corrections when Reikai can match changed chapter links.** Likely replacements wait unread without alerts or automatic downloads while you review them.
 - **When a source changes the number or volume in the chapter name at the same link, your progress stays with the link.** If the source reused it, choose **This is a new chapter** under **Changed by the source** to keep the original in **Unavailable chapters**.
 - **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** A failed check of a later page now pauses the update.
-- **Library updates can fetch chapters while keeping your existing manga and novel details when automatic metadata updates are off (from Mihon).** Upstream: mihon 27cee4dfc.
+- **Library updates no longer change a novel's cover, description or status unless Automatically refresh metadata is on, as for manga (from Mihon).** It is off by default; refresh the novel itself to update them. Upstream: mihon 27cee4dfc.
 - **An extension that leaves a title blank no longer interrupts a refresh (from Mihon).** Upstream: mihon 73c521f71.
 - **The bottom bar comes back when a shortcut or notification switches tabs while you are selecting in the library, Updates, History or Recents.**
 - **The library now shows your novels at once on a cold start, without waiting for every novel plugin to load.** Source badges fill in as each plugin finishes.
@@ -536,6 +536,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
 - **Failed website checks now close the browser view and warn you if WebView needs updating (from Komikku and Mihon).**
+- **A website check no longer closes the app while Android's WebView is being updated.**
 - **More manga covers and page previews load when the site changes its image server (from TachiyomiSY).**
 - **A broken extension can no longer close the app when you open page previews (from Komikku).**
 - **Backing up favorites to a site now stops if your login has expired (from TachiyomiSY).**
@@ -709,9 +710,13 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **With Share trackers across merged sources off, each source's own tracker follows that source's chapter numbers again.** Marking chapters of several sources read tells each its own.
 - **Marking a chapter read on a merged series tells the Komga, Kavita or Suwayomi server it came from, whichever source's page you opened.** With two of them merged, each hears of its own chapters.
 - **Unmerging a series no longer links your Komga, Kavita or Suwayomi entry to its other sources, which could send the server their chapter numbers.** Links an older version left there are ignored.
+- **Logging in to Shikimori works again (from Mihon).** Upstream: mihonapp/mihon#4429.
 - **The NovelUpdates bookmark now moves to the last part you read when a chapter is released in parts.**
 - **Syncing a later chapter to Suwayomi with server deletion enabled now leaves skipped downloads alone.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
+- **Opening the score picker on a CMK score like 7.5 and tapping OK no longer changes it to 5.**
+- **Adding a series to your MangaUpdates wish list no longer counts chapter 1 as read (from Mihon).** Upstream: mihon 5d37d5bea.
+- **Kavita tracking now tries to log in again after a failed login, without restarting the app (from Mihon).** Upstream: mihon 26358d517.
 - **CMK tracking keeps fractional scores when you sync progress (from Mihon).** Upstream: mihonapp/mihon#4404.
 - **Large Kitsu syncs now pace requests to avoid rate limits (from Mihon).** Upstream: mihonapp/mihon#4405.
 - **Self-hosted tracking recognizes additional server slots and uses your current Komga address and sign-in (from Mihon).** Upstream: mihonapp/mihon#4314 and mihonapp/mihon#4419.

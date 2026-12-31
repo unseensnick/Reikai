@@ -9,6 +9,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import org.junit.jupiter.api.Test
+import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -43,6 +44,19 @@ class NovelFetchIntervalTest {
         )
 
         stored.captured.fetchInterval shouldBe -5
+    }
+
+    @Test
+    fun `a refresh predicts from the chapters the reader shows, as manga does`() = runTest {
+        val shown = listOf(uploadedOn(17), uploadedOn(15), uploadedOn(13), uploadedOn(11))
+        val chapters = mockk<NovelChapterRepository> {
+            coEvery { getByNovelId(1L, applyScanlatorFilter = true) } returns shown
+            coEvery { getByNovelId(1L, applyScanlatorFilter = false) } returns shown + uploadedOn(16) + uploadedOn(14)
+        }
+
+        predictNovelFetchInterval(novel(), true, true, false, chapters, novels)
+
+        stored.captured.fetchInterval shouldBe 2
     }
 
     private fun novel() = Novel.create().copy(id = 1L)

@@ -204,6 +204,70 @@ Cases where Reikai knowingly does not match `refs/mihon`, so a future syncer doe
 
 Upstream work above the base that needs a hand-merge or a decision before it lands. A syncer skips a held commit (per [How to sync](#how-to-sync)) and ports independent later commits around it; delete an entry once the ledger records it.
 
+None of these is held for a decision. They sit below commits already ported from `824efae44..2c2122124`, so the base cannot move past them until each is ported or recorded as skipped. The tracker dates depend on each other and go in as one piece, in this order.
+
+**Tracker dates and statuses**
+
+- mihon 8aae4668f: Compare days instead of times in the tracker date pickers
+- mihon 426bc365a: Read Hikka's publishing dates in UTC
+- mihon bf7927e17: Set reading dates where chapters are tracked, not in each tracker
+- mihon 1a9550a5f: Ask for the time of reading dates on supported trackers
+- mihon 25986cb2e: Store tracker reading dates without a made-up time
+- mihon 3a328e079: Clear tracker dates that were removed on MyAnimeList
+- mihon 4bd2bfa62: Set a missing finish date when a tracker is marked as Completed
+- mihon cfe67c841: Set a missing start date when reading starts at any chapter
+- mihon cb642bce4: Set a missing start date when the read chapter is first set by hand
+- mihon 2f782b7d4: Set a finished entry to Completed when a tracker is added
+- mihon ff6a4a8b6: Keep the day chapters were read offline as the tracker date
+
+**Other tracker work**
+
+- mihon 09a68402a: Fall back to MAL's medium cover in tracker search
+- mihon cc65d22f1: Show total chapters for completed and cancelled MangaBaka series
+- mihon aa491cf63: Add support for MangaBaka default list preference
+- mihon f0c8ccac1: Fix delay when opening the tracker sheet
+
+**Dates and clocks elsewhere**
+
+- mihon c830c969e: Update dependency org.jetbrains.kotlinx:kotlinx-datetime to v0.9.1
+- mihon cb58711f2: Measure read time without the device's clock
+- mihon 1f889493d: Measure the app lock's delay without the device's clock
+- mihon 561cc77dc: Read EPUB dates that end in Z or have no time
+- mihon f3b8f705a: Use Kotlin's date and time APIs instead of Java's
+- mihon 2c2122124: Store the next expected update as a day
+
+**Sheets and back animations**
+
+- mihon fc09f265b: Add predictive back animations based on AOSP
+- mihon 8faba29ac: Use ModalBottomSheet in AdaptiveSheet
+- mihon b7e338732: Keep tablet sheets above the keyboard
+- mihon e93a68fad: Fit tablet sheets to screens narrower than their maximum width
+- mihon 51a7f7528: Fade out tablet sheets before closing them
+- mihon 814add06a: Keep the reader settings sheet at the bottom of the screen
+- mihon 611c9ccba: Fix predictive back animation not working on devices with ColorOS 17
+
+**Reader controls**
+
+- mihon 65ef8e3e2: Fix the vertical chapter navigator layout after adding auto scroll
+- mihon 260e053ff: Keep the chapter navigator clear of side system bars and cutouts
+- mihon 767cfe0fd: Keep the auto scroll controls clear of side system bars and cutouts
+
+**The rest**
+
+- mihon ca4a154c5: Read the window size from WindowInfo instead of Configuration
+- mihon dc9428d8d: Apply theme settings as soon as they change
+- mihon db0da613d: Use state-based text fields for the remaining editable fields
+- mihon 780b4f6a7: Update the restore notification from one thread at a time
+- mihon 3c394bbce: Ask for storage permission before saving images on Android 9 and below
+- mihon 2d8f0075d: Keep sources that share a name and language in global search
+- mihon 312904047: Keep the keyboard closed after searching from a toolbar
+- mihon 3c3194dcf: Show the settings search path in order in right-to-left languages
+- mihon 1ca3404bd: Use plural forms for counts in cache, database and update messages
+- mihon 2cf5477dd: Show a thumbnail next to each chapter
+- mihon 2e4a8e036: Fix Kotlin compiler warnings
+- mihon f6e731777: Match WebView's device client hints to the user agent
+- mihon b4fa1f23c: Translations update from Hosted Weblate
+
 ## Open upstream PRs to watch
 
 Unmerged Mihon PRs that would touch code Reikai diverges on, or that a Reikai decision waits on. Take one in the sync that brings it in once it merges, or drop the row if it is closed; a sync checks each row against `gh pr view <n> --repo mihonapp/mihon`. A row marked **ported ahead** is already in Reikai under a `// RK` note naming the PR: when it merges, take upstream's version in place of ours and keep only what the row says Reikai adds; if it closes unmerged, the port stays and the note loses its PR reference.
