@@ -10,6 +10,7 @@ import exh.md.dto.ReadingStatusDto
 import exh.md.service.MangaDexAuthService
 import exh.md.utils.FollowStatus
 import exh.md.utils.MdConstants
+import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.md.utils.asMdMap
 import exh.md.utils.mdListCall
@@ -19,9 +20,10 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 
 // Per-title tracking for the MDList tracker plus the library follows-listing (fetchFollows /
-// fetchAllFollows) that feed the follows sync. `lang` picks which title translation to surface.
+// fetchAllFollows) that feed the follows sync. `lang` and `preferredTitle` pick which title to surface.
 class FollowsHandler(
     private val lang: String,
+    private val preferredTitle: () -> MdPreferredTitle,
     private val service: MangaDexAuthService,
 ) {
 
@@ -67,8 +69,9 @@ class FollowsHandler(
         val comparator = compareBy<Pair<SManga, MangaDexSearchMetadata>> { it.second.followStatus }
             .thenBy { it.first.title }
 
+        val preferredTitle = preferredTitle()
         return response.map {
-            MdUtil.createMangaEntry(it, lang) to MangaDexSearchMetadata().apply {
+            MdUtil.createMangaEntry(it, lang, preferredTitle) to MangaDexSearchMetadata().apply {
                 followStatus = FollowStatus.fromDex(statuses[it.id]).long.toInt()
             }
         }.sortedWith(comparator)

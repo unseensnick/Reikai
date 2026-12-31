@@ -112,7 +112,7 @@ class MangaDexLinkImportTest {
                 RelationshipDto(TITLE, "manga"),
             )
         }
-        val handler = MangaHandler("en", mockk { coEvery { viewChapter(CHAPTER) } returns chapter })
+        val handler = MangaHandler(mockk { coEvery { viewChapter(CHAPTER) } returns chapter })
 
         handler.getMangaFromChapterId(CHAPTER) shouldBe TITLE
     }

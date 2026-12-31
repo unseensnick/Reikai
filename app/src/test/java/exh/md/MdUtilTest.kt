@@ -28,23 +28,4 @@ class MdUtilTest {
     fun disabledPreferenceFallsBack() {
         pick("44") shouldBe 11L
     }
-
-    @Test
-    @DisplayName("alternative titles are listed under their heading after the description")
-    fun altTitlesAreAppended() {
-        MdUtil.addAltTitleToDesc("About.", listOf("One", "Two"), "Alternative titles") shouldBe
-            "About.\n\nAlternative titles:\n• One\n• Two"
-    }
-
-    @Test
-    @DisplayName("no alternative titles leaves the description alone")
-    fun noAltTitlesIsUnchanged() {
-        MdUtil.addAltTitleToDesc("About.", emptyList(), "Alternative titles") shouldBe "About."
-    }
-
-    @Test
-    @DisplayName("the final volume and chapter are listed under their heading")
-    fun finalChapterIsAppended() {
-        MdUtil.addFinalChapterToDesc("", "3", "25", "Final chapter") shouldBe "Final chapter:\nVol.3 Ch.25"
-    }
 }

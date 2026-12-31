@@ -1,30 +1,67 @@
 package exh.md
 
+import android.content.SharedPreferences
 import eu.kanade.tachiyomi.source.model.SManga
 import exh.md.dto.MangaAttributesDto
-import exh.md.handlers.putDetails
+import exh.md.dto.MangaDto
+import exh.md.handlers.ApiMangaParser
+import exh.md.utils.MdPreferredTitle
+import exh.md.utils.MdUtil
+import exh.metadata.metadata.MangaDexSearchMetadata
 import io.kotest.matchers.shouldBe
-import kotlinx.serialization.json.Json
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class MangaDexDetailsTest {
 
-    private val attributes = Json.decodeFromString<MangaAttributesDto>(
-        """
-        {"title":{"en":"T"},"altTitles":[{"en":"Other"},{"fr":"Autre"},{"en":"Other"}],"description":{},
-        "links":{"al":"110731","kt":"a-slug","mu":"i0k1ez8","mal":"30"},"originalLanguage":"ja","lastVolume":null,
-        "lastChapter":null,"contentRating":"suggestive","publicationDemographic":null,"status":null,"year":null,"tags":[]}
-        """,
-    )
+    private fun attributes(tags: String = "[]") = """
+        {"title":{"ja":"主"},"altTitles":[{"en":"English"},{"ja-ro":"Shu"}],"description":{"en":"From the site"},
+        "links":{"al":"30","kt":"a-slug"},"originalLanguage":"ja","lastVolume":null,"lastChapter":"19.5",
+        "contentRating":"suggestive","publicationDemographic":"shoujo","status":"ongoing","year":null,"tags":$tags}
+    """
 
     @Test
-    fun `the site's own details carry its other titles, rating and tracker ids`() {
-        val manga = SManga.create().also { attributes.putDetails(it, "all") }
+    fun `the extension's details stand, and the site adds only what they have no field for`() {
+        val tags = """[{"id":"t","attributes":{"name":{"en":"Action"}}}]"""
+        val site = MdUtil.jsonParser.decodeFromString<MangaDto>(
+            """{"result":"ok","data":{"id":"uuid","type":"manga","attributes":${attributes(
+                tags,
+            )},"relationships":[]}}""",
+        )
+        val base = SManga.create().apply {
+            url = "/manga/uuid"
+            title = "Romanized by the setting"
+            description = "From the extension"
+            thumbnail_url = "cover.512.jpg"
+            status = SManga.COMPLETED
+            altTitles = listOf("Other")
+            externalLinks = listOf(SManga.ExternalLink("Shop", "https://example.com"))
+        }
 
-        listOf(manga.altTitles, manga.originalLanguage, manga.contentRating) shouldBe
-            listOf(listOf("Other", "Autre"), "ja", SManga.ContentRating.Teen)
-        manga.trackers.keys shouldBe
-            setOf(SManga.Tracker.AniList, SManga.Tracker.MyAnimeList, SManga.Tracker.MangaUpdates)
-        manga.trackers[SManga.Tracker.MangaUpdates] shouldBe "i0k1ez8".toLong(36).toString()
+        val metadata = MangaDexSearchMetadata()
+        ApiMangaParser("en").parseIntoMetadata(metadata, site, base)
+        val shown = metadata.createMangaInfo(base)
+
+        listOf(shown.title, shown.description, shown.thumbnail_url, shown.status, shown.altTitles) shouldBe
+            listOf(base.title, base.description, base.thumbnail_url, base.status, base.altTitles)
+        shown.externalLinks.map { it.label } shouldBe listOf("Shop")
+        metadata.tags.map { it.namespace to it.name } shouldBe
+            listOf("Demographic" to "Shoujo", "Content Rating" to "Suggestive", "Tags" to "Action")
+        listOf(metadata.anilistId, metadata.lastChapterNumber) shouldBe listOf("30", 19)
+    }
+
+    @ParameterizedTest
+    @CsvSource("extension,true,English", "romanized,true,Shu", "main,true,主", ",true,English", ",false,主")
+    fun `a followed title is named as the extension's setting says`(list: String?, switch: Boolean, title: String) {
+        val preferences = mockk<SharedPreferences> {
+            every { getString("preferredTitle_en", null) } returns list
+            every { getBoolean("preferExtensionLangTitle_en", true) } returns switch
+        }
+        val json = MdUtil.jsonParser.decodeFromString<MangaAttributesDto>(attributes())
+
+        MdUtil.getTitleFromManga(json, "en", MdPreferredTitle.of(preferences, "en")) shouldBe title
     }
 }

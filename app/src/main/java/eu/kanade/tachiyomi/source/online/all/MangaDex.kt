@@ -1,13 +1,13 @@
 package eu.kanade.tachiyomi.source.online.all
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.net.Uri
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.mdlist.MdList
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
@@ -21,11 +21,9 @@ import eu.kanade.tachiyomi.source.online.RandomMangaSource
 import eu.kanade.tachiyomi.source.online.UrlImportableSource
 import exh.md.dto.MangaDataDto
 import exh.md.dto.MangaDto
-import exh.md.dto.StatisticsMangaDto
 import exh.md.handlers.ApiMangaParser
 import exh.md.handlers.FollowsHandler
 import exh.md.handlers.MangaHandler
-import exh.md.handlers.putDetails
 import exh.md.network.MangaDexLoginHelper
 import exh.md.service.MangaDexAuthService
 import exh.md.service.MangaDexService
@@ -33,10 +31,12 @@ import exh.md.utils.FollowStatus
 import exh.md.utils.MdApi
 import exh.md.utils.MdConstants
 import exh.md.utils.MdLang
+import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.md.utils.asMdMap
 import exh.metadata.metadata.MangaDexSearchMetadata
 import exh.source.DelegatedHttpSource
+import exh.source.layeredMangaUpdate
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
@@ -48,15 +48,15 @@ import kotlin.math.round
 import kotlin.reflect.KClass
 
 /**
- * MangaDex enhanced source. Wraps the installed MangaDex extension and enriches title details with
- * MangaDex metadata (namespaced tags, cross-tracker ids, rating), plus OAuth login and the MDList
- * tracker (follow-status and rating sync). Chapters, pages, browse and search delegate to the stock
- * extension, the same way [EightMuses] does, and the follows list syncs into the library. Similar-manga
+ * MangaDex enhanced source. Wraps the installed MangaDex extension and adds the
+ * MangaDex metadata its details have no field for (namespaced tags, cross-tracker ids), plus OAuth login and the MDList
+ * tracker (follow-status and rating sync). Details, chapters, pages, browse and search are the stock extension's
+ * own, the same way [EightMuses] does it, and the follows list syncs into the library. Similar-manga
  * and the external aggregator page handlers were deliberately not ported.
  */
 class MangaDex(delegate: HttpSource, val context: Context) :
     DelegatedHttpSource(delegate),
-    MetadataSource<MangaDexSearchMetadata, Triple<MangaDto, List<String>, StatisticsMangaDto?>>,
+    MetadataSource<MangaDexSearchMetadata, Pair<MangaDto, SManga>>,
     LoginSource,
     FollowsSource,
     RandomMangaSource,
@@ -69,14 +69,8 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         MdLang.fromExt(lang) ?: MdLang.ENGLISH
     }
 
-    // The installed extension's own settings, which hold the description switches it exposes.
-    private val sourcePreferences: SharedPreferences by lazy {
-        context.getSharedPreferences("source_$id", 0x0000)
-    }
-
-    // The extension's own defaults, so a switch reads as its settings screen shows it.
-    private fun altTitlesInDesc() = sourcePreferences.getBoolean("altTitlesInDesc_${mdLang.lang}", false)
-    private fun finalChapterInDesc() = sourcePreferences.getBoolean("finalChapterInDesc_${mdLang.lang}", true)
+    private fun preferredTitle() =
+        MdPreferredTitle.of(context.getSharedPreferences("source_$id", Context.MODE_PRIVATE), mdLang.lang)
 
     private val trackPreferences: TrackPreferences by injectLazy()
     private val mdList: MdList by lazy { Injekt.get<TrackerManager>().mdList }
@@ -96,9 +90,9 @@ class MangaDex(delegate: HttpSource, val context: Context) :
 
     private val mangadexService by lazy { MangaDexService(client, headers) }
     private val mangadexAuthService by lazy { MangaDexAuthService(authClient, headers) }
-    private val apiMangaParser by lazy { ApiMangaParser(mdLang.lang, context) }
-    private val mangaHandler by lazy { MangaHandler(mdLang.lang, mangadexService) }
-    private val followsHandler by lazy { FollowsHandler(mdLang.lang, mangadexAuthService) }
+    private val apiMangaParser by lazy { ApiMangaParser(mdLang.lang) }
+    private val mangaHandler by lazy { MangaHandler(mangadexService) }
+    private val followsHandler by lazy { FollowsHandler(mdLang.lang, ::preferredTitle, mangadexAuthService) }
 
     override val metaClass: KClass<MangaDexSearchMetadata> = MangaDexSearchMetadata::class
 
@@ -106,43 +100,25 @@ class MangaDex(delegate: HttpSource, val context: Context) :
 
     override fun tagSearchQuery(namespace: String, tag: String) = tag
 
-    override suspend fun parseIntoMetadata(
-        metadata: MangaDexSearchMetadata,
-        input: Triple<MangaDto, List<String>, StatisticsMangaDto?>,
-    ) {
-        apiMangaParser.parseIntoMetadata(
-            metadata,
-            input.first,
-            input.second,
-            input.third,
-            // The other per-language prefs (cover quality, title language, data-saver, blocked
-            // groups, ...) are not read here; this call uses the defaults: full-quality cover,
-            // prefer the extension-language title.
-            coverQuality = "",
-            altTitlesInDesc = altTitlesInDesc(),
-            finalChapterInDesc = finalChapterInDesc(),
-            preferExtensionLangTitle = true,
-        )
-    }
+    override suspend fun parseIntoMetadata(metadata: MangaDexSearchMetadata, input: Pair<MangaDto, SManga>) =
+        apiMangaParser.parseIntoMetadata(metadata, input.first, input.second)
 
+    // The extension's own details, so its settings and every field it learns to send hold here too. Only what it
+    // has no field for comes from the site: tags by their group, and the ids and flags the info card shows.
     override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate {
-        val updatedManga = if (fetchDetails) {
-            val input = mangaHandler.getMangaDetailsInput(manga)
-            parseToManga(manga, input).also { input.first.data.attributes.putDetails(it, lang) }
-        } else {
-            manga
-        }
-        val updatedChapters = if (fetchChapters) {
-            delegate.getMangaUpdate(manga, chapters, fetchDetails = false, fetchChapters = true).chapters()
-        } else {
-            chapters
-        }
-        return SMangaUpdate(updatedManga, updatedChapters)
+    ): SMangaUpdate = layeredMangaUpdate(
+        manga,
+        chapters,
+        fetchDetails,
+        fetchChapters,
+        detailsRequest = { mangadexService.viewMangaRequest(MdUtil.getMangaId(it.url)) },
+    ) { base, response ->
+        val site = with(MdUtil.jsonParser) { response.parseAs<MangaDto>() }
+        parseToManga(base, site to base)
     }
 
     // LoginSource: browser OAuth (PKCE) only. login(username, password, ...) stays the default (no-op
@@ -203,7 +179,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     // parseToManga) on a bare SManga carrying the tracking URL, and hand the parsed SManga to MdList.
     suspend fun getMangaMetadata(trackingUrl: String): SManga {
         // title is a non-null lateinit the parse pipeline reads via copy(); seed it so a bare input
-        // doesn't crash. parseIntoMetadata overwrites it with the real title.
+        // doesn't crash. The extension's details replace it with the real title.
         val manga = SManga.create().apply {
             url = trackingUrl
             title = ""
@@ -240,7 +216,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         // MangaDex ids are UUIDs; hash to a Long so distinct results don't collapse (TrackSearch
         // dedupes on remote_id).
         remote_id = data.id.hashCode().toLong()
-        title = MdUtil.getTitleFromManga(attrs, mdLang.lang, true)
+        title = MdUtil.getTitleFromManga(attrs, mdLang.lang, preferredTitle())
         tracking_url = MdUtil.BASE_URL + MdUtil.buildMangaUrl(data.id)
         cover_url = data.relationships
             .firstOrNull { it.type == MdConstants.Types.coverArt }

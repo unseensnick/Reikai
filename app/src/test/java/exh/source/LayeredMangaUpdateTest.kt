@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.source.online.all.HentaiFox
 import eu.kanade.tachiyomi.source.online.all.Hitomi
 import eu.kanade.tachiyomi.source.online.all.Koharu
 import eu.kanade.tachiyomi.source.online.all.Lanraragi
+import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.source.online.all.NHentai
 import eu.kanade.tachiyomi.source.online.english.EightMuses
 import eu.kanade.tachiyomi.source.online.english.HentaiNexus
@@ -219,6 +220,11 @@ class LayeredMangaUpdateTest {
         private const val LANRARAGI_ARCHIVE = """{"arcid":"$ARCHIVE_ID","isnew":"false","tags":null,""" +
             """"summary":null,"title":"t","pagecount":1,"filename":"f","extension":"zip"}"""
 
+        private const val MANGADEX_TITLE = """{"result":"ok","data":{"id":"uuid","type":"manga",""" +
+            """"attributes":{"title":{"en":"t"},"altTitles":[],"description":{},"links":null,""" +
+            """"originalLanguage":"ja","lastVolume":null,"lastChapter":null,"contentRating":null,""" +
+            """"publicationDemographic":null,"status":null,"year":null,"tags":[]},"relationships":[]}}"""
+
         // The gallery sites whose metadata names no author, so the extension's stands.
         @JvmStatic
         fun gallerySites() = listOf(
@@ -240,6 +246,7 @@ class LayeredMangaUpdateTest {
         fun wrappers() = untitledGalleries() + listOf(
             Arguments.of("NHentai", { d: HttpSource -> NHentai(d, mockk(relaxed = true)) }, """{"id":1}"""),
             Arguments.of("Lanraragi", { d: HttpSource -> Lanraragi(d, mockk(relaxed = true)) }, LANRARAGI_ARCHIVE),
+            Arguments.of("MangaDex", { d: HttpSource -> MangaDex(d, mockk(relaxed = true)) }, MANGADEX_TITLE),
         )
     }
 }

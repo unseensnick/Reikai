@@ -84,10 +84,10 @@ class MdUtil {
         fun parseDate(dateAsString: String): Long =
             dateFormatter.parse(dateAsString)?.time ?: 0
 
-        fun createMangaEntry(json: MangaDataDto, lang: String): SManga {
+        fun createMangaEntry(json: MangaDataDto, lang: String, preferredTitle: MdPreferredTitle): SManga {
             return SManga.create().apply {
                 url = buildMangaUrl(json.id)
-                title = getTitleFromManga(json.attributes, lang, true)
+                title = getTitleFromManga(json.attributes, lang, preferredTitle)
                 thumbnail_url = json.relationships
                     .firstOrNull { relationshipDto -> relationshipDto.type == MdConstants.Types.coverArt }
                     ?.attributes
@@ -98,11 +98,16 @@ class MdUtil {
             }
         }
 
-        fun getTitleFromManga(json: MangaAttributesDto, lang: String, preferExtensionLangTitle: Boolean): String {
+        private val romanizedLangCodes = mapOf("ja" to "ja-ro", "ko" to "ko-ro", "zh" to "zh-ro", "zh-hk" to "zh-ro")
+
+        fun getTitleFromManga(json: MangaAttributesDto, lang: String, preferredTitle: MdPreferredTitle): String {
             val titleMap = json.title.asMdMap<String>()
             val altTitles = json.altTitles
             val originalLang = json.originalLanguage
 
+            if (preferredTitle == MdPreferredTitle.ROMANIZED) {
+                romanizedLangCodes[originalLang]?.let { findTitleInMaps(it, titleMap, altTitles) }?.let { return it }
+            }
             titleMap[lang]?.let { return it }
 
             val mainTitle = titleMap.values.firstOrNull()
@@ -114,7 +119,7 @@ class MdUtil {
                 altTitles,
             )
 
-            val ordered = if (preferExtensionLangTitle) {
+            val ordered = if (preferredTitle == MdPreferredTitle.EXTENSION) {
                 listOf(langAltTitle, mainTitle, enTitle, originalLangTitle)
             } else {
                 listOf(mainTitle, langAltTitle, enTitle, originalLangTitle)
@@ -233,49 +238,6 @@ class MdUtil {
                 .filter { it.lang in languages }
                 .filterNot { it.id.toString() in disabledSourceIds }
                 .toList()
-        }
-
-        /** Each alternative title a source shows, as language code to title; every one for [MdLang.ALL]. */
-        fun altTitleEntries(
-            altTitles: List<Map<String, String>>,
-            lang: String,
-            originalLanguage: String,
-        ): List<Pair<String, String>> = altTitles
-            .flatMap { it.entries }
-            .filter { lang == MdLang.ALL.lang || it.key == lang || it.key == "$originalLanguage-ro" }
-            .map { it.key to it.value }
-
-        fun descriptionAltTitles(entries: List<Pair<String, String>>, lang: String): List<String> =
-            entries.map { (code, title) -> if (lang == MdLang.ALL.lang) "[$code] $title" else title }
-
-        fun addAltTitleToDesc(description: String, altTitles: List<String>?, heading: String): String {
-            return if (altTitles.isNullOrEmpty()) {
-                description
-            } else {
-                val altTitlesDesc = altTitles.joinToString("\n", "$heading:\n") { "• $it" }
-                description + (if (description.isBlank()) "" else "\n\n") + Parser.unescapeEntities(
-                    altTitlesDesc,
-                    false,
-                )
-            }
-        }
-
-        fun addFinalChapterToDesc(
-            description: String,
-            lastVolume: String?,
-            lastChapter: String?,
-            heading: String,
-        ): String {
-            val parts = listOfNotNull(
-                lastVolume?.takeIf { it.isNotEmpty() }?.let { "Vol.$it" },
-                lastChapter?.takeIf { it.isNotEmpty() }?.let { "Ch.$it" },
-            )
-
-            return if (parts.isEmpty()) {
-                description
-            } else {
-                description + (if (description.isBlank()) "" else "\n\n") + parts.joinToString(" ", "$heading:\n")
-            }
         }
     }
 }
