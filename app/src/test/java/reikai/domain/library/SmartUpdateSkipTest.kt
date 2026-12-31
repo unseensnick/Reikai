@@ -3,6 +3,9 @@ package reikai.domain.library
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelStatusCode
@@ -14,7 +17,6 @@ import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_C
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_READ
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_OUTSIDE_RELEASE_PERIOD
 import tachiyomi.domain.manga.model.Manga
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 /** The Smart update rules, run once through each content type's library row. */
@@ -83,7 +85,7 @@ class SmartUpdateSkipTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("entries")
     fun `an entry due after the window is skipped under the release period restriction`(entry: SmartUpdateEntry) {
-        val facts = entry.facts(nextUpdate = WINDOW_END + 1.milliseconds)
+        val facts = entry.facts(nextUpdate = WINDOW_END.plus(DatePeriod(days = 1)))
 
         smartUpdateSkip(facts, setOf(MANGA_OUTSIDE_RELEASE_PERIOD), WINDOW_END) shouldBe
             SmartUpdateSkip.NOT_IN_RELEASE_PERIOD
@@ -124,7 +126,7 @@ class SmartUpdateSkipTest {
     }
 
     companion object {
-        private val WINDOW_END = Instant.fromEpochMilliseconds(2_000L)
+        private val WINDOW_END = LocalDate(2026, 3, 9)
 
         @JvmStatic
         fun entries() = listOf(MangaSmartUpdateEntry(), NovelSmartUpdateEntry())
@@ -138,7 +140,7 @@ interface SmartUpdateEntry {
         completed: Boolean = false,
         total: Long = 0,
         read: Long = 0,
-        nextUpdate: Instant? = null,
+        nextUpdate: LocalDate? = null,
     ): SmartUpdateFacts
 }
 
@@ -146,7 +148,7 @@ class MangaSmartUpdateEntry : SmartUpdateEntry {
 
     override fun toString() = "manga"
 
-    override fun facts(fetchesOnce: Boolean, completed: Boolean, total: Long, read: Long, nextUpdate: Instant?) =
+    override fun facts(fetchesOnce: Boolean, completed: Boolean, total: Long, read: Long, nextUpdate: LocalDate?) =
         LibraryManga(
             manga = Manga.create().copy(
                 updateStrategy = if (fetchesOnce) UpdateStrategy.ONLY_FETCH_ONCE else UpdateStrategy.ALWAYS_UPDATE,
@@ -167,7 +169,7 @@ class NovelSmartUpdateEntry : SmartUpdateEntry {
 
     override fun toString() = "novel"
 
-    override fun facts(fetchesOnce: Boolean, completed: Boolean, total: Long, read: Long, nextUpdate: Instant?) =
+    override fun facts(fetchesOnce: Boolean, completed: Boolean, total: Long, read: Long, nextUpdate: LocalDate?) =
         LibraryNovel(
             novel = Novel.create().copy(
                 updateStrategy = if (fetchesOnce) UpdateStrategy.ONLY_FETCH_ONCE else UpdateStrategy.ALWAYS_UPDATE,

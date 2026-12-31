@@ -206,7 +206,7 @@ internal fun Novel.toBackupNovel() = BackupNovel(
     favorite = this.favorite,
     notes = this.notes,
     viewerFlags = this.viewerFlags,
-    nextUpdate = this.nextUpdate.toEpochMillisOrZero(),
+    nextUpdate = this.nextUpdate,
 ).also { it.putDetails(details) }
 
 internal fun NovelChapter.toBackupNovelChapter(words: Long? = null) =

@@ -2,6 +2,7 @@ package reikai.presentation.library
 
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
 import mihon.domain.library.model.search.QueryNode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -83,7 +84,7 @@ class LibraryRowScheduleConformanceTest {
     private companion object {
         /** A user-set interval is stored negative, as manga's is. */
         const val INTERVAL = -7
-        val NEXT_UPDATE = Instant.parse("2030-06-15T12:00:00Z")
+        val NEXT_UPDATE = LocalDate(2030, 6, 15)
 
         val queryFields = libraryItemQueryFields(sourceKey = { "" })
         val filterFields = libraryItemFilterFields(

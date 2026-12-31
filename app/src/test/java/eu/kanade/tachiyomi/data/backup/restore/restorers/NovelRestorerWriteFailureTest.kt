@@ -40,6 +40,7 @@ class NovelRestorerWriteFailureTest {
 
     class Repos {
         val novels = mockk<NovelRepository>(relaxed = true) {
+            coEvery { getById(any()) } returns Novel.create().copy(id = NOVEL_ID, url = URL, source = SOURCE)
             coEvery { getByUrlAndSource(any(), any()) } returns null
             coEvery { insert(any()) } returns NOVEL_ID
             coEvery { update(any<Novel>()) } returns true

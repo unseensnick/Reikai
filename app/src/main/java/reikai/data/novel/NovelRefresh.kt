@@ -1,6 +1,7 @@
 package reikai.data.novel
 
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import kotlinx.datetime.LocalDate
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterRefreshDeferred
@@ -184,7 +185,7 @@ suspend fun refreshNovelFromSource(
     // Required: without it a re-titled chapter or novel leaves its download behind under the old name
     novelDownloadManager: NovelDownloadManager,
     manualFetch: Boolean = false,
-    fetchWindow: ClosedRange<Instant>? = null,
+    fetchWindow: ClosedRange<LocalDate>? = null,
     details: StoredDetails = StoredDetails.KEPT,
     viewedPage: Long? = null,
     updateDetails: Boolean = true,

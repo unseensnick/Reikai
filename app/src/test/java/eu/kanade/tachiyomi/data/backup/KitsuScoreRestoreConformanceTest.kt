@@ -88,12 +88,14 @@ class KitsuScoreRestoreConformanceTest {
         @ProtoNumber(106) val lastModifiedAt: Long = 0,
         @ProtoNumber(111) val initialized: Boolean = false,
         @ProtoNumber(113) val nextUpdate: Long = 0,
+        @ProtoNumber(128) val nextUpdateDay: String = "",
     )
 
     enum class Writer(val restored: Double, val entry: (List<BackupTracking>) -> WriterManga) {
         MIHON_CURRENT(4.0, { WriterManga(1, "a", it, initialized = true, nextUpdate = STAMP) }),
         MIHON_021(4.0, { WriterManga(1, "a", it, initialized = true) }),
         TACHIYOMI_SY(4.0, { WriterManga(1, "a", it, STAMP, initialized = true, nextUpdate = STAMP) }),
+        TACHIYOMI_SY_DAYS(4.0, { WriterManga(1, "a", it, STAMP, initialized = true, nextUpdateDay = "2026-12-31") }),
         KOMIKKU(8.0, { WriterManga(1, "a", it, lastModifiedAt = STAMP, initialized = true) }),
         YOKAI(8.0, { WriterManga(1, "a", it) }),
     }

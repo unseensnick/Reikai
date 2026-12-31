@@ -30,6 +30,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
@@ -196,7 +197,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val timeZone = TimeZoneContext.System.currentTimeZone()
         val fetchWindowUpperBound = fetchInterval.getWindow(
             Clock.System.now().toLocalDateTime(timeZone).date,
-            timeZone,
         ).endInclusive
 
         // RK: the delegated nHentai ids are set when the extension scan lands, so a fresh process waits for it.
@@ -274,7 +274,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 .getLoadedExtensions().legacySourceIds()
         }
         val timeZone = TimeZoneContext.System.currentTimeZone()
-        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date)
 
         // The sources at once and the one-at-a-time within each are one rule, and the skip, the progress
         // and the error bookkeeping are one step, both shared with the novel update job
@@ -342,7 +342,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         manga: Manga,
         legacySources: Set<Long>, // RK
         updateDetails: Boolean,
-        fetchWindow: ClosedRange<Instant>,
+        fetchWindow: ClosedRange<LocalDate>,
     ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 

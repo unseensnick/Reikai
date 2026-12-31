@@ -101,7 +101,7 @@ object DatabaseBindings {
                 remote_memoAdapter = MemoColumnAdapter,
                 user_favorite_atAdapter = InstantColumnAdapter,
                 state_chapter_last_updateAdapter = InstantColumnAdapter,
-                state_chapter_next_updateAdapter = InstantColumnAdapter,
+                state_chapter_next_updateAdapter = LocalDateColumnAdapter,
                 state_cover_last_modifiedAdapter = InstantColumnAdapter,
                 // RK -->
                 remote_alt_titlesAdapter = JsonStringListColumnAdapter,
@@ -139,7 +139,7 @@ object DatabaseBindings {
                 last_updateAdapter = InstantColumnAdapter,
                 update_strategyAdapter = UpdateStrategyColumnAdapter,
                 cover_last_modifiedAdapter = InstantColumnAdapter,
-                next_updateAdapter = InstantColumnAdapter,
+                next_updateAdapter = LocalDateColumnAdapter,
                 favorite_atAdapter = InstantColumnAdapter,
                 remote_alt_titlesAdapter = JsonStringListColumnAdapter,
                 remote_content_ratingAdapter = ContentRatingColumnAdapter,

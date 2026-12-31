@@ -3,6 +3,8 @@
 package eu.kanade.tachiyomi.data.backup.models
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toInstantOrNull
@@ -42,7 +44,9 @@ class BackupNovel(
     @ProtoNumber(24) var notes: String = "",
     @ProtoNumber(25) var viewerFlags: Long = 0,
     // @ProtoNumber(26) var version: Long, dropped with the manga edit count (mihon c67a33f3d)
-    @ProtoNumber(27) var nextUpdate: Long = 0,
+    // Read for an older backup, where it is the midnight of the day below
+    @ProtoNumber(27) var nextUpdateTime: Long = 0,
+    @ProtoNumber(30) var nextUpdate: LocalDate? = null,
     @ProtoNumber(28) override var readingSessions: List<BackupReadingSession> = emptyList(),
     // A local novel's language as its files name it (local_novel_language), which a local manga keeps in
     // its memo. Null for an online novel, and in a backup made before it was carried.
@@ -109,7 +113,7 @@ class BackupNovel(
             totalPages = Novel.heldPages(this@BackupNovel.totalPages),
             notes = this@BackupNovel.notes,
             viewerFlags = this@BackupNovel.viewerFlags,
-            nextUpdate = this@BackupNovel.nextUpdate.toInstantOrNull(),
+            nextUpdate = this@BackupNovel.nextUpdate ?: nextUpdateTime.toInstantOrNull()?.toLocalDate(),
             details = sourceDetails(),
         )
     }

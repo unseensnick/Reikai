@@ -1,6 +1,7 @@
 package reikai.data.novel
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import reikai.data.chapter.mapChapterMatch
 import reikai.data.entry.mapChapterDetails
 import reikai.data.entry.mapSourceDetails
@@ -50,7 +51,7 @@ fun mapNovel(
     totalPages: Long,
     notes: String,
     viewerFlags: Long,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     calculateInterval: Long,
     favoriteAt: Instant?,
     remoteAltTitles: List<String>,
@@ -127,7 +128,7 @@ fun mapLibraryNovel(
     totalPages: Long,
     notes: String,
     viewerFlags: Long,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     calculateInterval: Long,
     favoriteAt: Instant?,
     remoteAltTitles: List<String>,
@@ -217,7 +218,7 @@ fun mapNovelWithChapterCount(
     totalPages: Long,
     notes: String,
     viewerFlags: Long,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     calculateInterval: Long,
     favoriteAt: Instant?,
     remoteAltTitles: List<String>,

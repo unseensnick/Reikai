@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
 import reikai.domain.entry.sourceDetails
@@ -54,7 +55,7 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean = false,
         fetchChapters: Boolean = false,
         manualFetch: Boolean = false,
-        fetchWindow: ClosedRange<Instant>? = null,
+        fetchWindow: ClosedRange<LocalDate>? = null,
     ): Result<RemoteMangaUpdate> {
         val source = sourceManager.getOrStub(manga.source)
         return invoke(
@@ -73,7 +74,7 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean = false,
         fetchChapters: Boolean = false,
         manualFetch: Boolean = false,
-        fetchWindow: ClosedRange<Instant>? = null,
+        fetchWindow: ClosedRange<LocalDate>? = null,
         updateDetails: Boolean = fetchDetails, // RK: migration probes still fetch only chapters
         // RK --> a local series' listing and its row sync run under the series' lock as one, so a move of its
         // files cannot land between them and have the sync write rows for files that moved; the body below is
@@ -88,7 +89,7 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean,
         fetchChapters: Boolean,
         manualFetch: Boolean,
-        fetchWindow: ClosedRange<Instant>?,
+        fetchWindow: ClosedRange<LocalDate>?,
         updateDetails: Boolean,
     ): Result<RemoteMangaUpdate> = withIOContext {
         try {

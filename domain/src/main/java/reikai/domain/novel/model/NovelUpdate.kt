@@ -1,5 +1,6 @@
 package reikai.domain.novel.model
 
+import kotlinx.datetime.LocalDate
 import mihon.domain.common.PartialUpdate
 import reikai.domain.entry.SourceDetails
 import kotlin.time.Instant
@@ -27,7 +28,7 @@ class NovelUpdate(val id: Long, block: NovelUpdate.() -> Unit) : PartialUpdate()
     var totalPages: Long? by field(null)
     var notes: String? by field(null)
     var viewerFlags: Long? by field(null)
-    var nextUpdate: Instant? by field(null)
+    var nextUpdate: LocalDate? by field(null)
     var fetchInterval: Int? by field(null)
     var details: SourceDetails? by field(null)
 

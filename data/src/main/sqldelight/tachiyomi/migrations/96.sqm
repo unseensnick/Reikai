@@ -39,3 +39,13 @@ finished_on =
         ELSE date(finish_date / 1000, 'unixepoch', 'localtime')
     END
 WHERE start_date IS NOT NULL OR finish_date IS NOT NULL;
+
+-- The next expected update is a day too, stored as its midnight until now (mihon 2c2122124).
+UPDATE manga
+SET state_chapter_next_update =
+    CAST(strftime('%s', state_chapter_next_update / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+WHERE state_chapter_next_update IS NOT NULL;
+
+UPDATE novels
+SET next_update = CAST(strftime('%s', next_update / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+WHERE next_update IS NOT NULL;

@@ -103,7 +103,7 @@ class NovelRestorer(
 
     private val timeZone = TimeZoneContext.System.currentTimeZone()
     private val now = Clock.System.now().toLocalDateTime(timeZone)
-    private val currentFetchWindow = ReleaseInterval.window(now.date, timeZone)
+    private val currentFetchWindow = ReleaseInterval.window(now.date)
 
     /**
      * Create any novel categories the backup has that the device doesn't, matched by name. A backup without

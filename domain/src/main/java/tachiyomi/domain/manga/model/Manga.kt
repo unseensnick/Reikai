@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import androidx.compose.runtime.Immutable
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -21,7 +22,7 @@ data class Manga(
     val id: Long,
     val source: Long,
     val lastUpdate: Instant?,
-    val nextUpdate: Instant?,
+    val nextUpdate: LocalDate?,
     val fetchInterval: Int,
     val favoriteAt: Instant?,
     val viewerFlags: Long,
@@ -59,7 +60,7 @@ data class Manga(
     val favorite: Boolean
         get() = favoriteAt != null
 
-    val expectedNextUpdate: Instant?
+    val expectedNextUpdate: LocalDate?
         get() = nextUpdate?.takeIf { status != SManga.COMPLETED.toLong() }
 
     val sorting: Long

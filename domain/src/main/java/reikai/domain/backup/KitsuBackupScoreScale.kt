@@ -42,7 +42,7 @@ value class KitsuBackupScoreScale private constructor(private val factor: Double
 }
 
 /**
- * Which of the fields that date a backup's writer any of its manga entries carried. [nextUpdate] (113) is
+ * Which of the fields that date a backup's writer any of its manga entries carried. [nextUpdate] (113, later 128) is
  * written only by Mihon 0.21 and TachiyomiSY preview-203 on, both native scale. [syncScaffold] (106, which a
  * trigger stamps on every update) is the sync scaffold Mihon dropped in 0.21 and Komikku and the other
  * old-scale forks keep. [initialized] (111) is never written by Yokai or by Mihon before 0.19.

@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import eu.kanade.presentation.manga.components.SearchMetadataChips
+import kotlinx.datetime.LocalDate
 import reikai.domain.library.LabelledTag
 import kotlin.time.Instant
 
@@ -18,7 +19,7 @@ data class EntryDetailsUiState(
     val trackingCount: Int,
     /** Decides where the Tracking button goes: the track sheet, or tracker settings to log in to one. */
     val hasLoggedInTrackers: Boolean,
-    val nextUpdate: Instant?,
+    val nextUpdate: LocalDate?,
     val isUserIntervalMode: Boolean,
     val description: String?,
     val tags: List<LabelledTag>?,

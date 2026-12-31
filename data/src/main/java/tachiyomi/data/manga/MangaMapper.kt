@@ -1,6 +1,7 @@
 package tachiyomi.data.manga
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import reikai.data.entry.mapSourceDetails
 import tachiyomi.domain.library.model.LibraryManga
@@ -33,7 +34,7 @@ object MangaMapper {
         userReaderFlags: Long,
         userChapterFlags: Long,
         stateChapterLastUpdate: Instant?,
-        stateChapterNextUpdate: Instant?,
+        stateChapterNextUpdate: LocalDate?,
         stateChapterFetchInterval: Long,
         stateCoverLastModified: Instant?,
         stateInitialized: Boolean,
@@ -103,7 +104,7 @@ object MangaMapper {
         userReaderFlags: Long,
         userChapterFlags: Long,
         stateChapterLastUpdate: Instant?,
-        stateChapterNextUpdate: Instant?,
+        stateChapterNextUpdate: LocalDate?,
         stateChapterFetchInterval: Long,
         stateCoverLastModified: Instant?,
         stateInitialized: Boolean,
@@ -187,7 +188,7 @@ object MangaMapper {
         userReaderFlags: Long,
         userChapterFlags: Long,
         stateChapterLastUpdate: Instant?,
-        stateChapterNextUpdate: Instant?,
+        stateChapterNextUpdate: LocalDate?,
         stateChapterFetchInterval: Long,
         stateCoverLastModified: Instant?,
         stateInitialized: Boolean,

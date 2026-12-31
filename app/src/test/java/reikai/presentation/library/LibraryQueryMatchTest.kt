@@ -1,6 +1,7 @@
 package reikai.presentation.library
 
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
 import mihon.domain.library.model.search.QueryNode
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -51,7 +52,7 @@ class LibraryQueryMatchTest {
         totalChapters = { 10L },
         dateAdded = { EPOCH },
         fetchInterval = { 0 },
-        nextUpdate = { EPOCH },
+        nextUpdate = { LocalDate(1970, 1, 1) },
         matchesChapter = { row, term -> chapterMatches[term]?.contains(row.id) },
         matchesTagTerm = { _, _ -> false },
         status = { it.status },

@@ -101,6 +101,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A library category header's sort control is easier to tap without collapsing the category.**
 - **TalkBack now says which categories are selected on Edit categories.**
 - **TalkBack now says whether a library category is collapsed.**
+- **The day a manga or novel is next expected to update no longer moves when your time zone changes (from Mihon).** Upstream: mihon 2c2122124.
 
 ### Details
 

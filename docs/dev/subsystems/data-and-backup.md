@@ -106,7 +106,7 @@ Kitsu scores are stored on Kitsu's native 2 to 20 scale, and were stored out of 
 
 | Any manga entry carries | Written by | Kitsu scale |
 |---|---|---|
-| 113 `nextUpdate` | Mihon 0.21 on, TachiyomiSY preview-203 on | native |
+| 113 `nextUpdate`, 128 once stored as a day | Mihon 0.21 on, TachiyomiSY preview-203 on | native |
 | 106 `lastModifiedAt` | Mihon 0.15.1 to 0.20, Komikku, anikku, aniyomi, Tsundoku | old |
 | 111 `initialized` | Mihon 0.19 on | native |
 | none of them | Yokai, Mihon before 0.19 | old |

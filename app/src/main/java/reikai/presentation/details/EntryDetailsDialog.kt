@@ -21,6 +21,7 @@ import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.tachiyomi.util.system.launchOrToast
+import kotlinx.datetime.LocalDate
 import reikai.data.coil.withCoverFallbacks
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryCustomInfo
@@ -66,7 +67,11 @@ sealed interface EntryDetailsDialog {
 
     /** Smart update's prediction for the entry: its [interval] in days (negative when the user set it) and
      *  when it is next due. [editable] is whether the release-period restriction is on, as the choice needs. */
-    data class SetFetchInterval(val interval: Int, val nextUpdate: Instant?, val editable: Boolean) : EntryDetailsDialog
+    data class SetFetchInterval(
+        val interval: Int,
+        val nextUpdate: LocalDate?,
+        val editable: Boolean,
+    ) : EntryDetailsDialog
 
     /** Confirm clearing downloads, [target] captured when it opened. */
     data class ClearDownloads(val target: ClearDownloadsTarget) : EntryDetailsDialog

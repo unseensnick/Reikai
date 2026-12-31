@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.coroutines.NonCancellable // RK
 import kotlinx.coroutines.withContext // RK
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -79,7 +80,7 @@ class SyncChaptersWithSource(
         manga: Manga,
         source: Source,
         manualFetch: Boolean = false,
-        fetchWindow: ClosedRange<Instant>? = null,
+        fetchWindow: ClosedRange<LocalDate>? = null,
         beforeWrite: suspend () -> Manga? = { null }, // RK: commit details only after admission, and hand back the row
     ): List<Chapter> {
         if (rawSourceChapters.isEmpty() && !source.isLocal()) {

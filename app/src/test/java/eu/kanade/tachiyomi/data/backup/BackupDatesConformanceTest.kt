@@ -140,7 +140,7 @@ class BackupDatesConformanceTest {
         val startDate: TrackDate?,
         val finishDate: TrackDate?,
         val readAt: Instant?,
-        val nextUpdate: Instant?,
+        val nextUpdate: LocalDate?,
         val readAtOnWire: Long? = null,
     )
 
@@ -457,7 +457,7 @@ class BackupDatesConformanceTest {
             startDate = TrackDate.Day(LocalDate(2026, 3, 1)),
             finishDate = TrackDate.Day(LocalDate(2026, 3, 4)),
             readAt = Instant.fromEpochMilliseconds(KNOWN_READ_AT),
-            nextUpdate = Instant.fromEpochMilliseconds(7_000L),
+            nextUpdate = LocalDate(2026, 3, 9),
         )
 
         // In the library with no recorded add date, and every other date unknown

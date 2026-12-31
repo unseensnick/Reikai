@@ -2,6 +2,7 @@ package reikai.domain.novel.model
 
 import androidx.compose.runtime.Immutable
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import reikai.domain.entry.SourceDetails
 import tachiyomi.domain.manga.model.Manga
 import java.io.Serializable
@@ -48,7 +49,7 @@ data class Novel(
      */
     val viewerFlags: Long,
     /** When smart update next fetches this novel; null until one is predicted. */
-    val nextUpdate: Instant? = null,
+    val nextUpdate: LocalDate? = null,
     /** The release interval in days that [nextUpdate] was predicted from, negative when the user set it. */
     val fetchInterval: Int = 0,
     val details: SourceDetails = SourceDetails.NONE,

@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
@@ -176,7 +177,7 @@ class NovelUpdateWorker(
         val trackErrors = reikaiLibraryPreferences.trackNovelUpdateErrors.get()
         val updateDetails = libraryPreferences.autoUpdateMetadata.get()
         val timeZone = TimeZoneContext.System.currentTimeZone()
-        val fetchWindow = ReleaseInterval.window(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val fetchWindow = ReleaseInterval.window(Clock.System.now().toLocalDateTime(timeZone).date)
         val restrictions = preferences.novelUpdateRestrictions().get()
         val include = preferences.novelUpdateCategories().get().mapTo(mutableSetOf()) { it.toLong() }
         val exclude = preferences.novelUpdateCategoriesExclude().get().mapTo(mutableSetOf()) { it.toLong() }
@@ -242,7 +243,7 @@ class NovelUpdateWorker(
         novel: Novel,
         source: NovelSource,
         updateDetails: Boolean,
-        fetchWindow: ClosedRange<Instant>,
+        fetchWindow: ClosedRange<LocalDate>,
     ): List<NovelChapter> = refreshNovelFromSource(
         novel,
         source,

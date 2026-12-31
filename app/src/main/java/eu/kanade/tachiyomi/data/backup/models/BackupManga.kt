@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.backup.models
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.JsonObjectEmptyBytes
@@ -48,7 +50,9 @@ class BackupManga(
     @ProtoNumber(110) var notes: String = "",
     @ProtoNumber(111) var initialized: Boolean = false,
     @ProtoNumber(112) var memo: ByteArray = JsonObjectEmptyBytes,
-    @ProtoNumber(113) var nextUpdate: Long = 0,
+    // RK: read for an older backup, where it is the midnight of the day below
+    @ProtoNumber(113) var nextUpdateTime: Long = 0,
+    @ProtoNumber(128) var nextUpdate: LocalDate? = null,
     // RK: captured adult/EXH gallery metadata (700-range stays clear of Mihon's numbers).
     @ProtoNumber(700) var searchMetadata: BackupSearchMetadata? = null,
     // RK: the reading log, one entry per session (BackupReadingSession); field 701, beside 700.
@@ -122,7 +126,7 @@ class BackupManga(
             notes = this@BackupManga.notes,
             initialized = this@BackupManga.initialized,
             memo = this@BackupManga.memo.toBackupMemo(), // RK: Yokai writes an empty memo as zero bytes
-            nextUpdate = this@BackupManga.nextUpdate.toInstantOrNull(),
+            nextUpdate = this@BackupManga.nextUpdate ?: nextUpdateTime.toInstantOrNull()?.toLocalDate(),
             details = sourceDetails(), // RK
         )
     }

@@ -212,7 +212,6 @@ None of these is held for a decision. They sit below commits already ported from
 **Dates and clocks elsewhere**
 
 - mihon f3b8f705a: Use Kotlin's date and time APIs instead of Java's (skipped: no change in behaviour, and it clashes with the backup, restore and download index code Reikai rewrote)
-- mihon 2c2122124: Store the next expected update as a day
 
 **Sheets and back animations**
 

@@ -17,27 +17,39 @@ import kotlin.time.Instant
 class ReleaseIntervalTest {
 
     private val zone = TimeZone.UTC
-    private val window = at(1_000L)..at(2_000L)
+    private val window = LocalDate(2026, 9, 16)..LocalDate(2026, 9, 18)
 
     @Test
     fun `an unchanged list with a prediction inside the window is not predicted again`() {
-        ReleaseInterval.needsPrediction(manualFetch = false, fetchInterval = 3, at(1_500L), window) shouldBe false
+        ReleaseInterval.needsPrediction(manualFetch = false, fetchInterval = 3, LocalDate(2026, 9, 17), window) shouldBe
+            false
     }
 
     @Test
     fun `a refresh asked for by hand predicts again`() {
-        ReleaseInterval.needsPrediction(manualFetch = true, fetchInterval = 3, nextUpdate = at(1_500L), window) shouldBe
+        ReleaseInterval.needsPrediction(
+            manualFetch = true,
+            fetchInterval = 3,
+            nextUpdate = LocalDate(2026, 9, 17),
+            window,
+        ) shouldBe
             true
     }
 
     @Test
     fun `an entry never predicted is predicted`() {
-        ReleaseInterval.needsPrediction(manualFetch = false, fetchInterval = 0, at(1_500L), window) shouldBe true
+        ReleaseInterval.needsPrediction(manualFetch = false, fetchInterval = 0, LocalDate(2026, 9, 17), window) shouldBe
+            true
     }
 
     @Test
     fun `a prediction fallen behind the window is predicted again`() {
-        ReleaseInterval.needsPrediction(manualFetch = false, fetchInterval = 3, nextUpdate = at(999L), window) shouldBe
+        ReleaseInterval.needsPrediction(
+            manualFetch = false,
+            fetchInterval = 3,
+            nextUpdate = LocalDate(2026, 9, 15),
+            window,
+        ) shouldBe
             true
     }
 
@@ -89,26 +101,24 @@ class ReleaseIntervalTest {
         val lastUpdate = LocalDate.parse("2019-12-20").atStartOfDayIn(zone) + 15.hours
 
         predict(fetchInterval = -5, lastUpdate = lastUpdate) { error("unread") }
-            .nextUpdate.toLocalDateTime(zone).date shouldBe LocalDate.parse("2020-01-04")
+            .nextUpdate shouldBe LocalDate.parse("2020-01-04")
     }
 
     @Test
     fun `no window means today's`() {
         val today = LocalDate(2026, 9, 17)
 
-        ReleaseInterval.windowOrToday(null, today, zone) shouldBe ReleaseInterval.window(today, zone)
+        ReleaseInterval.windowOrToday(null, today) shouldBe ReleaseInterval.window(today)
     }
 
     @Test
     fun `a given window is kept`() {
-        ReleaseInterval.windowOrToday(window, LocalDate(2026, 9, 17), zone) shouldBe window
+        ReleaseInterval.windowOrToday(window, LocalDate(2026, 9, 17)) shouldBe window
     }
-
-    private fun at(millis: Long) = Instant.fromEpochMilliseconds(millis)
 
     private suspend fun predict(
         fetchInterval: Int = 0,
-        nextUpdate: Instant? = null,
+        nextUpdate: LocalDate? = null,
         lastUpdate: Instant? = null,
         today: LocalDate = LocalDate.parse("2020-01-01"),
         dates: suspend () -> ChapterDates,
@@ -118,7 +128,7 @@ class ReleaseIntervalTest {
         lastUpdate = lastUpdate,
         dateTime = today.atTime(10, 0),
         zone = zone,
-        window = ReleaseInterval.window(today, zone),
+        window = ReleaseInterval.window(today),
         chapterDates = dates,
     )
 

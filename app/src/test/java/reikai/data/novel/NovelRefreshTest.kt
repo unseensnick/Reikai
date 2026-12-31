@@ -12,6 +12,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
@@ -98,7 +99,11 @@ class NovelRefreshTest {
         driver.close()
     }
 
-    private suspend fun storedNovel(nextUpdate: Instant? = null, totalPages: Long = 1L, cover: String? = null): Novel {
+    private suspend fun storedNovel(
+        nextUpdate: LocalDate? = null,
+        totalPages: Long = 1L,
+        cover: String? = null,
+    ): Novel {
         val id = novels.insert(
             Novel.create().copy(
                 source = "src",
@@ -147,7 +152,7 @@ class NovelRefreshTest {
         coverCache,
         novelDownloadManager = downloadManager,
         manualFetch = manualFetch,
-        fetchWindow = Instant.fromEpochMilliseconds(1_000L)..Instant.fromEpochMilliseconds(2_000L),
+        fetchWindow = LocalDate(1970, 1, 1)..LocalDate(1970, 1, 3),
         viewedPage = viewedPage,
         updateDetails = updateDetails,
     )
@@ -542,7 +547,7 @@ class NovelRefreshTest {
             mapOf("2" to listOf(chapter("/c/2", 2.0)), "3" to listOf(chapter("/c/3", 3.0))),
         )
 
-        val _ = refresh(storedNovel(nextUpdate = Instant.fromEpochMilliseconds(1L)), source, manualFetch = true)
+        val _ = refresh(storedNovel(nextUpdate = LocalDate(1970, 1, 1)), source, manualFetch = true)
 
         novels.predictions shouldBe 1
     }
@@ -565,7 +570,7 @@ class NovelRefreshTest {
     private suspend fun daysUntilNextUpdate(novel: Novel): Int {
         val zone = TimeZoneContext.System.currentTimeZone()
         val today = Clock.System.now().toLocalDateTime(zone).date
-        return today.daysUntil(novels.getById(novel.id)!!.nextUpdate!!.toLocalDateTime(zone).date)
+        return today.daysUntil(novels.getById(novel.id)!!.nextUpdate!!)
     }
 
     private val twoPages get() = PagedSource(listOf(chapter("/c/2", 2.0)), mapOf("2" to listOf(chapter("/c/1", 1.0))))

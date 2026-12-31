@@ -21,7 +21,8 @@ private class BackupMangaTracks(
     @ProtoNumber(18) val tracking: List<BackupTracking> = emptyList(),
     @ProtoNumber(106) val lastModifiedAt: Long = 0,
     @ProtoNumber(111) val initialized: Boolean = false,
-    @ProtoNumber(113) val nextUpdate: Long = 0,
+    @ProtoNumber(113) val nextUpdateTime: Long = 0,
+    @ProtoNumber(128) val nextUpdate: String = "",
 )
 
 @Serializable
@@ -52,7 +53,7 @@ fun ProtoBuf.mangaScaleEvidence(data: ByteArray): MangaScaleEvidence =
         MangaScaleEvidence(
             trackScores = manga.tracking.map { it.syncId.toLong() to it.score.toDouble() },
             writer = BackupWriterFields(
-                nextUpdate = manga.nextUpdate != 0L,
+                nextUpdate = manga.nextUpdateTime != 0L || manga.nextUpdate.isNotEmpty(),
                 syncScaffold = manga.lastModifiedAt != 0L,
                 initialized = manga.initialized,
             ),

@@ -1,5 +1,6 @@
 package reikai.data.novel
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
@@ -24,7 +25,7 @@ suspend fun updateNovelFetchInterval(
     novel: Novel,
     chapters: suspend () -> List<NovelChapter>,
     novelRepository: NovelRepository,
-    window: ClosedRange<Instant>? = null,
+    window: ClosedRange<LocalDate>? = null,
     zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
@@ -39,12 +40,12 @@ suspend fun updateNovelFetchInterval(
 suspend fun novelFetchInterval(
     novel: Novel,
     chapters: suspend () -> List<NovelChapter>,
-    window: ClosedRange<Instant>? = null,
+    window: ClosedRange<LocalDate>? = null,
     zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
     now: LocalDateTime = Clock.System.now().toLocalDateTime(zone),
     foundRelease: Boolean = false,
 ): NovelUpdate {
-    val currentWindow = ReleaseInterval.windowOrToday(window, now.date, zone)
+    val currentWindow = ReleaseInterval.windowOrToday(window, now.date)
     val (interval, nextUpdate) = ReleaseInterval.predict(
         novel.fetchInterval,
         novel.nextUpdate,
@@ -75,7 +76,7 @@ suspend fun predictNovelFetchInterval(
     manualFetch: Boolean,
     novelChapterRepository: NovelChapterRepository,
     novelRepository: NovelRepository,
-    window: ClosedRange<Instant>? = null,
+    window: ClosedRange<LocalDate>? = null,
 ) {
     if (listChanged || ReleaseInterval.needsPrediction(manualFetch, novel.fetchInterval, novel.nextUpdate, window)) {
         updateNovelFetchInterval(
@@ -92,5 +93,5 @@ suspend fun predictNovelFetchInterval(
  * When this novel is next due, or null once it is completed: twin of `Manga.expectedNextUpdate`, pinned by
  * EntryUpdateTwinsConformanceTest.
  */
-fun Novel.expectedNextUpdate(): Instant? =
+fun Novel.expectedNextUpdate(): LocalDate? =
     nextUpdate?.takeIf { status != NovelStatusCode.COMPLETED.toLong() }

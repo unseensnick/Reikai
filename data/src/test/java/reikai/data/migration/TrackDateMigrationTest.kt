@@ -68,6 +68,21 @@ class TrackDateMigrationTest {
         texts("SELECT DISTINCT finished_on FROM $table") shouldBe listOf(null)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("manga, state_chapter_next_update", "novels, next_update")
+    fun `the next update becomes the day it was the midnight of`(table: String, column: String) = runTest {
+        val day = LocalDate(2026, 7, 14)
+        val midnight = day.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        exec(if (table == "manga") MANGA_ROW else NOVEL_ROW)
+        exec("UPDATE $table SET $column = $midnight")
+
+        DatabaseBindings.providesDatabase(driver).transaction {
+            Database.Schema.migrate(driver, BEFORE, BEFORE + 1).await()
+        }
+
+        texts("SELECT $column FROM $table") shouldBe listOf(day.toEpochDays().toString())
+    }
+
     private suspend fun exec(sql: String) {
         val _ = driver.execute(null, sql, 0).await()
     }
@@ -85,6 +100,14 @@ class TrackDateMigrationTest {
 
     private companion object {
         const val BEFORE = 96L
+        const val MANGA_ROW =
+            "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
+                "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +
+                "remote_update_strategy, state_chapter_fetch_interval, user_notes, remote_memo) " +
+                "VALUES (1, 1, 'a', 'Alpha', 0, 0, 0, 0, 0, 0, 0, 0, '', '{}')"
+        const val NOVEL_ROW =
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
+                "VALUES (1, 'src', 'a', 'Alpha', 0, 0, 0, 0)"
         val ZONES = listOf("UTC", "Europe/Berlin", "Asia/Tokyo", "America/New_York", "Asia/Kathmandu")
     }
 }

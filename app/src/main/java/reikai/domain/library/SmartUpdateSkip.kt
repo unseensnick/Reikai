@@ -3,6 +3,7 @@ package reikai.domain.library
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import reikai.data.novel.NovelStatusCode
 import reikai.domain.category.matchesCategoryFilter
 import reikai.domain.novel.model.LibraryNovel
@@ -30,14 +31,14 @@ data class SmartUpdateFacts(
     val totalChapters: Long,
     val unreadCount: Long,
     val hasStarted: Boolean,
-    val nextUpdate: Instant?,
+    val nextUpdate: LocalDate?,
 )
 
 /**
  * The first rule that skips an entry, in the order upstream's manga job checks them, or null when it is
  * fetched. Both library update jobs call this, so an upstream change to that job's `when` lands here.
  */
-fun smartUpdateSkip(facts: SmartUpdateFacts, restrictions: Set<String>, fetchWindowEnd: Instant): SmartUpdateSkip? =
+fun smartUpdateSkip(facts: SmartUpdateFacts, restrictions: Set<String>, fetchWindowEnd: LocalDate): SmartUpdateSkip? =
     when {
         facts.fetchesOnce && facts.totalChapters > 0L -> SmartUpdateSkip.NOT_ALWAYS_UPDATE
         else -> smartUpdateProgressSkip(facts, restrictions)
