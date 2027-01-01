@@ -68,6 +68,16 @@ class MergeGroupCountsConformanceTest {
         libraryFilterMatches(row, filterPrefs(bookmarked = TriState.ENABLED_IS), filterFields) shouldBe true
     }
 
+    /** Right after an app update, which empties the stitches, or a large library's filters would miss them. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("collapses")
+    fun `a group not stitched yet is started and bookmarked by any source`(collapse: GroupCountCollapse) = runTest {
+        val row = collapse.group7(stitched = null, stitchedDownloads = null)
+
+        libraryFilterMatches(row, filterPrefs(started = TriState.ENABLED_IS), filterFields) shouldBe true
+        libraryFilterMatches(row, filterPrefs(bookmarked = TriState.ENABLED_IS), filterFields) shouldBe true
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("collapses")
     fun `a stitched group searches on its read count`(collapse: GroupCountCollapse) = runTest {
@@ -237,7 +247,7 @@ class MangaGroupCountCollapse : GroupCountCollapse {
                     categories = emptyList(),
                     totalChapters = chapters,
                     readCount = chapters - unread,
-                    bookmarkCount = 0,
+                    bookmarkCount = if (id == 2L) 1 else 0,
                     latestUpload = null,
                     chapterFetchedAt = null,
                     lastRead = lastReads[id]?.let(Instant::fromEpochMilliseconds),
@@ -283,7 +293,7 @@ class NovelGroupCountCollapse : GroupCountCollapse {
                 categories = emptyList(),
                 totalChapters = chapters,
                 readCount = chapters - unread,
-                bookmarkCount = 0,
+                bookmarkCount = if (id == 2L) 1 else 0,
                 downloadCount = downloads.toLong(),
                 latestUpload = null,
                 chapterFetchedAt = null,

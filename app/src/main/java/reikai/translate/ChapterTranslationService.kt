@@ -63,7 +63,7 @@ class ChapterTranslationService(
     private val settings: EntryTranslationSettingsRepository,
     private val seriesSettings: SeriesTranslationSettings,
     private val glossary: GlossaryRepository,
-    private val chapterLanguage: ChapterLanguage,
+    private val chapterLanguage: LanguageDetector,
     private val planning: TranslationPlanning,
     private val names: ChapterNameTranslation,
     private val runs: TranslationRun,

@@ -114,6 +114,13 @@ class StatsSeriesTest {
             .started shouldBe 1
     }
 
+    /** An app update empties the stitches, and a large library takes a minute to build them again. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a merged series not stitched yet counts as started by any member`(type: ContentType) = runTest {
+        mergedSeries(type, leadRead = 0, stitch = null).started shouldBe 1
+    }
+
     /** The lead has read all of its own chapters, but the group covers one more. */
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
@@ -153,19 +160,30 @@ class StatsSeriesTest {
         mergedTitle(tracks = tracks, trackers = relaxedTrackers).trackerStartedAt shouldBe started
     }
 
+    /** The detail lists and the overview must agree: the lead lists 3 chapters, none read, and the other 4 with 3 read. */
+    @Test
+    fun `a merged series not stitched yet is listed as being read`() = runTest {
+        mergedTitle(read = 3L).readState shouldBe ReadState.READING
+        mergedTitle(read = 0L).readState shouldBe ReadState.NOT_STARTED
+    }
+
     private fun mergedManagers() =
         TestMergeManagers(mapOf(ContentType.MANGA to mapOf(1L to 9L, 2L to 9L)), mergingOn = true)
 
     /** Members 1 and 2 merged in group 9, as one [StatsTitle]. */
     private suspend fun mergedTitle(
         stitch: MergedGroupCounts? = null,
+        read: Long = 0L,
         readDuration: Map<Long, Long> = emptyMap(),
         tracks: Map<Long, List<Track>> = emptyMap(),
         trackers: Map<Long, Tracker> = this.trackers,
         source: (LibraryManga) -> StatsSource = { StatsSource(it.id.toString(), "source", "en") },
     ): StatsTitle {
         val counts = stitch?.let { mapOf(9L to it) }.orEmpty()
-        return mergedManagers().manga.statsSeries(listOf(manga(1L, totalChapters = 3), manga(2L)), counts) {
+        return mergedManagers().manga.statsSeries(
+            listOf(manga(1L, totalChapters = 3), manga(2L, totalChapters = 4, readCount = read)),
+            counts,
+        ) {
             it.id
         }.statsTitles(
             titleFields({ it.id }, { it.totalChapters }, { it.readCount }, source),
@@ -196,9 +214,9 @@ class StatsSeriesTest {
     private val relaxedTrackers = mapOf(1L to mockk<Tracker>(relaxed = true))
 
     /** Members 1 (the lead, three chapters, [leadRead] read, completed) and 2, merged in group 9. */
-    private suspend fun mergedSeries(type: ContentType, leadRead: Long, stitch: MergedGroupCounts): StatusCounts {
+    private suspend fun mergedSeries(type: ContentType, leadRead: Long, stitch: MergedGroupCounts?): StatusCounts {
         val managers = TestMergeManagers(mapOf(type to mapOf(1L to 9L, 2L to 9L)), mergingOn = true)
-        val counts = mapOf(9L to stitch)
+        val counts = stitch?.let { mapOf(9L to it) }.orEmpty()
         return when (type) {
             ContentType.MANGA -> managers.manga.statsSeries(
                 listOf(manga(1L, COMPLETED, 3, leadRead), manga(2L, COMPLETED, 4, 3)),

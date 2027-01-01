@@ -219,7 +219,7 @@ class TranslationActionsTest {
         val translator =
             ChapterTranslator(scope, storage, FakeSpellings(glossary), EchoedAnswers { null }, PaidRequests())
         val names = ChapterNameTranslation(preferences, planning(), seriesSettings, translator, storage) { null }
-        val unidentified = ChapterLanguage { null }
+        val unidentified = LanguageDetector { null }
         ChapterTranslationService(
             preferences,
             engines,

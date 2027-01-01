@@ -106,6 +106,8 @@ suspend fun NovelMergeCollapse.CollapsedNovel.toLibraryRow(
                 it.chapterFetchedAt,
                 it.novel.title,
                 it.novel.details,
+                it.readCount,
+                it.bookmarkCount,
             )
         },
         coverFallbacks = coverFallbacks.map { it.novel.asNovelCover() },

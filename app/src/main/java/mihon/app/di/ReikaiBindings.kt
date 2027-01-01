@@ -39,8 +39,8 @@ import reikai.domain.recommendation.taste.TrackerLibraryFetcher
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSource
-import reikai.translate.ChapterLanguage
 import reikai.translate.ChapterTranslationService
+import reikai.translate.LanguageDetector
 import reikai.translate.NovelQueueSubject
 import reikai.translate.QueueSubject
 import reikai.translate.Replan
@@ -81,7 +81,7 @@ object ReikaiBindings {
 
     /** A chapter's language read from its text, where the build can. */
     @Provides
-    fun providesChapterLanguage(mlKit: MlKitTranslator): ChapterLanguage = ChapterLanguage(mlKit::identify)
+    fun providesLanguageDetector(mlKit: MlKitTranslator): LanguageDetector = LanguageDetector(mlKit::identify)
 
     /** Each content type as the translation queue and actions reach it. */
     @Provides

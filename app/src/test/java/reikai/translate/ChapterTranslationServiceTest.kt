@@ -297,7 +297,7 @@ class ChapterTranslationServiceTest {
             coEvery { getMangaByIds(listOf(5L)) } returns
                 listOf(Manga.create().copy(id = 5, source = 3, url = "/m", title = "Manga"))
         }
-        val identifier = ChapterLanguage {
+        val identifier = LanguageDetector {
             identified++
             identifiedAs
         }

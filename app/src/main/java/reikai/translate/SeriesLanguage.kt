@@ -41,7 +41,7 @@ class SeriesLanguage(
     private val mangaSources: SourceManager,
     private val novelSources: NovelSourceManager,
     private val localNovelLanguages: LocalNovelLanguageRepository,
-    private val identifier: ChapterLanguage,
+    private val identifier: LanguageDetector,
 ) {
     /** [series]' language by its settings now, [text] of it identified where nothing names one. */
     suspend fun of(series: EntryId, text: String? = null): String {

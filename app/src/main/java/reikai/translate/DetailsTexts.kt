@@ -51,7 +51,7 @@ class DetailsTexts(
     private val titles: TitleTranslator,
     private val storage: TranslationStorage,
     private val languages: SeriesLanguage,
-    private val identifier: ChapterLanguage,
+    private val identifier: LanguageDetector,
     private val planning: TranslationPlanning,
 ) {
     /**

@@ -178,7 +178,7 @@ private suspend fun syncUnlocked(
     // are; a local book's chapter whose file is still there fails the refresh, as a local manga's does.
     val complete = page == null && !keepUnlisted
     val unlisted = if (complete) dbChapters.filterNot { it.url in draftUrls || it.url in conflicts } else emptyList()
-    // Even a partial walk cannot safely replace every link on previously visited pages.
+    // A new link on these pages named or numbered like a chapter now missing from them may be that chapter, moved
     val doubtful = hashSetOf<String>()
     if (walkFrom != null && !complete && draftUrls.any { it !in dbByUrl }) {
         val missing = dbChapters.filter { it.url !in draftUrls && (it.page.toLongOrNull() ?: 1L).toString() in pages }

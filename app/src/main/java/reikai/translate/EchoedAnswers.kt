@@ -10,7 +10,7 @@ import java.lang.Character.UnicodeScript
  * answer, so the line is asked again. FOSS builds identify no language and so judge by script alone.
  */
 @Inject
-class EchoedAnswers(private val language: ChapterLanguage) {
+class EchoedAnswers(private val language: LanguageDetector) {
 
     /** [source], of sound marks alone, as it reads in [to] ([SoundMarks]); null for any other, or a rewrite's own. */
     fun marksIn(source: String, from: String, to: String): String? =

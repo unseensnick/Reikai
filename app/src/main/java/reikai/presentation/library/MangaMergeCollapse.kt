@@ -90,6 +90,8 @@ object MangaMergeCollapse {
                     it.libraryManga.chapterFetchedAt,
                     it.libraryManga.manga.title,
                     it.libraryManga.manga.details,
+                    it.libraryManga.readCount,
+                    it.libraryManga.bookmarkCount,
                 )
             },
             counts = mergedCounts,

@@ -25,7 +25,7 @@ class ChapterNameTranslation(
     private val seriesSettings: SeriesTranslationSettings,
     private val translator: ChapterTranslator,
     private val storage: TranslationStorage,
-    private val language: ChapterLanguage,
+    private val language: LanguageDetector,
 ) {
     val isOn: Boolean get() = preferences.translateChapterNames().get()
 
@@ -229,7 +229,7 @@ class ChapterNameTranslation(
 }
 
 /** Whether [text] of a series in [from] is already in [to], by its script and by what its words are identified as. */
-internal suspend fun ChapterLanguage.reads(text: String, from: String, to: String): Boolean =
+internal suspend fun LanguageDetector.reads(text: String, from: String, to: String): Boolean =
     !TargetScripts.foreignTo(text, to) &&
         !TargetScripts.isWrittenIn(text, from) &&
         identify(text)?.let(::engineLanguage)?.let { sameLanguage(it, to) } == true

@@ -25,6 +25,8 @@ data class MergedRowMember<S>(
     val chapterFetchedAt: Instant?,
     val title: String,
     val details: SourceDetails,
+    val readCount: Long,
+    val bookmarkCount: Long,
 )
 
 /**
@@ -59,7 +61,7 @@ suspend fun <S> LibraryItem.stampMergedGroup(
                 latestUpload = members.newest { it.latestUpload },
                 chapterFetchedAt = members.newest { it.chapterFetchedAt },
             )
-            .withGroupCounts(counts),
+            .withGroupCounts(counts, members),
         relatedMangaIds = members.map { it.id },
         memberSources = members.map { it.query }.distinct(),
         // Raw: seriesGenres folds them, and the adult rule reads every source's exact tags.
@@ -80,5 +82,13 @@ private inline fun <S> List<MergedRowMember<S>>.newest(date: (MergedRowMember<S>
 
 // All three from one query, so the unread they imply matches the badge. Started, Bookmarked, the Total
 // chapters sort and the read/total search terms read them.
-private fun LibraryManga.withGroupCounts(counts: MergedGroupCounts?): LibraryManga =
-    counts?.let { copy(totalChapters = it.total, readCount = it.read, bookmarkCount = it.bookmarked) } ?: this
+// An app update empties every stitch, and until a group's is built again any member can hold what was read or
+// bookmarked, so the lead's own zero does not stand for the group.
+private fun LibraryManga.withGroupCounts(
+    counts: MergedGroupCounts?,
+    members: List<MergedRowMember<*>>,
+): LibraryManga = if (counts == null) {
+    copy(readCount = members.maxOf { it.readCount }, bookmarkCount = members.maxOf { it.bookmarkCount })
+} else {
+    copy(totalChapters = counts.total, readCount = counts.read, bookmarkCount = counts.bookmarked)
+}

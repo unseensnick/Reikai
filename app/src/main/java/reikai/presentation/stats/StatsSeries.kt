@@ -46,7 +46,7 @@ class StatsSeries<T>(
 
     /** Titles with a chapter read, as the library's Started filter reads them. */
     fun startedCount(facts: (T) -> SmartUpdateFacts): Int = buckets.count { bucket ->
-        stitchOf(bucket)?.let { it.read > 0 } ?: facts(bucket.members.first()).hasStarted
+        stitchOf(bucket)?.let { it.read > 0 } ?: bucket.members.any { facts(it).hasStarted }
     }
 
     /** Titles the global update reaches. Each source of a merged series is updated on its own, so the
@@ -87,8 +87,8 @@ class StatsSeries<T>(
                     seriesGenres(fields.customGenres(title), bucket.members.map(fields.genres)),
                 ),
                 categoryIds = fields.categoryIds(title),
-                totalChapters = stitch?.total ?: fields.totalChapters(title),
-                readChapters = stitch?.read ?: fields.readCount(title),
+                totalChapters = stitch?.total ?: bucket.members.maxOf(fields.totalChapters),
+                readChapters = stitch?.read ?: bucket.members.maxOf(fields.readCount),
                 trackerIds = groupTracks.map { it.trackerId },
                 meanScore = means[id(title)],
                 trackStatus = groupStatusTrack(groupTracks, trackers.keys)
@@ -102,7 +102,8 @@ class StatsSeries<T>(
         }
     }
 
-    // An unstitched group falls back to its title's own counts, as its library row does.
+    // A group not stitched yet is started by any member, as its library row is, and its chapters are at least as many
+    // as the largest member's
     private fun stitchOf(bucket: MergeBucket<T>): MergedGroupCounts? = bucket.groupId?.let(groupCounts::get)
 }
 

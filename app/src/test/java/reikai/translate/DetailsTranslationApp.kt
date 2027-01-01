@@ -108,7 +108,7 @@ internal class DetailsTranslationApp(
     private val settings = SeriesTranslationSettings(FakeEntryTranslationSettings(), folder, PassThroughTransactions)
     val spellings = FakeSpellings(glossary)
     val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
-    private val identifier = ChapterLanguage { identifiedAs(it) }
+    private val identifier = LanguageDetector { identifiedAs(it) }
     private val languages = SeriesLanguage(
         preferences,
         settings,

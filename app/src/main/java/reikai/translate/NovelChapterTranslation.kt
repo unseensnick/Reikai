@@ -92,7 +92,7 @@ sealed interface TranslationStatus {
 }
 
 /** A chapter's language read from its text, where the build can (ML Kit's language identification). */
-fun interface ChapterLanguage {
+fun interface LanguageDetector {
     /** [text]'s language as a tag, or null when it cannot tell. */
     suspend fun identify(text: String): String?
 }
