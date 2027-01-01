@@ -23,7 +23,7 @@ A fast queue can get you blocked by a site. The **Download speed** group in <nav
 * **Delay between novel chapters** applies to every novel source. It defaults to 0.5 s.
 * **Delay per source** lists your sources of both types so you can give one its own delay. Search it from the top bar, or narrow it to manga or novels with the chips. A source that declares a minimum shows **Needs at least** that much, and its delay never goes below it.
 
-Each delay is set on a slider from Off to 30 s. The wait also adjusts by itself: after a failed chapter it doubles, up to 30 seconds, and after a successful one it drops back towards your setting. At Off it never waits.
+Each delay is set on a slider from Off to 30 s. The wait also adjusts by itself: after a failed chapter it doubles, up to about 30 seconds, and after a successful one it drops back towards your setting. Each wait can run up to a quarter longer than that, so requests do not arrive at a fixed beat. At Off it never waits.
 
 ## Why did my downloads stop midway?
 Downloads stopping midway may be related to network connection issues or source problems.

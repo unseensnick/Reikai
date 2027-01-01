@@ -35,7 +35,7 @@ Merged series work the same way for manga and for light novels.
 
 ::: info When a series is merged
 An entry joins a group when you accept the prompt shown as you add it, when you merge entries yourself, or when you migrate a merged series: the series you migrate to takes the old entry's place in the group, or joins the group beside it if you keep the old one.
-The one automatic case is [restoring a backup from another app](#restoring-a-backup-from-another-app), which groups series with the same title.
+The one automatic case is [restoring a backup from another app](#restoring-a-backup-from-another-app) other than LNReader, which groups series with the same title.
 A source you remove with the heart or from the library keeps its place in the group, so adding it back puts it straight back in. **Remove from library** in Manage sources splits it out first, so it comes back on its own.
 :::
 
@@ -70,7 +70,8 @@ With it off, adding a matching series never offers to group it.
 A merged series in a TachiyomiSY or Komikku backup comes back as a merged series, with its sources in the order set there.
 Its categories, tracking, edited details and notes come with it. That app's per-source switches for updates and downloads, and its chapter sorting, do not: every source in a group checks for updates.
 
-Restoring a backup from another app, those two included, also groups the other series in its library that share a title.
+Restoring a Tachiyomi-style backup from another app, those two included, also groups the other series in its library that share a title.
+An LNReader backup is the exception: its novels come back ungrouped.
 This happens whatever **Suggest merging same-titled series** is set to.
 Titles have to match apart from upper and lower case, so two spellings of one series stay apart until you [merge them yourself](#merging-entries-yourself).
 [Split](#splitting-a-group-up) any group you did not want. A backup made in Reikai restores its groups as they were saved.
