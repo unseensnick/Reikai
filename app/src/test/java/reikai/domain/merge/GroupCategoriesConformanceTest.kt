@@ -135,6 +135,17 @@ class GroupCategoriesConformanceTest {
             side.categoriesOf(SIBLING) shouldBe setOf(X)
         }
 
+    /** As an import adding files to a series the user has: the batch's pick, or the default, is for new ones. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a bulk add of an entry already in the library leaves its categories`(type: ContentType) = runTest {
+        val side = side(type).apply { setInLibrary(OUTSIDER, true) }
+
+        side.addBack(OUTSIDER, AddPath.BULK)
+
+        side.categoriesOf(OUTSIDER) shouldBe setOf(X)
+    }
+
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("reAdds")
     fun `a member added back takes its group's categories, not the default`(type: ContentType, path: AddPath) =

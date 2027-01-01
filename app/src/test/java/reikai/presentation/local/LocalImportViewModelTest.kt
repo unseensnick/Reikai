@@ -17,6 +17,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.data.local.CombinableSeries
 import reikai.data.local.ImportFile
 import reikai.data.local.ImportGroup
 import reikai.data.local.ImportProblem
@@ -78,7 +81,9 @@ class LocalImportViewModelTest {
         return LocalImportViewModel(
             initialUris = emptyList(),
             localImport = localImport,
-            combineLocalVolumes = mockk(),
+            combineLocalVolumes = mockk {
+                coEvery { library(any()) } returns listOf(CombinableSeries(1L, "Held", "held"))
+            },
             novelAdder = novelAdder,
             mangaAdder = mangaAdder,
             appScope = appScope,
@@ -204,6 +209,25 @@ class LocalImportViewModelTest {
         model.settle()
 
         imported.filter { it.asksAboutNewerCopies } shouldBe emptyList()
+    }
+
+    /** A series already in the library keeps its categories, so asking for some would be for nothing. */
+    @ParameterizedTest
+    @CsvSource("held, false", "new, true")
+    fun `categories are asked only for a series new to the library`(joined: String, asks: Boolean) = runTest {
+        coEvery { localImport.preview(listOf(first)) } returns
+            (listOf(group("a", first).copy(existing = joined, listsUnder = joined)) to emptyList())
+        categoriesRead.complete(BatchCategories.Ask(emptyList()))
+        importing.complete(Unit)
+        val model = model()
+        model.add(listOf(first))
+        model.state.first { !it.isReading }
+
+        model.startImport()
+        val after = model.state.first { it.pickCategories != null || it.result != null }
+        model.viewModelScope.cancel()
+
+        (after.pickCategories != null) shouldBe asks
     }
 
     /** The second look at a group a share grew is what finds its newer copy, so confirming waits for it. */

@@ -210,7 +210,7 @@ class LocalImportViewModel(
         viewModelScope.launchIO {
             while (true) {
                 if (state.value.addToLibrary) {
-                    for (type in state.value.unaskedTypes) {
+                    for (type in typesToAsk(state.value)) {
                         when (val batch = batchCategories(type)) {
                             is BatchCategories.Default ->
                                 state.update { it.copy(pending = it.pending + (type to batch.categoryIds)) }
@@ -233,10 +233,18 @@ class LocalImportViewModel(
                     return@launchIO
                 }
                 // A share that landed during the waits can bring a type whose rule was never asked.
-                if (ready.addToLibrary && ready.unaskedTypes.isNotEmpty()) continue
+                if (ready.addToLibrary && typesToAsk(ready).isNotEmpty()) continue
                 runImport(ready.groups, ready.pending)
                 return@launchIO
             }
+        }
+    }
+
+    /** The types with a series new to the library: one already there keeps its categories, so none are asked for it. */
+    private suspend fun typesToAsk(state: State): List<StoredType> = state.unaskedTypes.filter { type ->
+        val (joining, new) = state.groups.filter { it.type == type }.partition { it.joins != null }
+        new.isNotEmpty() || combineLocalVolumes.library(type).mapTo(HashSet()) { it.folder }.let { inLibrary ->
+            joining.any { it.listsUnder !in inLibrary }
         }
     }
 

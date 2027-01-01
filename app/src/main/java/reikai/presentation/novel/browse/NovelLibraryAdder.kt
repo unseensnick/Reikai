@@ -229,11 +229,14 @@ class NovelLibraryAdder(
      * comes back to one. Twin of `MangaLibraryAdder.addToBatch`, which carries the why, pinned by
      * `GroupCategoriesConformanceTest`'s bulk rows.
      */
-    suspend fun addToBatch(item: NovelItem, sourceId: String, categoryIds: List<Long>): AddOutcome = finishAdd(
-        categoryIds = categoryIds,
-        favorite = { favoriteReturningId(item, sourceId) },
-        fileCategories = { id, ids -> fileAdded(id, ids) },
-    )
+    suspend fun addToBatch(item: NovelItem, sourceId: String, categoryIds: List<Long>): AddOutcome {
+        if (isInLibrary(item, sourceId)) return AddOutcome.Added
+        return finishAdd(
+            categoryIds = categoryIds,
+            favorite = { favoriteReturningId(item, sourceId) },
+            fileCategories = { id, ids -> fileAdded(id, ids) },
+        )
+    }
 
     /** Where a bulk add files its batch, decided once by the shared [batchCategories] rule. Reads only. */
     suspend fun resolveBatchCategories(): BatchCategories =
