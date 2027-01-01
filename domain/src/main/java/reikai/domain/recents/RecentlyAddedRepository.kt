@@ -8,6 +8,7 @@ import kotlin.time.Instant
  * Reikai-owned end to end rather than a patch on Mihon's manga repository. Both feeds carry the same
  * category filter as the other lanes; empty id lists mean no constraint. [after] bounds the lane the
  * way the updated lane is bounded, and [limit] caps it, because nothing bounds a library naturally.
+ * A series hidden from the library is left out, and with [seriesMerging] on so is a merged one with a hidden member.
  */
 interface RecentlyAddedRepository {
     fun subscribeManga(
@@ -15,6 +16,7 @@ interface RecentlyAddedRepository {
         limit: Long,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        seriesMerging: Boolean,
     ): Flow<List<RecentlyAddedManga>>
 
     fun subscribeNovels(
@@ -22,5 +24,6 @@ interface RecentlyAddedRepository {
         limit: Long,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        seriesMerging: Boolean,
     ): Flow<List<RecentlyAddedNovel>>
 }

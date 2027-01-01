@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.cache
 
 import android.content.Context
 import eu.kanade.domain.manga.model.hasCustomCover
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -16,6 +17,9 @@ import reikai.domain.novel.model.hasCustomCover
 import reikai.util.idleAppScope
 import tachiyomi.domain.manga.model.Manga
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
 
 /**
  * The cover cache's set, delete and custom-cover check as each content type calls them: manga through
@@ -45,6 +49,35 @@ class CoverCacheConformanceTest {
 
         cache.getCustomCoverFile(type.id).readText() shouldBe "x"
     }
+
+    /** As a picture from a cloud drive does when the connection drops. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("types")
+    fun `a picture that stops arriving leaves the custom cover already there`(type: CoverType) {
+        val cache = cache()
+        type.set(cache, "old".byteInputStream())
+
+        shouldThrow<IOException> { type.set(cache, cutShort()) }
+
+        cache.getCustomCoverFile(type.id).readText() shouldBe "old"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("types")
+    fun `a first custom cover that stops arriving leaves none`(type: CoverType) {
+        val cache = cache()
+
+        shouldThrow<IOException> { type.set(cache, cutShort()) }
+
+        cache.getCustomCoverFile(type.id).exists() shouldBe false
+    }
+
+    private fun cutShort() = SequenceInputStream(
+        "n".byteInputStream(),
+        object : InputStream() {
+            override fun read(): Int = throw IOException("connection lost")
+        },
+    )
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("types")

@@ -41,7 +41,7 @@ Recents has four modes along the top, and remembers the one you last used:
 * **Feed** is the default: one row per series, newest activity first, each saying what happened (updated, read or added). A series you have been reading shows the next chapter.
 * **History** and **Updates** are the same lists as the separate tabs, with a heading for each day.
 
-Grouped and Feed leave out series with nothing unread. Turn on **Show caught-up series** in the filter sheet to see them too. Newly added series always show.
+Grouped and Feed leave out series with nothing unread. Turn on **Show caught-up series** in the filter sheet to see them too. Newly added series always show, unless you hid them from the library.
 
 Search works in every mode. **Update library** and **Upcoming Updates** are in the overflow in the modes that show updates (**Upcoming Updates** not on the **Novels** chip), and **Clear history** in the modes that show history. Pull down to update the library in the same modes that show updates.
 

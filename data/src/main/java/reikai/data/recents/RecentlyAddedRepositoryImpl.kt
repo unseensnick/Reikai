@@ -26,6 +26,7 @@ class RecentlyAddedRepositoryImpl(
         limit: Long,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        seriesMerging: Boolean,
     ): Flow<List<RecentlyAddedManga>> =
         database.recentlyAddedViewQueries.getRecentlyAddedManga(
             after = after,
@@ -33,6 +34,7 @@ class RecentlyAddedRepositoryImpl(
             includedCategories = includedCategories,
             excludedEmpty = excludedCategories.isEmpty(),
             excludedCategories = excludedCategories,
+            seriesMerging = if (seriesMerging) 1L else 0L,
             limit = limit,
             mapper = ::mapRecentlyAddedManga,
         ).subscribeToList()
@@ -42,6 +44,7 @@ class RecentlyAddedRepositoryImpl(
         limit: Long,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        seriesMerging: Boolean,
     ): Flow<List<RecentlyAddedNovel>> =
         database.recentlyAddedViewQueries.getRecentlyAddedNovels(
             after = after,
@@ -49,6 +52,7 @@ class RecentlyAddedRepositoryImpl(
             includedCategories = includedCategories,
             excludedEmpty = excludedCategories.isEmpty(),
             excludedCategories = excludedCategories,
+            seriesMerging = if (seriesMerging) 1L else 0L,
             limit = limit,
             mapper = ::mapRecentlyAddedNovel,
         ).subscribeToList()

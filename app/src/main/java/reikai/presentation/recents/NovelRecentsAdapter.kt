@@ -145,6 +145,7 @@ class NovelRecentsAdapter(
 
     override val addedLane: Flow<RecentsLaneRows> = recentsAddedLane(
         sourcePreferences.recentsCategoryFilterFlow(surface),
+        reikaiLibraryPreferences.seriesMergingEnabled.changes(),
         recentlyAdded::subscribeNovels,
         getCustomNovelInfo.subscribeAll(),
         CustomNovelInfo::novelId,

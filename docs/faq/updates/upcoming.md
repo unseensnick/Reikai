@@ -17,6 +17,8 @@ The Upcoming Updates page does *not* consult with external trackers, publishers,
 
 What it does do is allow users of Reikai to visually plot their upcoming smart updates, as well as get a feel for when new chapters are *expected* to be released.
 
+It shows your library as the library itself does: series you hid are left out, a merged series appears once, on the day its soonest source is expected, and titles and covers changed with **Edit info** are used.
+
 ## What are Smart Updates?
 In order to reduce strain on sources and save user bandwidth, Reikai tries to estimate when chapter updates will be available, and only once that time has passed, include that series in automatic updates.
 

@@ -57,15 +57,22 @@ internal fun recentsTargetInputs(writes: Flow<Unit>, vararg reads: Preference<*>
  */
 internal fun <T, C : EntryCustomInfo> recentsAddedLane(
     categories: Flow<RecentsCategoryFilter>,
-    subscribe: (after: Instant, limit: Long, included: List<Long>, excluded: List<Long>) -> Flow<List<T>>,
+    seriesMerging: Flow<Boolean>,
+    subscribe: (
+        after: Instant,
+        limit: Long,
+        included: List<Long>,
+        excluded: List<Long>,
+        seriesMerging: Boolean,
+    ) -> Flow<List<T>>,
     customInfo: Flow<List<C>>,
     customInfoId: (C) -> Long,
     entryId: (T) -> Long,
     withCustomInfo: T.(EntryCustomInfo?) -> T,
     toItem: (T) -> RecentsItem,
-): Flow<RecentsLaneRows> = categories.flatMapLatest { filter ->
+): Flow<RecentsLaneRows> = combine(categories, seriesMerging, ::Pair).flatMapLatest { (filter, merging) ->
     combine(
-        subscribe(recentsFeedCutoff(), RECENTS_FEED_LIMIT, filter.include, filter.exclude),
+        subscribe(recentsFeedCutoff(), RECENTS_FEED_LIMIT, filter.include, filter.exclude, merging),
         customInfo,
     ) { rows, custom ->
         rows.overlayCustomInfo(custom.associateBy(customInfoId), entryId, withCustomInfo).map(toItem)

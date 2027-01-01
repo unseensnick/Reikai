@@ -14,6 +14,8 @@ import tachiyomi.domain.manga.model.Manga
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Class used to create cover cache.
@@ -96,11 +98,7 @@ class CoverCache(
      */
     @Throws(IOException::class)
     fun setCustomCoverToCache(manga: Manga, inputStream: InputStream) {
-        val file = getCustomCoverFile(manga.id)
-        file.outputStream().use {
-            inputStream.copyTo(it)
-        }
-        indexCustomCover(file) // RK: the index update novels share
+        writeCustomCover(getCustomCoverFile(manga.id), inputStream) // RK: the write novels share
     }
 
     /**
@@ -150,9 +148,18 @@ class CoverCache(
     // Keyed by entry for novels: twin of the Manga overloads above, pinned by CoverCacheConformanceTest.
     @Throws(IOException::class)
     fun setCustomCoverToCache(entryId: EntryId, inputStream: InputStream) {
-        val file = getCustomCoverFile(entryId)
-        file.outputStream().use {
-            inputStream.copyTo(it)
+        writeCustomCover(getCustomCoverFile(entryId), inputStream)
+    }
+
+    // Whole first, then over the one there: a picked picture can stop arriving, and written in place it took that cover
+    // with it. Outside the custom covers' own folder, whose every file counts as a cover.
+    private fun writeCustomCover(file: File, inputStream: InputStream) {
+        val part = File.createTempFile(file.name, ".new", cacheDir)
+        try {
+            part.outputStream().use { inputStream.copyTo(it) }
+            val _ = Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            part.delete()
         }
         indexCustomCover(file)
     }

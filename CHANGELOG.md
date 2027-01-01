@@ -158,6 +158,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A tag typed in Edit info no longer doubles one that differs only in capitals.**
 - **Searching a novel's downloaded chapters now finds a word written like a tag in plain-text chapters.** The word count counts it too.
 - **A page preview on a merged gallery's details page now opens the gallery's own chapter, as More previews does.**
+- **Changing a manga or novel's cover no longer loses the custom cover it had when the new picture fails to load.**
 - **Edit info keeps the app's theme while Settings -> Appearance -> Theme based on cover is off.**
 - **A novel genre its source lists twice now shows once.**
 - **A paged novel's page picker now keeps its loading spinner while the page you switched to is still loading.**
@@ -653,6 +654,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.** Missing local chapters and delayed saves from the reader or Read aloud can no longer bring back cleared activity.
 - **A novel's newest chapters now sit at the top of Updates, as a manga's do.** Before, a batch of new chapters listed oldest first.
 - **The library update notification no longer names an adult title that should be hidden when it joins an update already running.**
+- **Tapping a notification, or sharing a link to Reikai, now works the first time after Android closed the app in the background.**
+- **Upcoming now shows a merged series once, and uses the titles and covers you changed in Edit info.**
 - **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
 - **Home-screen update widgets now show the cover set in Edit info and redraw straight away after a cover edit or a merge.**
 - **After a long press drops a collapsed group from a selection in Updates or History, the next long press selects only the row pressed.**

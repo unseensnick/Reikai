@@ -146,10 +146,10 @@ app/src/main/java/reikai/presentation/novel/details/NovelDetailsViewModel.kt	app
 app/src/main/java/reikai/presentation/novel/details/NovelDetailsViewModel.kt	app/src/main/java/reikai/presentation/stats/StatsLibrary.kt	8fddfcbd0f4ed41e
 app/src/main/java/reikai/presentation/reader/MangaReaderProvider.kt	app/src/main/java/reikai/presentation/reader/NovelReaderProvider.kt	1139b53d570ff2ce
 app/src/main/java/reikai/presentation/reader/MangaReaderProvider.kt	app/src/main/java/reikai/presentation/reader/NovelReaderProvider.kt	eb4d7a6b94dcb39b
-app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	43d49dde0e7bf076
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	750aff36b6561528
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	84c819de927499b3
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	880892cb7cac9418
+app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	90b56b4649b38c3f
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	f15210d87539d1e3
 app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main/java/reikai/presentation/translate/EngineErrorText.kt	489852f92bd6ae4f
 app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main/java/reikai/presentation/translate/EngineErrorText.kt	b08d4a1e455c4809

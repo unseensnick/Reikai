@@ -154,6 +154,7 @@ class MangaRecentsAdapter(
     // The only lane with no model behind it: nothing rendered a newly-added feed before this surface.
     override val addedLane: Flow<RecentsLaneRows> = recentsAddedLane(
         sourcePreferences.recentsCategoryFilterFlow(surface),
+        reikaiLibraryPreferences.seriesMergingEnabled.changes(),
         recentlyAdded::subscribeManga,
         getCustomMangaInfo.subscribeAll(),
         CustomMangaInfo::mangaId,

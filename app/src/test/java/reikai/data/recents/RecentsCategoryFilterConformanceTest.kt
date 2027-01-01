@@ -8,12 +8,15 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.data.merge.MergeGroupRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.domain.category.matchesCategoryFilter
 import reikai.domain.category.orUncategorized
+import reikai.domain.library.ContentType
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.history.HistoryRepositoryImpl
@@ -68,6 +71,32 @@ class RecentsCategoryFilterConformanceTest {
         feed.ids(database, emptyList(), emptyList()) shouldContainExactlyInAnyOrder MEMBERSHIPS.keys
     }
 
+    /** Entries 1 and 2 are one merged series and only entry 1 is hidden, so the library hides both while merging is on. */
+    @ParameterizedTest
+    @CsvSource("MANGA, true, '3,4'", "MANGA, false, '2,3,4'", "NOVELS, true, '3,4'", "NOVELS, false, '2,3,4'")
+    fun `a series hidden from the library is not newly added`(type: ContentType, seriesMerging: Boolean, left: String) =
+        runTest {
+            val isManga = type == ContentType.MANGA
+            (if (isManga) Feed.MANGA_ADDED else Feed.NOVEL_ADDED).seed(driver)
+            val (hidden, id) = if (isManga) {
+                "library_hidden_manga" to "manga_id"
+            } else {
+                "library_hidden_novel" to "novel_id"
+            }
+            val _ = MergeGroupRepositoryImpl(database).merge(type, listOf(1L, 2L))
+            driver.execute(null, "INSERT INTO $hidden($id) VALUES (1)", 0).await()
+
+            val repository = RecentlyAddedRepositoryImpl(database)
+            val none = emptyList<Long>()
+            val added = if (isManga) {
+                repository.subscribeManga(AFTER, 100, none, none, seriesMerging).first().map { it.mangaId }
+            } else {
+                repository.subscribeNovels(AFTER, 100, none, none, seriesMerging).first().map { it.novelId }
+            }
+
+            added shouldContainExactlyInAnyOrder left.split(',').map(String::toLong)
+        }
+
     /**
      * Each entry is favorited at 1 with one chapter fetched and uploaded at 1000 and read once, which puts it
      * in every feed: the updates feeds need a fetch after the add, recently-added a favorite date after [AFTER].
@@ -108,12 +137,12 @@ class RecentsCategoryFilterConformanceTest {
         },
         MANGA_ADDED(isManga = true) {
             override suspend fun ids(database: Database, include: List<Long>, exclude: List<Long>) =
-                RecentlyAddedRepositoryImpl(database).subscribeManga(AFTER, 100, include, exclude)
+                RecentlyAddedRepositoryImpl(database).subscribeManga(AFTER, 100, include, exclude, true)
                     .first().map { it.mangaId }
         },
         NOVEL_ADDED(isManga = false) {
             override suspend fun ids(database: Database, include: List<Long>, exclude: List<Long>) =
-                RecentlyAddedRepositoryImpl(database).subscribeNovels(AFTER, 100, include, exclude)
+                RecentlyAddedRepositoryImpl(database).subscribeNovels(AFTER, 100, include, exclude, true)
                     .first().map { it.novelId }
         },
         ;

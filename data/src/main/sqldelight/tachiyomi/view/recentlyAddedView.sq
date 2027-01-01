@@ -14,6 +14,9 @@ SELECT
     coalesce(manga.user_favorite_at, 0) AS dateAdded
 FROM manga
 WHERE manga.user_favorite_at > :after
+-- Hidden series are left out as updatesView and getRecentUpdatesWithFilters leave them out
+AND NOT EXISTS (SELECT 1 FROM library_hidden_manga WHERE library_hidden_manga.manga_id = manga.id)
+AND (:seriesMerging = 0 OR manga.id NOT IN (SELECT manga_id FROM mergeHiddenManga))
 AND (
     :includedEmpty
     OR EXISTS (
@@ -54,6 +57,13 @@ SELECT
     coalesce(novels.favorite_at, 0) AS dateAdded
 FROM novels
 WHERE novels.favorite_at > :after
+AND NOT EXISTS (SELECT 1 FROM library_hidden_novel WHERE library_hidden_novel.novel_id = novels._id)
+AND (:seriesMerging = 0 OR NOT EXISTS (
+    SELECT 1 FROM merge_group_novel own
+    JOIN merge_group_novel member ON member.group_id = own.group_id
+    JOIN library_hidden_novel ON library_hidden_novel.novel_id = member.novel_id
+    WHERE own.novel_id = novels._id
+))
 AND (
     :includedEmpty
     OR EXISTS (

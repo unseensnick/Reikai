@@ -30,7 +30,15 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
 import mihon.domain.upcoming.interactor.GetUpcomingManga
+import reikai.data.library.hiddenWithGroups
+import reikai.domain.entry.EntryId
+import reikai.domain.entry.GetEntryCustomInfo
+import reikai.domain.entry.withCustomInfo
+import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
+import reikai.domain.manga.MangaMergeManager
+import reikai.domain.merge.onePerSeries
 import reikai.presentation.library.sortedByCategoryPref
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.util.lang.SubscriberGate
@@ -48,7 +56,12 @@ class UpcomingViewModel(
     private val getUpcomingManga: GetUpcomingManga,
     val getCategories: GetCategories,
     val upcomingPreferences: UpcomingPreferences,
-    private val reikaiLibraryPreferences: ReikaiLibraryPreferences, // RK
+    // RK -->
+    private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
+    private val libraryHidden: LibraryHiddenRepository,
+    private val mangaMergeManager: MangaMergeManager,
+    private val getEntryCustomInfo: GetEntryCustomInfo,
+    // RK <--
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -87,6 +100,7 @@ class UpcomingViewModel(
             )
         }
         .distinctUntilChanged()
+        .asInLibrary() // RK
         .map { it.toUpcomingUIModels() }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, emptyList())
@@ -111,6 +125,25 @@ class UpcomingViewModel(
             subscriberGate.whileSubscribed(5.seconds),
             State(selectedYearMonth = selectedYearMonth.value),
         )
+
+    // RK --> as the library and the Updates feed show them: no hidden series, a merged one once, on the soonest of its
+    // sources, and under its Edit info title and cover.
+    private fun Flow<List<Manga>>.asInLibrary(): Flow<List<Manga>> {
+        val shown = combine(
+            this,
+            libraryHidden.subscribe(StoredType.MANGA),
+            mangaMergeManager.membershipChanges().distinctUntilChanged(), // asked again on every entry write
+            reikaiLibraryPreferences.seriesMergingEnabled.changes(),
+        ) { manga, hidden, memberships, merging ->
+            val left = hiddenWithGroups(hidden, memberships.takeIf { merging }.orEmpty())
+            manga.filterNot { it.id in left }
+        }
+        return combine(
+            shown.onePerSeries(mangaMergeManager) { it.id },
+            getEntryCustomInfo.subscribeAll(),
+        ) { manga, customInfo -> manga.map { it.withCustomInfo(customInfo[EntryId.Manga(it.id)]) } }
+    }
+    // RK <--
 
     private fun List<Manga>.toUpcomingUIModels(): List<UpcomingUIModel> {
         var mangaCount = 0

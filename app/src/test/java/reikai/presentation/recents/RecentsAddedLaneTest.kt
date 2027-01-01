@@ -28,7 +28,13 @@ class RecentsAddedLaneTest {
 
     private data class Row(val id: Long, val title: String)
 
-    private data class Query(val after: Instant, val limit: Long, val included: List<Long>, val excluded: List<Long>)
+    private data class Query(
+        val after: Instant,
+        val limit: Long,
+        val included: List<Long>,
+        val excluded: List<Long>,
+        val merging: Boolean,
+    )
 
     private val queries = mutableListOf<Query>()
 
@@ -36,10 +42,12 @@ class RecentsAddedLaneTest {
         categories: Flow<RecentsCategoryFilter> = flowOf(RecentsCategoryFilter()),
         rows: List<Row> = listOf(Row(1, "one"), Row(2, "two")),
         custom: List<CustomMangaInfo> = emptyList(),
+        merging: Flow<Boolean> = flowOf(true),
     ) = recentsAddedLane(
         categories = categories,
-        subscribe = { after, limit, included, excluded ->
-            queries += Query(after, limit, included, excluded)
+        seriesMerging = merging,
+        subscribe = { after, limit, included, excluded, seriesMerging ->
+            queries += Query(after, limit, included, excluded, seriesMerging)
             flowOf(rows)
         },
         customInfo = flowOf(custom),
@@ -59,6 +67,14 @@ class RecentsAddedLaneTest {
     @Test
     fun `the lane says it is loading until the query answers`() = runTest {
         lane().first() shouldBe RecentsLaneRows.Loading
+    }
+
+    /** It decides whether one hidden source hides the whole merged series. */
+    @Test
+    fun `turning series merging off asks the query again`() = runTest {
+        lane(merging = flowOf(true, false)).toList()
+
+        queries.last().merging shouldBe false
     }
 
     @Test
