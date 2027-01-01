@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class ChapterVolumesTest {
 
@@ -13,6 +14,20 @@ class ChapterVolumesTest {
     @CsvSource("Vol 02, 2.0", "Volume 3, 3.0", "v4, 4.0", "Spike Series Vol. 1.epub, 1.0")
     fun `a volume name states its number`(name: String, number: Double) {
         volumeNumberIn(name) shouldBe number
+    }
+
+    /** One upload of the chapter notes it and the other does not, and both are the same chapter. */
+    @ParameterizedTest
+    @CsvSource("Chapter 45 (Season 1 End), 45", "Chapter 45 - Dawn (Season 1 Finale), 45")
+    fun `a note that a season ends states no volume`(name: String, number: Double) {
+        volumeNumberIn(name) shouldBe null
+        WrittenLabel(name).number?.toDouble() shouldBe number
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Season 2 Chapter 45 (Season 2 End)", "Season 2 Final Episode 12", "Season 2 Finale"])
+    fun `a season that heads the name is still read beside an ending`(name: String) {
+        volumeNumberIn(name) shouldBe 2.0
     }
 
     @Test

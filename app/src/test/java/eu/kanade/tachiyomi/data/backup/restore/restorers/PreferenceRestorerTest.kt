@@ -281,6 +281,52 @@ class PreferenceRestorerTest {
             }
         }
 
+    /** The hide names the link alone, and only the library says which of the two chapters has it. */
+    @Test
+    fun `a chapter hidden at a link another once had stays hidden on a new device`() = runTest {
+        MangaRestoreHarness.create().use { device ->
+            val manga = MangaPreferences(store).hiddenChapters()
+            val novel = novelPreferences.hiddenChapters()
+            val marks = ChapterCopyMarkRepositoryImpl(device.database, backgroundScope)
+            val moved = ReleaseInfo("moved", aliases = listOf("/latest"))
+            val book = BackupManga(
+                7L,
+                "book",
+                chapters = listOf(
+                    BackupChapter("/5", "Chapter 5: Rain", chapterNumber = 5f, release = moved),
+                    BackupChapter("/latest", "Chapter 6: Snow", chapterNumber = 6f, release = ReleaseInfo("now")),
+                ),
+            )
+            val text = BackupNovel(
+                "7",
+                "book",
+                chapters = listOf(
+                    BackupNovelChapter("/5", "Chapter 5: Rain", chapterNumber = 5.0, release = moved),
+                    BackupNovelChapter("/latest", "Chapter 6: Snow", chapterNumber = 6.0, release = ReleaseInfo("now")),
+                ),
+            )
+            val hides = setOf("7|/latest", "at:1|7|/latest")
+            val value = StringSetPreferenceValue(hides)
+            restoreEncoded(
+                Backup(
+                    listOf(book),
+                    backupPreferences = listOf(
+                        BackupPreference(manga.key(), value),
+                        BackupPreference(novel.key(), value),
+                    ),
+                    backupNovels = listOf(text),
+                ),
+                RestoreOptions(libraryEntries = true, categories = false, appSettings = true, sourceSettings = false),
+                mangaRestorer = mangaRestorer(device.database, copyMarks = marks),
+                novelRestorer = novelBackupRestorer(device.database, marks),
+                preferenceRestorer = preferences(ReleaseBackupStore(device.database)),
+            )
+
+            manga.get() shouldBe hides
+            novel.get() shouldBe hides
+        }
+    }
+
     @Test
     fun `settings cannot hide a new occupant or erase an existing mark at a reserved address`() = runTest {
         val pref = novelPreferences.hiddenChapters()

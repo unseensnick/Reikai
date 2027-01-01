@@ -19,6 +19,7 @@ import reikai.domain.backup.foldBackup
 import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterNumberOverrideRepository
@@ -170,6 +171,7 @@ private class Ownership(
     missing: Map<String, MissingFile>,
     removed: List<ChapterTombstone>,
     repairs: Map<String, StoredRelease>,
+    titleUrl: String,
 ) {
     val disputed = mutableSetOf<String>()
     val rejected = mutableSetOf<String>()
@@ -238,9 +240,19 @@ private class Ownership(
             // A chapter with a past of its own needs its label confirmed. It says nothing about the others.
             val odd = disputed + rows.filter { it.info.editedLabel() }.map { it.url } +
                 inputs.filter { it.info.editedLabel() }.map { it.url }
-            val strict = if (sound && odd.isEmpty()) emptyMap() else matchChapters(backup, device, false).pairs
+            val strict = if (sound &&
+                odd.isEmpty()
+            ) {
+                emptyMap()
+            } else {
+                matchChapters(backup, device, false, titleUrl).pairs
+            }
             val plain = if (sound) {
-                matchChapters(backup.filterNot { it.url in odd }, device.filterNot { it.url in odd }).pairs
+                matchChapters(
+                    backup.filterNot { it.url in odd },
+                    device.filterNot { it.url in odd },
+                    titleUrl = titleUrl,
+                ).pairs
             } else {
                 emptyMap()
             }
@@ -391,10 +403,11 @@ private fun ReleaseInfo.position(url: String, name: String, value: Double, group
 // take this path, after ruling out former addresses, reuse, competing claims and conflicting facts.
 private val generatedKey = Regex("r:[0-9a-f]{32}")
 
+// The device followed this very chapter to its new link, so the same name settles it. A number the name does not write
+// can be its place in the source's list, which shifts with every chapter added before it.
 private fun StoredRelease.verifiesRepair(input: ReleaseInput): Boolean {
-    val previous = info.position(url, name.trim().lowercase(), number, emptyList())
-    val saved = ChapterPosition(url, input.name.trim().lowercase(), input.info.sourceNumber ?: input.number)
-    return previous.matchesReceipt(saved)
+    val saved = input.name.trim()
+    return saved.isNotEmpty() && name.trim().equals(saved, ignoreCase = true)
 }
 
 private fun StoredRelease.position() = info.position(url, name, number, groups)
@@ -440,10 +453,14 @@ private fun ChapterPosition.rivals(other: ChapterPosition): Boolean {
 
 private fun ReleaseInfo.differentKey(local: String?) = !local.isNullOrEmpty() && key.isNotEmpty() && key != local
 
-private fun ReleaseInfo.contradicts(other: ReleaseInfo) =
-    (volume != null && other.volume != null && volume != other.volume) ||
-        (number != null && other.number != null && number != other.number) ||
+private fun ReleaseInfo.contradicts(other: ReleaseInfo): Boolean {
+    // As matching reads them, so "01" beside "1" is no contradiction
+    val own = ChapterIdentity("", -1.0, ChapterMatch(number, volume))
+    val theirs = ChapterIdentity("", -1.0, ChapterMatch(other.number, other.volume))
+    return (own.volume != null && theirs.volume != null && own.volume != theirs.volume) ||
+        (number != null && other.number != null && own.exact != theirs.exact) ||
         otherLanguage(language, other.language)
+}
 
 // A refresh may name the region a backup did not, or the other way round
 private fun otherLanguage(a: String?, b: String?): Boolean {
@@ -461,6 +478,8 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     insertRetained: suspend (Int, Long) -> Long,
     removed: List<ChapterTombstone> = emptyList(),
     chapterLinks: (Map<String, String>) -> Unit = {},
+    // The series' own address, which a relative chapter link is read against
+    titleUrl: String = "",
     restoreActive: suspend (ReleaseSelection) -> T,
 ): T = database.transactionWithResult {
     val queries = database.release_referenceQueries
@@ -531,7 +550,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     } else {
         emptyMap()
     }
-    val ownership = Ownership(stored, inputs, foreign, activity, missing, removed, repairs)
+    val ownership = Ownership(stored, inputs, foreign, activity, missing, removed, repairs, titleUrl)
     val retainedIds = ownership.matches.filter { it.retained && it.device == null }.associate {
         it.index to insertRetained(it.index, checkNotNull(it.input.info.unavailableAt))
     }

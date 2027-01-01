@@ -170,6 +170,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The warning beside a chapter whose number may be wrong is easier to tap without opening the chapter.**
 - **The More info link on a gallery's details page is now easier to tap, and TalkBack announces it as a button.**
 - **TalkBack now says which page a paged novel's page picker is showing.**
+- **A chapter number you corrected on an adult gallery now stays when the gallery gets a new version.**
 
 ### Merged series
 

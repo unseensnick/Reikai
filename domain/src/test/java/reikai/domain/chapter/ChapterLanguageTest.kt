@@ -27,6 +27,17 @@ class ChapterLanguageTest {
         source.resolve(translated) shouldBe translated
     }
 
+    /** Extensions can label one chapter "all", which then matched no chapter of any language. */
+    @Test
+    fun `a chapter labelled with no one language fits any`() {
+        val labels = listOf("all", "und", "jp").map {
+            ChapterPosition("/a", "Chapter 1", 1.0, match = ChapterMatch(language = it))
+        }
+        val japanese = ChapterPosition("/b", "Chapter 1", 1.0, match = ChapterMatch(language = "ja"))
+
+        labels.map { it.sameInstallment(japanese) } shouldBe listOf(true, true, true)
+    }
+
     @Test
     fun `both names for Japanese are one language`() {
         ChapterLanguage("jp").code shouldBe ChapterLanguage("ja").code

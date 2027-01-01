@@ -229,7 +229,8 @@ class ReleaseLedger(private val db: Database) {
                     continue
                 }
                 val expected = move.binding(false)
-                if (expected.copy(since = row.since).matches(row) && expected.displaced == null) {
+                // By the release, as a later title is no other chapter; what the source lists there is checked after
+                if (expected.copy(since = row.since).isFor(row) && expected.displaced == null) {
                     put(row.id, move.old_address)
                 }
             }
@@ -362,7 +363,14 @@ class ReleaseLedger(private val db: Database) {
         }
     }
 
-    private suspend fun address(type: StoredType, row: ReleaseRow, url: String, at: Long?) {
+    private suspend fun address(
+        type: StoredType,
+        row: ReleaseRow,
+        url: String,
+        at: Long?,
+        keepsNumber: Boolean = false,
+        keepsMark: Boolean = false,
+    ) {
         // A pre-upgrade mark belongs to the original release even if its URL is recycled.
         // Capture it while the row is still active. Never restamp an existing decision.
         if (at != null && row.marked != null && edits(type, row).none { it.first == "copy" }) {
@@ -383,7 +391,7 @@ class ReleaseLedger(private val db: Database) {
             }
         }
         if (at == null && row.since != null && (row.decisions > 0L || row.savedSourceNumber != null)) {
-            projectEdits(type, row, url)
+            projectEdits(type, row, url, keepsNumber, keepsMark)
         }
     }
 
@@ -393,13 +401,22 @@ class ReleaseLedger(private val db: Database) {
     }.awaitAsList()
 
     // A correction can predate edit revisions. Its original number still belongs to this release.
-    private suspend fun projectEdits(type: StoredType, row: ReleaseRow, url: String) {
+    // [keepsNumber] is for a correction made at [url] itself, which one cleared on this release must not take along,
+    // and [keepsMark] for a copy mark made there.
+    private suspend fun projectEdits(
+        type: StoredType,
+        row: ReleaseRow,
+        url: String,
+        keepsNumber: Boolean,
+        keepsMark: Boolean,
+    ) {
         val manga = type == StoredType.MANGA
         val edits = edits(type, row)
         val source = row.savedSourceNumber
         val reset = edits.any { (field, cleared) -> field == "number" && cleared != 0L }
         with(db.chapter_number_overrideQueries) {
             when {
+                reset && keepsNumber -> Unit
                 reset && manga -> deleteManga(row.owner, url)
                 reset -> deleteNovel(row.owner, url)
                 source == null -> Unit
@@ -407,6 +424,7 @@ class ReleaseLedger(private val db: Database) {
                 else -> upsertNovel(row.owner, url, row.number, source)
             }
         }
+        if (keepsMark) return
         val (_, cleared, value) = edits.singleOrNull { it.first == "copy" } ?: return
         with(db.chapter_copy_markQueries) {
             when {
@@ -561,7 +579,14 @@ class ReleaseLedger(private val db: Database) {
             }
             moveEdits(type, row, next, before)
         }
-        address(type, row, next, null)
+        address(
+            type,
+            row,
+            next,
+            null,
+            keepsNumber = shadow?.correction != null,
+            keepsMark = shadow?.marked != null,
+        )
         if (order != null) {
             val changed = when (type) {
                 StoredType.MANGA -> queries.moveMangaOrder(order, row.id, row.owner)
@@ -609,7 +634,12 @@ class ReleaseLedger(private val db: Database) {
                 val _ = queries.rejectReturn(record.recovery_id, prior.sequence, row.url)
             }
         }
-        address(type, row, record.old_address, since)
+        // A mark or correction made at the link the undo leaves belongs to the chapter there
+        val own = row.copy(
+            marked = row.marked.takeUnless { state.targetMarked },
+            correction = row.correction.takeUnless { state.targetCorrected },
+        )
+        address(type, own, record.old_address, since)
         if (state.since == null && row.url != record.old_address) {
             when (type) {
                 StoredType.MANGA -> references.putMangaAlias(row.id, row.url)

@@ -138,7 +138,8 @@ class WrittenLabel(name: String) {
             // A local folder can prefix a bare chapter file, as in "Vol. 1 - 004".
             // Its separator is not the start of a range, but the file itself can be one.
             val chapter = when {
-                namedVolume != null -> ChapterRecognition.volume.replace(lower, " ")
+                namedVolume != null || ChapterRecognition.volume.containsMatchIn(lower) ->
+                    ChapterRecognition.volume.replace(lower, " ")
                 volume != null -> leadingNumber.replaceFirst(lower, "")
                 else -> lower
             }
@@ -206,7 +207,7 @@ class WrittenLabel(name: String) {
 /** Constraints are resolved before selecting a visible copy. An unknown must never bridge two known values. */
 class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch) {
     val volume: String?
-    val language = match.language?.trim()?.lowercase()?.replace('_', '-')?.takeIf { it.isNotEmpty() }
+    val language = ChapterLanguage(match.language).code
     val extra: Boolean
     val exact: String?
     internal val shape: String?

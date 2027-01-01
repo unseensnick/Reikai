@@ -1489,7 +1489,8 @@ class ReaderViewModel(
             // must not reach the trackers or line the download up for removal
             val stored = updateChapter.await(
                 ChapterUpdate(readerChapter.chapter.id) {
-                    this.read = read
+                    // Only ever set: an unread chapter paged back to its start is no decision to mark it unread
+                    this.read = true.takeIf { read }
                     lastPageRead = pageIndex
                     // RK: the reader is the only thing that ever knows this, so it is written on every
                     // save rather than once, which is also what re-heals a total left stale by a source

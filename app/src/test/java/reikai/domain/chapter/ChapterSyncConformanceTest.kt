@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
 import reikai.data.chapter.ChapterFiles
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.DownloadReleases
@@ -1282,6 +1283,28 @@ class ChapterSyncConformanceTest {
         returned.read shouldBe true
     }
 
+    /** The refresh that lists it again compares the names itself, and only the chapter's own past is asked here. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a former link still takes back a chapter retitled since it moved`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, "Team", "Chapter 1: Dawn")
+        val other = Listed("/other", 3.0)
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        val moved = old.copy(url = "/b")
+        val _ = h.sync(moved, other)
+        val retitled = moved.copy(name = "Chapter 1: Dawn (fixed)")
+        val _ = h.sync(retitled, other)
+        val _ = h.sync(other)
+        val _ = RecoveryHarness(type).sync(retitled.copy(url = old.url), other)
+        val returned = h.rows().single { it.url == old.url && it.since == null }
+        returned.id shouldBe id
+        returned.read shouldBe true
+    }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a later volume returns after a gap while the earlier volume remains unavailable`(type: Type) = runTest {
@@ -2378,6 +2401,85 @@ class ChapterSyncConformanceTest {
         val item = h.inspect(h.row(old.url))
         h.review.link(item, item.candidates.single())
         type.isRead(database, next.url) shouldBe true
+    }
+
+    /** Both were made on the chapter at the new link, which takes them back with its place. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `undoing a link by hand leaves the replacement's mark and number with it`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val next = old.copy(url = "/read/chapter-five")
+        val _ = h.sync(old)
+        h.storageAvailable = false
+        val _ = h.sync(next)
+        h.storageAvailable = true
+        ChapterNumberOverrideRepositoryImpl(database).set(type.contentType, OWNER, next.url, 50.0)
+        val _ = when (type) {
+            Type.MANGA -> database.chapter_copy_markQueries.upsertManga(OWNER, next.url, null)
+            Type.NOVEL -> database.chapter_copy_markQueries.upsertNovel(OWNER, next.url, null)
+        }
+        val item = h.inspect(h.row(old.url))
+        h.review.link(item, item.candidates.single())
+
+        h.review.undo(h.review.moves().first().first())
+
+        val (kept, live) = h.rows().partition { it.since != null }
+        kept.single().url shouldBe old.url
+        kept.single().marked shouldBe null
+        kept.single().savedSourceNumber shouldBe null
+        live.single().marked shouldBe next.url
+        live.single().correction shouldBe 50.0
+    }
+
+    /** Cleared long ago on the old chapter, it says nothing about the number given to its replacement. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `linking a chapter whose number was put back keeps the number given to its replacement`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val numbers = ChapterNumberOverrideRepositoryImpl(database)
+        val old = Listed("/old/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val next = old.copy(url = "/read/chapter-five")
+        val _ = h.sync(old)
+        numbers.set(type.contentType, OWNER, old.url, 9.0)
+        numbers.clear(type.contentType, OWNER, old.url)
+        h.storageAvailable = false
+        val _ = h.sync(next)
+        h.storageAvailable = true
+        numbers.set(type.contentType, OWNER, next.url, 50.0)
+        val item = h.inspect(h.row(old.url))
+
+        h.review.link(item, item.candidates.single())
+
+        h.rows().single { it.since == null }.correction shouldBe 50.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `linking a chapter whose copy mark was cleared keeps the mark given to its replacement`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val marks = ChapterCopyMarkRepositoryImpl(database, backgroundScope)
+        val old = Listed("/old/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val next = old.copy(url = "/read/chapter-five")
+        suspend fun mark(url: String) = when (type) {
+            Type.MANGA -> database.chapter_copy_markQueries.upsertManga(OWNER, url, null)
+            Type.NOVEL -> database.chapter_copy_markQueries.upsertNovel(OWNER, url, null)
+        }
+        val _ = h.sync(old)
+        val _ = mark(old.url)
+        marks.clear(type.contentType, OWNER, listOf(old.url))
+        h.storageAvailable = false
+        val _ = h.sync(next)
+        h.storageAvailable = true
+        val _ = mark(next.url)
+        val item = h.inspect(h.row(old.url))
+
+        h.review.link(item, item.candidates.single())
+
+        h.rows().single { it.since == null }.marked shouldBe next.url
     }
 
     @ParameterizedTest

@@ -190,6 +190,7 @@ class NovelRestorer(
                 reportConflicts,
                 removed = backupNovel.chapterTombstones.map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },
                 chapterLinks = { chapterLinks(restored.source, it) },
+                titleUrl = restored.url,
                 insertRetained = { index, at -> releases.retainNovel(decoded[index], at) },
             ) { selection ->
                 val numbers = selection.returningNumbers(StoredType.NOVELS, novelId, chapterNumberOverrides)

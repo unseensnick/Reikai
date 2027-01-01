@@ -75,7 +75,7 @@ class IncomingHiddenMarks {
                 val owner = chapter.release?.takeIf { it.unavailableAt != null }?.key
                 addresses.add(source, chapter.url, owner)
             }
-            chapter.release?.aliases?.forEach { addresses.add(source, it) }
+            chapter.release?.aliases?.forEach { addresses.add(source, it, former = true) }
         }
         for (chapter in row.chapters) reserve(chapter, separate = false)
         for (chapter in row.separate) reserve(chapter, separate = true)
@@ -108,22 +108,32 @@ class IncomingHiddenMarks {
         }
     }
 
-    /** Where each hidden chapter the file ties to one link is here, when that is another link for any of them. */
+    /**
+     * Where each hidden chapter the file ties to one link is here. A link the settings could restore themselves
+     * counts only when the chapter has another here, and one another chapter once had always counts.
+     */
     internal fun moves(type: StoredType): Map<String, Set<String>> {
         val disputed = reserved(type) ?: return emptyMap()
-        return places.getValue(type).filter { (from, to) -> from !in disputed && to.any { it != from } }
+        val former = byType.getValue(type).former
+        return places.getValue(type).filter { (from, to) ->
+            from in former || (from !in disputed && to.any { it != from })
+        }
     }
 
     private class Addresses {
         var keys: MutableSet<String>? = hashSetOf()
         val retained = mutableMapOf<String, String>()
 
+        /** Disputed only because another chapter once had them, so a hide there is the chapter listed at it. */
+        val former = hashSetOf<String>()
+
         // Room for about 100,000 links, since a source that moves its site leaves one behind for every chapter
         private var remaining = 16 * 1024 * 1024
 
-        fun add(source: String, url: String, owner: String? = null, history: Boolean = false) {
+        fun add(source: String, url: String, owner: String? = null, history: Boolean = false, former: Boolean = false) {
             val current = keys ?: return
             val address = hiddenChapterKey(source, url)
+            if (!former) this.former -= address
             if (address in current) {
                 if (!history || retained[address] != owner) retained.remove(address)
                 return
@@ -133,8 +143,10 @@ class IncomingHiddenMarks {
             if (cost > remaining) {
                 keys = null
                 retained.clear()
+                this.former.clear()
             } else {
                 current += address
+                if (former) this.former += address
                 if (!history && !owner.isNullOrBlank()) retained[address] = owner
                 remaining -= cost
             }

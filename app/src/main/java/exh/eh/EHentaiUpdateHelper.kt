@@ -273,7 +273,8 @@ internal fun getChapterList(
                                 lastPageRead = chapter.lastPageRead.takeUnless { row.lastPageRead == it }
                             },
                         )
-                        if (row.name != name || row.chapterNumber != chapterNumber || row.sourceOrder != sourceOrder) {
+                        val number = if (row.match.corrected) row.chapterNumber else chapterNumber
+                        if (row.name != name || row.chapterNumber != number || row.sourceOrder != sourceOrder) {
                             renames.add(
                                 ChapterRemoteUpdate(
                                     id = chapter.id,
@@ -281,7 +282,7 @@ internal fun getChapterList(
                                     // The gallery id, part of the download folder's name.
                                     scanlator = row.scanlator,
                                     scanlators = row.scanlators,
-                                    chapterNumber = chapterNumber,
+                                    chapterNumber = number,
                                     dateUpload = row.dateUpload,
                                     sourceOrder = sourceOrder,
                                     memo = row.memo,

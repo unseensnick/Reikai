@@ -67,7 +67,9 @@ internal fun <T> trackedEdition(
                 if (match(target).coverage != match(chapter).coverage) continue
                 val from = ChapterIdentity(name(chapter), number(chapter), match(chapter))
                 val to = ChapterIdentity(name(target), number(target), match(target))
-                if (from.language != to.language || from.volume != to.volume) continue
+                if (from.language != to.language) continue
+                // One source naming the volume the other leaves out is no difference
+                if (from.volume != null && to.volume != null && from.volume != to.volume) continue
                 complete.add(id(target))
                 complete.add(id(chapter))
             }

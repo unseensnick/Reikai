@@ -110,6 +110,7 @@ class RestoreRepositoryImpl(
             entry.reportConflicts,
             removed = entry.chapterTombstones,
             chapterLinks = entry.chapterLinks,
+            titleUrl = manga.url,
             insertRetained = { index, at ->
                 with(entry.chapters[index]) {
                     database.chapterQueries.restoreRetained(

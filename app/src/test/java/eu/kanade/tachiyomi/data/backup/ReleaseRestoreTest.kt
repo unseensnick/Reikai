@@ -1126,6 +1126,46 @@ class ReleaseRestoreTest {
             conflicts shouldBe 0
         }
 
+    /** The source counts by place, and lists more chapters now than when the backup was made. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a pre-key backup follows a repair past a shifted list position`(type: StoredType) = checkRestore(type) {
+        restore(listOf(Row(ReleaseInfo("release"), name = "Nightfall", number = 25.0)))
+        val ledger = ReleaseLedger(device.database)
+        val _ = ledger.link(type, ledger.rows(type, 1L).single(), "now", null, "repair", 200, false, false, null)
+
+        restore(listOf(Row(null, true, name = "Nightfall", number = 24.0)))
+
+        state("now").read shouldBe true
+        conflicts shouldBe 0
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `one volume spelled two ways is no contradiction`(type: StoredType) = checkRestore(type) {
+        restore(listOf(Row(ReleaseInfo("release", volume = "1", number = "5"), name = "Chapter 5", number = 5.0)))
+
+        restore(
+            listOf(Row(ReleaseInfo("release", volume = "01", number = "05"), true, name = "Chapter 5", number = 5.0)),
+        )
+
+        state().read shouldBe true
+        conflicts shouldBe 0
+    }
+
+    /** One device kept whole links and the other links within the site, which reads as two sites without its address. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a whole link and one within the site pair by the series' own address`(type: StoredType) = checkRestore(type) {
+        val series = "https://reader.test/book"
+        val whole = Row(null, url = "https://reader.test/read/1", name = "Chapter 1: Dawn", number = 1.0)
+        restore(listOf(whole), owner = series)
+
+        restore(listOf(whole.copy(url = "/c/1", read = true)), owner = series)
+
+        state(whole.url).read shouldBe true
+    }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a credit and caption change at a stable link preserve progress`(type: StoredType) =

@@ -60,7 +60,8 @@ fun previewChapterLinks(before: List<ChapterPosition>, after: List<ChapterPositi
     val old = before.groupingBy { it.written }.eachCount()
     val new = after.groupingBy { it.written }.eachCount()
     return matchChapters(before, after, true, titleUrl) { a, b ->
-        compatibleReleaseNames(a.name, b.name, false) || (old[a.written] == 1 && new[b.written] == 1)
+        compatibleReleaseNames(a.name, b.name, false) ||
+            (old[a.written] == 1 && new[b.written] == 1 && a.identity.extra == b.identity.extra)
     }
 }
 
@@ -121,7 +122,9 @@ private fun matchChapters(
     }
     fun numbered(a: ChapterPosition, b: ChapterPosition) =
         valid(a, b) && compatibleReleaseNames(a.name, b.name, false)
-    pair({ it.name.takeIf(String::isNotBlank) }, ::valid)
+    // A "Prologue" the source still lists may belong to another book, and nothing in the name tells which one moved.
+    val listedTitles = pairs.keys.mapNotNullTo(hashSetOf()) { row -> row.name.takeIf { row.written == null } }
+    pair({ it.name.takeIf(String::isNotBlank) }) { a, b -> valid(a, b) && a.name !in listedTitles }
     pair({ row -> row.written?.let { it to row.groups } }, ::numbered)
     pair({ it.written }) { a, b -> valid(a, b) && acceptsTitle(a, b) }
 
@@ -152,8 +155,10 @@ private fun matchChapters(
     val byName = gone.groupBy { it.name }
     for (b in fresh) {
         val group = byNumber[b.written].orEmpty()
+
+        // One already followed to its new link is not missing, so this number is its own chapter
         fun possible(a: ChapterPosition) =
-            (
+            a !in pairs && (
                 !isRecognizedChapterNumber(a.number) || !isRecognizedChapterNumber(b.number) ||
                     sameSourceNumber(a.number, b.number)
                 ) &&
@@ -163,7 +168,10 @@ private fun matchChapters(
         ) {
             uncertain += b.url
         }
-        if (b.written != null && group.size in 2..MAX_VARIANTS && group.all {
+        // One chapter split between several uploads is as sure as several, unless the path went to other chapters
+        val isSplit = group.size == 1 && incoming[b.written].orEmpty().count { it.name == b.name } > 1 &&
+            paths(group.single(), b) !in conflicting
+        if (b.written != null && (isSplit || group.size in 2..MAX_VARIANTS) && group.all {
                 it !in pairs && it.name == b.name && valid(it, b) && it.address().site == b.address().site
             }
         ) {

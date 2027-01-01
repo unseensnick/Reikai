@@ -13,7 +13,7 @@ import kotlin.time.Instant
 @Serializable
 class BackupNovelChapter(
     @ProtoNumber(1) var url: String,
-    @ProtoNumber(2) var name: String,
+    @ProtoNumber(2) override var name: String,
     @ProtoNumber(3) var read: Boolean = false,
     @ProtoNumber(4) var bookmark: Boolean = false,
     // lastTextProgress: hundredths scroll percent (the novel reader's resume point).

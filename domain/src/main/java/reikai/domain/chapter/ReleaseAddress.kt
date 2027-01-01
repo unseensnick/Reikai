@@ -35,7 +35,8 @@ open class ChapterPosition(
     internal val season = seasonLabel.find(name)?.groupValues?.get(1)?.toIntOrNull()
 }
 
-private val seasonLabel = Regex("""(?i)\b(?:season|s)[ ._-]*(\d+)\b""")
+// Never after an apostrophe, where the "s" ends a word ("Devil's 3")
+private val seasonLabel = Regex("""(?i)(?<!['’])\b(?:season|s)[ ._-]*(\d+)\b""")
 
 fun ChapterPosition.sameInstallment(other: ChapterPosition): Boolean {
     val a = identity

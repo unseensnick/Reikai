@@ -77,6 +77,23 @@ class MangaStoredReadStateTest {
         } shouldBe true
     }
 
+    /** Kept as a decision, it would stop a server or a migration from marking the chapter read later. */
+    @Test
+    fun `paging an unread chapter back to its start is no mark as unread`() = runTest {
+        opened(chapterId = 50L, slots = -1) { harness, model ->
+            val five = model.state.value.viewerChapters!!.currChapter
+            harness.settle(model) {
+                model.onPageSelected(loadedPages(five, 10)[3])
+                model.flushProgress()
+            }
+            harness.settle(model) {
+                model.onPageSelected(loadedPages(five, 10)[0])
+                model.flushProgress()
+            }
+            harness.stored(50L).let { it.lastPageRead to it.match.explicitUnread }
+        } shouldBe (0 to false)
+    }
+
     @Test
     fun `finishing the next chapter retires one marked read outside the reader`() = runTest {
         val queued = mutableSetOf<Long>()

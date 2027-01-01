@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.manga.MangaMergeManager
@@ -84,6 +85,14 @@ class EHentaiUpdateHelperTest {
     @DisplayName("a chapter already named for its version is not renamed")
     fun matchingVersionIsNotRenamed() {
         changesFor(stored).renames shouldBe emptyList()
+    }
+
+    /** The correction stays stored, so writing over it showed one number and kept another. */
+    @Test
+    fun `a version whose number was corrected by hand keeps it`() {
+        val corrected = stored.copy(name = "Gallery", chapterNumber = 3.0, match = ChapterMatch(corrected = true))
+
+        changesFor(corrected).renames.single().chapterNumber shouldBe 3.0
     }
 
     @Test

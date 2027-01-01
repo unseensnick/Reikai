@@ -3,6 +3,7 @@ package reikai.domain.chapter
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 /** Which chapters keep their owner when a source changes its links and leaves the names alone. */
@@ -60,5 +61,83 @@ class ChapterPairingTest {
         val after = names.mapIndexed { i, it -> row("/new/c/${i + 1}", it, i + 1) }
 
         moved(before, after) shouldBe 30
+    }
+
+    /** A site that starts crediting its groups replaces the one upload you read with one per group. */
+    @Test
+    fun `a chapter replaced by two uploads is a copy of both`() {
+        val before = listOf(row("/a/1", "Chapter 1", 1), row("/a/2", "Chapter 2", 2))
+        val after = listOf(before[0], row("/b/2-x", "Chapter 2", 2), row("/b/2-y", "Chapter 2", 2))
+
+        val pairing = matchChapters(before, after)
+
+        pairing.copies.mapKeys { it.key.url }.mapValues { (_, old) -> old.map { it.url } } shouldBe
+            mapOf("/b/2-x" to listOf("/a/2"), "/b/2-y" to listOf("/a/2"))
+    }
+
+    /** The other chapters share only numbers, so this is a new season that also opens with "Prologue". */
+    @Test
+    fun `two uploads at a path given to other chapters are no copies`() {
+        val before = listOf(row("/a/1", "Chapter 1: Prologue", 1), row("/a/2", "Chapter 2: Return", 2))
+        val after = listOf(
+            row("/b/1-x", "Chapter 1: Prologue", 1),
+            row("/b/1-y", "Chapter 1: Prologue", 1),
+            row("/b/2", "Chapter 2: Winter", 2),
+        )
+
+        matchChapters(before, after).copies shouldBe emptyMap()
+    }
+
+    /** Book two's own, still listed, shows the name belongs to more than one chapter. */
+    @Test
+    fun `a prologue another book still lists does not move to a new one`() {
+        val one = row("/book-a/prologue", "Prologue", -1)
+        val two = row("/book-b/prologue", "Prologue", -1)
+        val three = row("/book-c/prologue", "Prologue", -1)
+
+        matchChapters(listOf(one, two), listOf(two, three)).pairs.keys.map { it.url } shouldBe listOf(two.url)
+    }
+
+    @Test
+    fun `a prologue listed once still moves with its link`() {
+        val before = listOf(row("/a/prologue", "Prologue", -1), row("/a/1", "Chapter 1", 1))
+        val after = listOf(row("/b/prologue", "Prologue", -1), before[1])
+
+        matchChapters(before, after).pairs.size shouldBe 2
+    }
+
+    /** The bulk Link list starts ticked, so a bonus chapter must not stand in for the chapter of its number. */
+    @Test
+    fun `a bonus chapter is not offered for the chapter of the same number`() {
+        val before = listOf(row("/a/5", "Chapter 5 - Dawn", 5))
+        val bonus = listOf(row("/b/5", "Chapter 5 Extra", 5))
+        val retitled = listOf(row("/b/5", "Chapter 5 - Aurora", 5))
+
+        listOf(bonus, retitled).map { previewChapterLinks(before, it, "").pairs.size } shouldBe listOf(0, 1)
+    }
+
+    /** Chapter 2 went on to its new link, so the second 2 listed with it is a chapter of its own. */
+    @Test
+    fun `a number whose chapter was followed to its new link is announced`() {
+        val before = listOf(row("/a/1", "Chapter 1 - Dawn", 1), row("/a/2", "Chapter 2 - Dusk", 2))
+        val after = listOf(
+            row("/b/1", "Chapter 1 - Dawn", 1),
+            row("/b/2", "Chapter 2 - Dusk", 2),
+            row("/b/2b", "Chapter 2 - Night", 2),
+        )
+
+        val pairing = matchChapters(before, after)
+
+        pairing.pairs.size shouldBe 2
+        pairing.uncertain.contains("/b/2b") shouldBe false
+    }
+
+    @ParameterizedTest
+    @CsvSource("Devil's 3, false", "Devil’s 3, false", "S3 Ch.1, true", "S 3 Ch.1, true", "Season 3 Ch.1, true")
+    fun `an s that ends a word names no season`(name: String, refuses: Boolean) {
+        val season = ChapterPosition("/a", name, 1.0)
+        val other = ChapterPosition("/b", "Season 1 " + name.substringAfter("Ch.", ""), 1.0)
+
+        (season.season != null && other.season != null && season.season != other.season) shouldBe refuses
     }
 }
