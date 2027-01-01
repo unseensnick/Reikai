@@ -8,7 +8,7 @@ Keep reading progress, history and downloads safe when sources change. Show conf
 
 A number can repeat across volumes, lose a suffix or represent list position. The old refresh could give a different release a bookmark and then delete the original's history. Rebuild the matching core around the existing reader, source ranking and storage. Series membership and merge suggestions stay out of scope.
 
-**Resume at step 8, validate before release.** The rework is merged into the local `feat/0.6.0` (`aa36bf380d`). Published nightlies include migrations through 89, so keep that chain intact. The unpublished steps run from 90 to 96. Ask before adding another migration.
+**Resume at step 8, validate before release.** The rework is merged into the local `feat/0.6.0`, and its audit's findings are fixed or settled. What is left is under **Before release** in step 8: split chapters against a signed-in tracker, and a real SD card. Published nightlies include migrations through 89, so keep that chain intact. The unpublished steps run from 90 to 99. Ask before adding another migration.
 
 ## Approach
 
