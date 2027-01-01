@@ -95,6 +95,7 @@ The layout, by subject:
 - **The novel merge manager and its tracker propagator form a cycle.** `ReikaiBindings` supplies the propagator as `() -> PropagateNovelTrackerLinks`, cutting it at one edge.
 - **A launch on the app scope whose failure is expected passes its own handler.** Otherwise a network failure crashes a debug build; `AutoBindOnAdd` and `PushNovelUnread` launch with a log-only `CoroutineExceptionHandler`, which replaces the scope's for that child.
 - **The checker sees what the compiler does not.** `di-interop-check.ps1` fails on an Injekt read the registrar does not bind, an unscoped or unread binding, an Injekt registration, and a ViewModel or migration left out of its multibinding; it runs from the `pre-commit` hook and CI.
+- **An intent counts as handled only once acted on** (`LaunchIntent`, `MainActivity.HandleIntents`). Android hands a restored activity the intent that reopened it before anything composes, and a rotation can come while a file's provider is still asked, so the activity keeps the newest one as its own until then. Later ones wait for onboarding to finish, which they would otherwise replace.
 - **Nothing starts the main screen by `MainActivity`'s name.** That name is the launcher entry of a release build's own app icon, off while another icon is picked and always off on nightly and debug builds, and a start of an entry that is off fails. Notifications, widgets, shortcuts and deep links name `MainActivityTarget`, the class behind every entry; `LauncherIconsTest` fails on a start by the old name.
 
 ## Decisions

@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -86,14 +85,15 @@ import eu.kanade.tachiyomi.util.system.updaterEnabled
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.debug.DebugModeOverlay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -157,6 +157,7 @@ import reikai.presentation.translate.TranslationQueueRoute
 import reikai.util.LaunchIntent
 import reikai.util.isHandedOver
 import reikai.util.isLauncherIntent
+import reikai.util.markHandedOver
 import reikai.util.toOwnTask
 import soup.compose.material.motion.animation.materialSharedAxisX
 import soup.compose.material.motion.animation.rememberSlideDistance
@@ -235,7 +236,7 @@ open class MainActivity : BaseActivity() { // RK
 
         super.onCreate(savedInstanceState)
         // RK -->
-        RecoveryStartup.openWhenReady(this, savedInstanceState) { openLibrary(!launchIntent.isHandled, splashScreen) }
+        RecoveryStartup.openWhenReady(this, savedInstanceState) { openLibrary(launchIntent.isLaunch, splashScreen) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -243,10 +244,15 @@ open class MainActivity : BaseActivity() { // RK
         launchIntent.save(outState)
     }
 
-    // Nothing listens for a new intent until the library is open, which then acts on this one
+    // Kept as the activity's own until acted on: Android hands a restored activity the intent that reopened it before
+    // anything composes to listen for it. Opening the app again asks for nothing, so it replaces none.
     override fun onNewIntent(intent: Intent) {
+        if (!intent.isLauncherIntent()) {
+            // The mark that keeps this screen in the task it was opened into, read again when it is recreated
+            setIntent(if (this.intent.isHandedOver()) Intent(intent).markHandedOver() else intent)
+            launchIntent.arrived()
+        }
         super.onNewIntent(intent)
-        if (launchIntent.yieldsTo(intent)) setIntent(intent)
     }
 
     private fun openLibrary(isLaunch: Boolean, splashScreen: SplashScreen?) {
@@ -352,11 +358,8 @@ open class MainActivity : BaseActivity() { // RK
                 LaunchedEffect(navigator) {
                     this@MainActivity.navigator = navigator
 
+                    // RK: the start screen is set by HandleIntents
                     if (isLaunch) {
-                        launchIntent.handled() // RK
-                        // Set start screen
-                        handleIntentAction(intent, navigator, resultEventBus) // RK
-
                         // Reset Incognito Mode on relaunch
                         preferences.incognitoMode.set(false)
                     }
@@ -441,15 +444,16 @@ open class MainActivity : BaseActivity() { // RK
                         .launchIn(this)
                 }
 
-                HandleOnNewIntent(
-                    context = context,
+                val launchHandled = remember { CompletableDeferred<Unit>() } // RK
+                HandleIntents(
+                    launchHandled = launchHandled,
                     navigator = navigator,
                     resultEventBus = resultEventBus,
                 )
 
                 if (!isBenchmarkBuildType) {
                     if (isLaunch) CheckForUpdates()
-                    ShowOnboarding()
+                    ShowOnboarding(launchHandled) // RK
                     // RK: Reikai does not run Mihon's donation campaign.
                 }
             }
@@ -510,23 +514,36 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     @Composable
-    private fun HandleOnNewIntent(
-        context: Context,
+    private fun HandleIntents(
+        launchHandled: CompletableDeferred<Unit>,
         navigator: Navigator,
         resultEventBus: ResultEventBus,
     ) {
+        // RK --> one at a time, since the import check suspends and a newer intent would cancel the one before it. Each
+        // counts as handled only once acted on, so a rotation meanwhile has the recreated screen act on it.
         LaunchedEffect(Unit) {
-            callbackFlow {
-                val componentActivity = context as ComponentActivity
-                val consumer = Consumer<Intent> { trySend(it) }
-                componentActivity.addOnNewIntentListener(consumer)
-                awaitClose { componentActivity.removeOnNewIntentListener(consumer) }
-            }
-                // RK: collect, since the import check suspends and a newer intent would cancel the one before it
-                .collect {
-                    handleIntentAction(it, navigator, resultEventBus)
+            val arrivals = Channel<Intent>(Channel.UNLIMITED)
+            val consumer = Consumer<Intent> { if (!it.isLauncherIntent()) arrivals.trySend(it) }
+            addOnNewIntentListener(consumer)
+            launchIntent.isListening = true
+            try {
+                if (launchIntent.isWaiting) {
+                    handleIntentAction(intent, navigator, resultEventBus)
+                    launchIntent.handled()
                 }
+                launchHandled.complete(Unit)
+                for (arrival in arrivals) {
+                    // Acted on sooner, it would take the onboarding away
+                    if (!isBenchmarkBuildType) preferences.shownOnboardingFlow.changes().first { it }
+                    handleIntentAction(arrival, navigator, resultEventBus)
+                    launchIntent.handled()
+                }
+            } finally {
+                launchIntent.isListening = false
+                removeOnNewIntentListener(consumer)
+            }
         }
+        // RK <--
     }
 
     @Composable
@@ -583,10 +600,11 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     @Composable
-    private fun ShowOnboarding() {
+    private fun ShowOnboarding(launchHandled: CompletableDeferred<Unit>) { // RK: launchHandled
         val navigator = LocalNavigator.current
 
         LaunchedEffect(Unit) {
+            launchHandled.await() // RK: over the screen a shared file opens, which would otherwise replace it
             if (!preferences.shownOnboardingFlow.get() && OnboardingRoute !in navigator.routes) {
                 navigator.push(OnboardingRoute)
             }
@@ -739,13 +757,12 @@ open class MainActivity : BaseActivity() { // RK
                 if (!query.isNullOrEmpty()) {
                     val filter = intent.getStringExtra(INTENT_SEARCH_FILTER)
                     // RK --> a novel app's link opens like a share; a manga filter scopes a manga search
-                    lifecycleScope.launch {
-                        navigator.replaceAll(
-                            searchIntentRoute(query, filter) {
-                                extensionManager.getLoadedNovelExtensions().map { it.pkgName }
-                            },
-                        )
-                    }
+                    ready = true // extensions can take a while to load
+                    navigator.replaceAll(
+                        searchIntentRoute(query, filter) {
+                            extensionManager.getLoadedNovelExtensions().map { it.pkgName }
+                        },
+                    )
                     // RK <--
                 }
                 null

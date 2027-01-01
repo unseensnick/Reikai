@@ -13,7 +13,9 @@ fun Intent.isLauncherIntent(): Boolean = action == Intent.ACTION_MAIN && hasCate
  * This launch, moved into the app's own task. It reaches the screen already there through onNewIntent, or
  * starts the task, and carries on the sender's read grant, which ends with the copy in the sender's task.
  */
-fun Intent.toOwnTask(): Intent = Intent(this).setFlags(ownTaskFlags(flags)).putExtra(HANDED_OVER, true)
+fun Intent.toOwnTask(): Intent = Intent(this).setFlags(ownTaskFlags(flags)).markHandedOver()
+
+fun Intent.markHandedOver(): Intent = putExtra(HANDED_OVER, true)
 
 /** A launch [toOwnTask] made, which runs wherever it lands so it can never be handed over again. */
 fun Intent.isHandedOver(): Boolean = getBooleanExtra(HANDED_OVER, false)
