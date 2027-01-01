@@ -39,6 +39,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelPreferences
 import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
+import reikai.storage.PARKED_PREFIX
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -634,6 +635,63 @@ class ChapterFileGuardTest {
         coEvery { store.claimPaths(type) } returns listOf(40L to path)
         guard.protectedFolder(type, owner) shouldBe true
         guard.protectedFolder(type, owner.copy(title = "Other")) shouldBe false
+    }
+
+    /** A group or a title can end like a link's hash, and its name is still one two chapters can share. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a name kept free for an undo is refused to all but the chapter whose link it carries`(type: StoredType) =
+        runTest {
+            preferences.enableChapterNameHash.set(false)
+            val suffix = if (type == StoredType.MANGA) ".cbz" else ""
+            val dated = active.copy(name = "Team_240115")
+            val path = "source/title/" + guard.primary(type, dated) + suffix
+            coEvery { store.owner(type, owner.id) } returns owner
+            coEvery { store.owners(type, true) } returns emptyList()
+            coEvery { store.targets(type, owner.id, any()) } returns listOf(dated)
+            coEvery { store.all(type, any()) } returns listOf(dated)
+            coEvery { store.reserved(type, any()) } returns emptyList()
+            coEvery { store.separatedPaths(type) } returns mapOf(owner.id to listOf(path))
+            every { storage.getDownloadsDirectory() } returns null
+            every { storage.getNovelDownloadsDirectory() } returns null
+            guard.inspect(type, owner, listOf(dated)).blocked(dated.id) shouldBe true
+
+            val own = "source/title/" + guard.hashed(type, dated) + suffix
+            coEvery { store.separatedPaths(type) } returns mapOf(owner.id to listOf(own))
+            guard.inspect(type, owner, listOf(dated)).blocked(dated.id) shouldBe false
+        }
+
+    /** What deleting a series takes of its folder while an unavailable chapter keeps a download there. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `deleting a series spares every name a kept chapter may have`(type: StoredType) = runTest {
+        val html = if (type == StoredType.NOVELS) ".html" else ""
+        val claim = DownloadClaim(retained.id, "root", "source/A title/Under an old name$html", true)
+        coEvery { store.owners(type, true) } returns listOf(owner)
+        coEvery { store.reserved(type, listOf(owner.id)) } returns listOf(
+            retained.copy(claims = listOf(claim)),
+            retained.copy(id = 9, name = "Days of.old"),
+        )
+        coEvery { store.separatedPaths(type) } returns mapOf(owner.id to listOf("source/A title/Separated$html"))
+        val own = guard.primary(type, retained)
+        val kept = listOf(
+            own,
+            "$own$IN_FLIGHT_SUFFIX",
+            "Under an old name$html",
+            "Separated$html",
+            "Days of.old$html",
+            ".nomedia",
+            "${PARKED_PREFIX}reikai-9",
+        )
+        val spare = listOf("Chapter 9$html", "Chapter 9$html$IN_FLIGHT_SUFFIX")
+        val files = (kept + spare).map { UniFile.fromFile(File(root, it).apply { writeText("x") })!! }
+
+        guard.unclaimed(type, owner, files).map { it.name } shouldBe spare
+
+        // A series renamed since still has its chapters here, and only one of them is claimed
+        coEvery { store.owners(type, true) } returns listOf(owner, owner.copy(id = 40))
+        coEvery { store.reserved(type, any()) } returns listOf(retained)
+        guard.unclaimed(type, owner, files) shouldBe emptyList()
     }
 
     @ParameterizedTest

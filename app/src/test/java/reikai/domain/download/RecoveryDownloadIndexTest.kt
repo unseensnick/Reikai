@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -591,6 +592,147 @@ class RecoveryDownloadIndexTest {
         }
     }
 
+    /**
+     * An undone link change leaves the first chapter's file under the second link's name, held for it. Restored, it has
+     * to take its own name back, or the chapter now at the second link opens its text.
+     */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a restored chapter takes its file with it from under another link's name`(type: Type) = runTest {
+        names.enableChapterNameHash.set(true)
+        withDatabase(type) { _ ->
+            val a = Listed("/a", 5.0, name = "Chapter 5")
+            val b = a.copy(url = "/b")
+            val z = Listed("/z", 6.0, name = "Chapter 6")
+            val _ = list(a, z)
+            val id = live("/a").id
+            download("/a", "original")
+            val _ = list(b, z)
+            open("/b") shouldBe "original"
+            val _ = list(a, b, z)
+            review.undo(review.moves().first().single { it.id == id })
+            val _ = list(z)
+
+            val kept = rows().single { it.id == id }
+            val item = review.inspect(format, 1, id, checkNotNull(kept.since))
+            item.downloaded shouldBe true
+            review.link(item, kept)
+            open("/a") shouldBe "original"
+            val _ = list(a, b, z)
+
+            open("/a") shouldBe "original"
+            open("/b") shouldBe null
+            download("/b", "second")
+            open("/b") shouldBe "second"
+            open("/a") shouldBe "original"
+        }
+    }
+
+    /** The save died in the queue, which still held the chapter when its source changed the links. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a cut-off save no longer holds back its chapter once its queued download is gone`(type: Type) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { _ ->
+            val _ = list(*chapters("old"))
+            val ids = chapters("old").map { live(it.url).id }
+            cutOff("/old/1")
+            queue(ids.first(), isQueued = true)
+            val _ = list(*chapters("new"))
+            live("/new/1").id shouldNotBe ids.first()
+
+            queue(ids.first(), isQueued = false)
+            val _ = list(*chapters("new"))
+
+            chapters("new").map { live(it.url).id } shouldBe ids
+            unfinished() shouldBe emptyList()
+        }
+    }
+
+    /** A downloaded chapter saved again, with the app killed while writing: the finished copy is still there. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a cut-off second save keeps neither the chapter nor its finished copy from a new link`(type: Type) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { _ ->
+            val _ = list(*chapters("old"))
+            val ids = chapters("old").map { live(it.url).id }
+            download("/old/1", "finished")
+            cutOff("/old/1")
+
+            val _ = list(*chapters("new"))
+
+            chapters("new").map { live(it.url).id } shouldBe ids
+            open("/new/1") shouldBe "finished"
+        }
+    }
+
+    /** The row that held the link meanwhile was read, so it cannot be forgotten to free the name the file needs. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a restore whose name a read chapter reserves is not offered`(type: Type) = runTest {
+        names.enableChapterNameHash.set(true)
+        withDatabase(type) { _ ->
+            val a = Listed("/a", 5.0, name = "Chapter 5")
+            val b = a.copy(url = "/b")
+            val z = Listed("/z", 6.0, name = "Chapter 6")
+            val _ = list(a, z)
+            val id = live("/a").id
+            download("/a", "original")
+            val _ = list(b, z)
+            val _ = list(a, b, z)
+            review.undo(review.moves().first().single { it.id == id })
+            visit(live("/a").id)
+            val _ = list(z)
+            val before = rows()
+            before.count { it.url == "/a" && it.since != null } shouldBe 2
+
+            val kept = before.single { it.id == id }
+            val item = review.inspect(format, 1, id, checkNotNull(kept.since))
+            item.canRestore shouldBe false
+            shouldThrow<IllegalStateException> { review.link(item, kept) }
+
+            rows() shouldBe before
+            item.downloaded shouldBe true
+        }
+    }
+
+    /** As above, for a reader who opens it under Unavailable chapters before the next refresh. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unavailable chapter can be reviewed once its cut-off download is gone`(type: Type) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { _ ->
+            val _ = list(*chapters("old"))
+            val id = live("/old/1").id
+            cutOff("/old/1")
+            queue(id, isQueued = true)
+            val _ = list(*chapters("new"))
+            queue(id, isQueued = false)
+
+            val row = rows().single { it.id == id }
+            review.inspect(format, 1, id, checkNotNull(row.since)).targets.isNotEmpty() shouldBe true
+            unfinished() shouldBe emptyList()
+        }
+    }
+
+    /** The app was killed as it saved a chapter. Novels left the chapter waiting for good over the half-written file. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter whose save was cut off still follows its new link`(type: Type) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { _ ->
+            val _ = list(*chapters("old"))
+            val ids = chapters("old").map { live(it.url).id }
+            cutOff("/old/1")
+
+            repeat(2) { val _ = list(*chapters("new")) }
+
+            chapters("new").map { live(it.url).id } shouldBe ids
+            unfinished() shouldBe emptyList()
+        }
+    }
+
     private suspend fun withCopies(type: Type, confirmed: Boolean = false, check: suspend Copies.() -> Unit) {
         names.enableChapterNameHash.set(false)
         withDatabase(type) { driver ->
@@ -668,6 +810,36 @@ class RecoveryDownloadIndexTest {
         suspend fun download(url: String, text: String) {
             val row = releases.all(format, listOf(1L)).single { it.url == url }
             File(folder, guard.primary(format, row) + suffix).writeText(text)
+        }
+
+        suspend fun queue(id: Long, isQueued: Boolean) {
+            when (type) {
+                Type.MANGA -> {
+                    val job = mockk<Download> { every { status } returns Download.State.QUEUE }
+                    every { mangaQueue.getQueuedDownloadOrNull(id) } returns job.takeIf { isQueued }
+                }
+                Type.NOVEL -> {
+                    val job = mockk<NovelDownload> {
+                        every { chapterId } returns id
+                        every { state } returns NovelDownload.State.QUEUE
+                    }
+                    every { novelQueue.queueState } returns MutableStateFlow(listOfNotNull(job.takeIf { isQueued }))
+                }
+            }
+        }
+
+        /** What a download of [url] leaves when the app dies part way: manga a folder of pages, a novel one file. */
+        suspend fun cutOff(url: String) {
+            val row = releases.all(format, listOf(1L)).single { it.url == url }
+            val partial = File(folder, guard.primary(format, row) + IN_FLIGHT_SUFFIX)
+            when (type) {
+                Type.MANGA -> File(partial.apply { mkdirs() }, "001.jpg").writeText("half")
+                Type.NOVEL -> partial.writeText("half")
+            }
+        }
+
+        fun unfinished() = folder.list().orEmpty().filter {
+            it.endsWith(IN_FLIGHT_SUFFIX) && !it.startsWith(PARKED_PREFIX)
         }
 
         private val suffix = when (type) {

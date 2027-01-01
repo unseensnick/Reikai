@@ -27,6 +27,9 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 
+// What a name ending in a link's hash looks like. A title can end so too, hence the comparison in [vacated].
+private val HASHED = Regex("_[0-9a-f]{6}(\\.cbz|\\.html)?$", RegexOption.IGNORE_CASE)
+
 internal fun StoredType.downloadBase(path: String): String {
     val name = path.substringAfterLast('/')
     return if (this == StoredType.MANGA && name.endsWith(".cbz", true)) name.dropLast(4) else name
@@ -256,7 +259,7 @@ class ChapterFileGuard(
         val rows = store.targets(type, title.id, ids).associateBy { it.id }
         val stale = chapters.filterNot { it == rows[it.id] }.mapTo(hashSetOf()) { it.id }
         val siblings = sharing(type, title, protectedOnly = true)
-        val separated = store.separatedPaths(type)[title.id].orEmpty()
+        val separated = vacated(type, title.id)
         if (siblings.isEmpty() && separated.isEmpty()) return DownloadProtection(stale, emptySet())
         val retained = store.reserved(type, siblings)
         val reserved = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
@@ -337,7 +340,7 @@ class ChapterFileGuard(
         .map {
             val owners = store.owners(type, protectedOnly = true).associateBy { it.id }
             val reserved = store.reserved(type, owners.keys)
-            val separated = store.separatedPaths(type)
+            val separated = vacated(type)
             val sourcesById = if (type == StoredType.MANGA && (reserved.isNotEmpty() || separated.isNotEmpty())) {
                 (sources.getAll() + sources.getStubSources()).associate {
                     it.id.toString() to manga.getSourceDirName(it)
@@ -373,15 +376,44 @@ class ChapterFileGuard(
                 add(folder, title, names)
                 for (claim in row.claims) addPath(claim.path, names)
             }
-            for (paths in separated.values) {
-                for (path in paths) addPath(path, type.downloadForms(type.downloadBase(path)))
-            }
+            for (path in separated) addPath(path, type.downloadForms(type.downloadBase(path)))
             DownloadReservations(sourcesById, folders)
         }
         .distinctUntilChanged()
 
+    /**
+     * The paths recovery moved a file off, of [owner] or of every series, which stay free for an undo. One carrying
+     * the hash of a listed chapter's own link is left out: it is the only name that chapter can download under.
+     */
+    private suspend fun vacated(type: StoredType, owner: Long? = null): List<String> {
+        val paths = store.separatedPaths(type).filterKeys { owner == null || it == owner }
+        val hashed = paths.filterValues { it.any(HASHED::containsMatchIn) }.keys
+        if (hashed.isEmpty()) return paths.values.flatten()
+        val own = store.all(type, hashed).filter { it.unavailableAt == null }
+            .mapTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) { hashed(type, it) }
+        return paths.values.flatten().filterNot { type.downloadBase(it) in own }
+    }
+
     suspend fun protectedFolder(type: StoredType, title: DownloadOwner): Boolean =
         sharing(type, title, protectedOnly = true).isNotEmpty()
+
+    /**
+     * What of [files], the whole of [title]'s own folder, no kept chapter may have: what deleting the series takes
+     * beside the chapters it still lists. Anything set aside is kept, and so is the whole folder while a series
+     * renamed since still has a file in it, whose other chapters no claim names.
+     */
+    internal suspend fun unclaimed(type: StoredType, title: DownloadOwner, files: List<UniFile>): List<UniFile> {
+        val owners = sharing(type, title, protectedOnly = true)
+        if (owners.any { it != title.id }) return emptyList()
+        val kept = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
+        store.reserved(type, owners).forEach { kept += names(type, it) }
+        vacated(type, title.id).flatMapTo(kept) { type.downloadForms(type.downloadBase(it)) }
+        return files.filter { file ->
+            val name = file.name ?: return@filter false
+            !name.startsWith('.') && name !in kept &&
+                DownloadIndexRules.unfinishedBase(name)?.let { it in kept } != true
+        }
+    }
 
     // A missing chapter reserves names for download and deletion, but only a file or an unresolved
     // claim ties a title to its old folder. A move can also bring a file into a sibling's reserved name.

@@ -182,6 +182,28 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
         (half.hasChapter(downloads, "Ch 1") to half.hasChapter(downloads, "Ch 2")) shouldBe (false to true)
     }
 
+    /** Files no chapter lists any more: a download under an earlier title, or one a killed save left half written. */
+    @Test
+    fun `deleting a series that keeps an unavailable chapter's download takes the files no chapter names`() = runTest {
+        half.chapter(downloads, "Ch 1")
+        half.chapter(downloads, "Ch 2")
+        half.chapter(downloads, "Ch 1 Old title")
+
+        half.deleteSeries(context, picked(), holdsUnavailable = true)
+
+        listOf("Ch 1", "Ch 2", "Ch 1 Old title").filter { half.hasChapter(downloads, it) } shouldBe listOf("Ch 2")
+    }
+
+    @Test
+    fun `deleting a series whose unavailable chapter has no download takes the emptied folder`() = runTest {
+        half.chapter(downloads, "Ch 1")
+        half.chapter(downloads, "Ch 1 Old title")
+
+        half.deleteSeries(context, picked(), holdsUnavailable = true)
+
+        File(downloads, "${half.sourceFolder}/Title").exists() shouldBe false
+    }
+
     @Test
     fun `a retitled chapter's download takes the new name, unless an unavailable chapter holds the file`() = runTest {
         half.chapter(downloads, "Ch 1")
@@ -310,6 +332,9 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             return DownloadManager(
                 fileGuard = openDownloadGuard().apply {
                     coEvery { protectedFolder(any(), any()) } returns holdsUnavailable
+                    coEvery { unclaimed(any(), any(), any()) } answers {
+                        thirdArg<List<UniFile>>().filterNot { it.name.orEmpty().startsWith("Ch 2") }
+                    }
                     coEvery { inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), held)
                 },
                 context = context,
@@ -410,10 +435,14 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
             val appContext = mockk<Context>(relaxed = true) {
                 every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()
                 every { getSystemService(NotificationManager::class.java) } returns mockk(relaxed = true)
+                every { contentResolver } returns context.contentResolver
             }
             return NovelDownloadManager(
                 fileGuard = openDownloadGuard().apply {
                     coEvery { protectedFolder(any(), any()) } returns holdsUnavailable
+                    coEvery { unclaimed(any(), any(), any()) } answers {
+                        thirdArg<List<UniFile>>().filterNot { it.name.orEmpty().startsWith("Ch 2") }
+                    }
                     coEvery { inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), held)
                 },
                 scope = scope,

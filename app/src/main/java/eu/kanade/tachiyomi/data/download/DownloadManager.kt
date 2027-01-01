@@ -36,6 +36,7 @@ import reikai.domain.library.StoredType // RK
 import reikai.domain.source.SourceTitlesRepository // RK
 import reikai.storage.PARKED_PREFIX
 import reikai.storage.deleteIfEmpty // RK
+import reikai.storage.deleteTree
 import reikai.storage.listOrNull // RK
 import reikai.storage.parkIfSpent
 import reikai.storage.rename // RK
@@ -398,12 +399,17 @@ class DownloadManager(
             // RK --> a shared folder or a retained download must survive a title-wide delete
             withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(manga.title)) {
                 val mangaDir = provider.findMangaDir(manga.title, source)
-                if (mangaDir != null && (
-                        folderIsShared(manga, mangaDir.name.orEmpty()) ||
-                            fileGuard.protectedFolder(StoredType.MANGA, manga.downloadOwner())
-                        )
+                val isShared = mangaDir != null && folderIsShared(manga, mangaDir.name.orEmpty())
+                if (mangaDir != null &&
+                    (isShared || fileGuard.protectedFolder(StoredType.MANGA, manga.downloadOwner()))
                 ) {
                     deleteFiles(getChaptersByMangaId.await(manga.id), manga, source)
+                    if (!isShared) {
+                        val left = mangaDir.listOrNull(context).orEmpty()
+                        val spare = fileGuard.unclaimed(StoredType.MANGA, manga.downloadOwner(), left)
+                        spare.forEach { val _ = it.deleteTree() }
+                        if (spare.isNotEmpty()) cache.invalidateCache()
+                    }
                     if (mangaDir.listOrNull(context)?.isEmpty() != true) return@withChapterFiles
                 }
                 mangaDir?.delete()

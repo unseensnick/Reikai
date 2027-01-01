@@ -174,7 +174,7 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
         val name = path.substringAfterLast('/')
         if (!name.endsWith(IN_FLIGHT_SUFFIX)) uncertain()
         val folder = parent(path)
-        val partial = find(folder, name)?.takeIf { it.isDirectory } ?: uncertain()
+        val partial = find(folder, name) ?: uncertain()
         val item = snapshot(partial, allowEmpty = true)
         if (item.children?.isEmpty() == true) {
             // Only a raw folder has a non-recursive delete. SAF keeps a hidden skeleton.

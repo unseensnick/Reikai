@@ -71,6 +71,7 @@ import reikai.novel.source.EmptyChapterException
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.storage.deleteFile
+import reikai.storage.listOrNull
 import reikai.util.inOrderOf
 import reikai.util.logFailure
 import reikai.util.runCatchingCancellable
@@ -508,10 +509,16 @@ class NovelDownloadManager(
             withChapterFiles(StoredType.NOVELS, fileGuard.titleFolder(novel.title)) {
                 // Asked and deleted as one folder: a second lookup could find what the first one missed, unchecked
                 val folder = provider.findNovelDir(novel)
-                if (folderIsShared(novel, folder?.name) ||
-                    fileGuard.protectedFolder(StoredType.NOVELS, novel.downloadOwner())
-                ) {
+                val isShared = folderIsShared(novel, folder?.name)
+                if (isShared || fileGuard.protectedFolder(StoredType.NOVELS, novel.downloadOwner())) {
                     deleteChapterFiles(novel, chapterRepo.getByNovelId(novel.id))
+                    if (!isShared) {
+                        val left = folder?.listOrNull(context).orEmpty()
+                        val spare = fileGuard.unclaimed(StoredType.NOVELS, novel.downloadOwner(), left)
+                        spare.forEach { val _ = it.deleteFile() }
+                        if (spare.isNotEmpty()) cache.invalidate()
+                        if (provider.deleteNovelIfEmpty(novel)) cache.removeNovel(novel)
+                    }
                 } else {
                     provider.deleteNovel(novel, folder)
                     cache.removeNovel(novel)

@@ -327,7 +327,13 @@ class ChapterReview(
         val canRestore =
             verified && (row.confirmed == null || sameAddress.size > 1) && sameAddress.none { it.since == null } &&
                 (sameAddress.size == 1 || sameAddress.none { it.edited || it.pending != 0L }) &&
-                aliases.none { (other, urls) -> other != row.id && row.url in urls }
+                aliases.none { (other, urls) -> other != row.id && row.url in urls } &&
+                // Another edition with reading of its own can reserve the only names the file could take
+                (
+                    file == null || sameAddress.size == 1 || runCatchingCancellable {
+                        restoring(type, row, downloads.scan(type, owner), file)
+                    }.isSuccess
+                    )
         return ReviewItem(
             type,
             row,
@@ -396,6 +402,36 @@ class ChapterReview(
         }
     }
 
+    /**
+     * Unavailable rows that only held [row]'s link for a while, with no reading, marks, former link or file of their
+     * own. Each reserves the name [row]'s file has to take.
+     */
+    private suspend fun emptyTwins(type: StoredType, row: ReleaseRow, folder: ReleaseFiles): List<ReleaseRow> {
+        val keys = recovery.hidden(type)
+        val displaced = ledger.displaced(type, row.owner)
+        val aliases = ledger.aliases(type, row.owner)
+        return ledger.rows(type, row.owner).filter {
+            it.id != row.id && it.url == row.url && it.since != null && !it.protected && it.moves == 0L &&
+                it.pending == 0L && it.id !in displaced && it.id !in aliases && !it.hidden(keys) &&
+                !recovery.parkedHidden(type, it) && downloads.ready(type, it.id) &&
+                runCatchingCancellable { folder.locate(it) == null }.getOrDefault(false)
+        }
+    }
+
+    /** Where [saved] goes when [row] is listed again at its own link, and the rows forgotten to free that name. */
+    private suspend fun restoring(
+        type: StoredType,
+        row: ReleaseRow,
+        folder: ReleaseFiles,
+        saved: VerifiedDownload,
+    ): Pair<FileBinding?, List<ReleaseRow>> =
+        runCatchingCancellable { folder.destination(row, row.url, saved) to emptyList<ReleaseRow>() }
+            .getOrElse { refused ->
+                val twins = emptyTwins(type, row, folder)
+                if (twins.isEmpty()) throw refused
+                folder.destination(row, row.url, saved, forgetting = twins.mapTo(hashSetOf()) { it.id }) to twins
+            }
+
     suspend fun link(item: ReviewItem, target: ReleaseRow) = changing(item.type, item.row.owner) {
         validate(item)
         val restore = target == item.row
@@ -405,12 +441,18 @@ class ChapterReview(
         val folder = downloads.scan(type, row.owner)
         check(downloads.ready(type, target.id))
         if (!restore) folder.ensureEmpty(target, item.file)
-        val file = item.file?.let { folder.destination(row, target.url, it, target.id.takeUnless { restore }) }
+        val (file, twins) = when {
+            item.file == null -> null to emptyList()
+            restore -> restoring(type, row, folder, item.file)
+            else -> folder.destination(row, target.url, item.file, target.id) to emptyList()
+        }
         val (before, id) = ledger.atomic {
             val rows = ledger.rows(type, row.owner)
             check(rows.single { it.id == row.id } == row && rows.single { it.id == target.id } == target)
             if (restore) check(rows.none { it.id != row.id && it.url == row.url && it.since == null })
             check(downloads.ready(type, row.id) && downloads.ready(type, target.id))
+            check(rows.containsAll(twins) && twins.all { downloads.ready(type, it.id) })
+            twins.forEach { ledger.delete(type, it) }
             val keys = recovery.hidden(type)
             check((!row.hidden(keys) || rows.any { it.since == null && it.url == row.url }) && !target.hidden(keys))
             val aliases = ledger.aliases(type, row.owner)

@@ -85,20 +85,22 @@ class ReleaseFiles(
     }
 
     private suspend fun parkFailedPartial(row: ReleaseRow, release: DownloadRelease, next: String) {
-        if (type != StoredType.MANGA || unfinished.isEmpty()) return
+        if (unfinished.isEmpty()) return
         val names = guard.names(type, release.copy(aliases = emptyList()))
         val base = names.singleOrNull { it in unfinished } ?: return
         if (!canPark(row)) return
         val name = base + IN_FLIGHT_SUFFIX
         val listed = checkNotNull(entries)
         val partial = listed.getValue(name)
-        check(partial.name == name && partial.isDirectory && row.since == null && release.claims.isEmpty())
+        check(partial.name == name && release.claims.isEmpty())
+        check(partial.isDirectory == (type == StoredType.MANGA))
         check(listed.keys.none { it != name && DownloadIndexRules.unfinishedBase(it).equals(base, true) })
         check(guard.names(type, release.copy(url = next)).none { it != base && it in unfinished })
         val owners = ownership(row.owner)
         // The partial itself could be another chapter's actual name. Never touch shared legacy names.
         check(!owners.reservedByOther(row.id, name, null))
-        check(type.downloadForms(base).all { owners.destinationFree(row.id, it) })
+        // A download saved again keeps its finished copy beside the partial
+        check(type.downloadForms(base).all { owners.destinationFree(row.id, it) || owners.exclusive(row.id, it) })
         val folder = checkNotNull(partial.parentFile)
         val path = listOf(checkNotNull(folder.parentFile?.name), checkNotNull(folder.name), name).joinToString("/")
         storage.parkPartial(path, row.id)
@@ -107,12 +109,13 @@ class ReleaseFiles(
 
     /**
      * Only a successfully enumerated parent can prove absence. A filename alone never overrides a claim. A
-     * chapter [leaving] the list sets its failed partial download aside, as one moving to a new link does.
+     * chapter [leaving] the list sets its failed partial download aside, as one moving to a new link does, and as one
+     * that left while the download was still queued does later.
      */
     suspend fun locate(row: ReleaseRow, returningAt: String? = null, leaving: Boolean = false): VerifiedDownload? {
         val release = releases.getValue(row.id)
         check(release.owner == row.owner && release.url == row.url && release.unavailableAt == row.since)
-        if (leaving || (returningAt != null && returningAt != row.url)) {
+        if (leaving || row.since != null || (returningAt != null && returningAt != row.url)) {
             parkFailedPartial(row, release, returningAt ?: row.url)
         }
         val matches = matches(release)
@@ -174,16 +177,25 @@ class ReleaseFiles(
         next: String,
         saved: VerifiedDownload,
         displacing: Long? = null,
+        forgetting: Set<Long> = emptySet(),
     ): FileBinding? {
         val current = releases.getValue(row.id)
         if (displacing != null) check(releases.getValue(displacing).url == next)
-        val owners = ownership(row.owner)
+        val owners = if (forgetting.isEmpty()) {
+            ownership(row.owner)
+        } else {
+            checkNotNull(
+                guard.ownership(type, row.owner, releases - forgetting, checkNotNull(entries).values, ::names),
+            )
+        }
         val target = current.copy(url = next, name = displacing?.let { releases.getValue(it).name } ?: current.name)
         val source = saved.path.substringAfterLast('/')
         val sourceBase = type.downloadBase(source)
         // An unchanged address may still need a move. Releasing a claim would let a live sibling
         // read the shared legacy file, even if that sibling has its own hashed copy.
-        val preferred = if (current != target) guard.primary(type, target) else sourceBase
+        // Nor does the chapter look for it under a name another link gave it, which the chapter listed there would.
+        val own = guard.names(type, current.copy(aliases = emptyList(), claims = emptyList()))
+        val preferred = if (current == target && source in own) sourceBase else guard.primary(type, target)
         val base = if (type.downloadForms(preferred).any { owners.reservedByOther(row.id, it, displacing) }) {
             guard.hashed(type, target)
         } else {
@@ -268,10 +280,11 @@ class RecoveryDownloads(
         check(root?.uri == root(type)?.uri)
         val standIns = settings.held(type, owner).associate { it.standIn to it.id }
         return ReleaseFiles(context, root, type, guard, releases, files, transfers, standIns) { row ->
+            if (root?.uri != root(type)?.uri) return@ReleaseFiles false
+            // A novel chapter is written under the folder lock held here, so a partial is no write in progress
+            if (type == StoredType.NOVELS) return@ReleaseFiles ready(type, row.id)
             val manager = manga()
-            if (!manager.isQueueRestored || manager.isWriting(row.id) || root?.uri != root(type)?.uri) {
-                return@ReleaseFiles false
-            }
+            if (!manager.isQueueRestored || manager.isWriting(row.id)) return@ReleaseFiles false
             // A cancelled or cleared attempt no longer has a queue row. A remaining job must match in full.
             val job = manager.getQueuedDownloadOrNull(row.id) ?: return@ReleaseFiles true
             job.status == Download.State.ERROR && job.chapter.id == row.id && job.chapter.url == row.url &&
