@@ -16,6 +16,7 @@ import exh.ui.login.EhLoginActivity
 import kotlinx.coroutines.CoroutineScope
 import mihon.core.metro.AppCoroutineScope
 import mihon.core.migration.migrations.ChapterNameFoldMigration
+import mihon.core.migration.migrations.LocalSeriesLanguageMigration
 import mihon.core.migration.migrations.MergedDuplicateCarryMigration
 import reikai.data.backup.RestoreReportStore
 import reikai.data.local.LocalFileJournalReplay
@@ -221,6 +222,7 @@ interface ReikaiGraph {
 
     // App finishes, at each launch, a chapter name fold backfill a kill cut off
     val chapterNameFoldMigration: ChapterNameFoldMigration
+    val localSeriesLanguageMigration: LocalSeriesLanguageMigration
 
     // App repairs, at each launch, a local file rename or replace a kill cut off between its disk and row steps
     val localFileJournalReplay: LocalFileJournalReplay

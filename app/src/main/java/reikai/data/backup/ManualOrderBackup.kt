@@ -46,9 +46,17 @@ suspend fun <E, B : BackupManualOrderFields> List<Pair<E, B>>.writeManualOrder(
     val places = manualOrder.getForEntries(contentType, map { idOf(it.first) }).groupBy { it.entryId }
     if (places.isEmpty()) return
     val orderOf = categories.getUnfiltered().associate { it.id to it.order }
+    // Counted from zero, as [LibraryManualOrderRepository.yieldToRestore] needs: one restore leaves the places that
+    // were here before it below zero, and written as they are they would sort among another device's own
+    val lowest = manualOrder.lowestPositions()
     forEach { (entry, backup) ->
         backup.manualOrder = places[idOf(entry)].orEmpty().mapNotNull { place ->
-            orderOf[place.categoryId]?.let { BackupManualPosition(it, place.position) }
+            orderOf[place.categoryId]?.let {
+                BackupManualPosition(
+                    it,
+                    place.position - minOf(lowest[place.categoryId] ?: 0L, 0L),
+                )
+            }
         }
     }
 }

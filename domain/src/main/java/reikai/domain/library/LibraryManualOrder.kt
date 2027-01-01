@@ -19,6 +19,9 @@ interface LibraryManualOrderRepository {
 
     suspend fun getForEntries(contentType: ContentType, entryIds: List<Long>): List<ManualOrderPosition>
 
+    /** The first position in each category's order, below zero where a restore followed it, by category id. */
+    suspend fun lowestPositions(): Map<Long, Long>
+
     /** Writes [positions] over whatever those entries held in those categories, as a restore does. */
     suspend fun upsert(positions: List<ManualOrderPosition>)
 

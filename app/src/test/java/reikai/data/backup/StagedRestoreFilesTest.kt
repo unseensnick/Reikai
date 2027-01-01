@@ -105,6 +105,15 @@ class StagedRestoreFilesTest {
         }
     }
 
+    /** A disk that filled up leaves a cut-off file, which failed the whole restore before it began. */
+    @Test
+    fun `repos that cannot be read back are told apart from none trusted`() = runTest {
+        val copy = staged.stage(folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }.toUri())
+        File(copy.toFile().path + ".trusted.json").writeText("""{"apps":{"https:""")
+
+        staged.trustedFor(copy, queuedInput = null) shouldBe null
+    }
+
     @Test
     fun `a restore queued before the repos were kept beside the copy reads them from its own input`() {
         val picked = folder.newFile("backup.tachibk").apply { writeBytes(BYTES) }

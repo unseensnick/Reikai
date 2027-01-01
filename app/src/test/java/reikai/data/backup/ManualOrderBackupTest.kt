@@ -45,6 +45,23 @@ class ManualOrderBackupTest {
         entry.manualOrder.map { it.categoryOrder to it.position } shouldBe listOf(3L to 4L, -1L to 2L)
     }
 
+    /** Written as they are, they would sort among another device's own places instead of after them. */
+    @Test
+    fun `places a restore left below zero are backed up counted from zero`() = runTest {
+        val manualOrder = FakeLibraryManualOrderRepository().apply {
+            positions.value = listOf(
+                ManualOrderPosition(ContentType.NOVELS, 1, 7, -1),
+                ManualOrderPosition(ContentType.NOVELS, 2, 7, 0),
+                ManualOrderPosition(ContentType.MANGA, 1, 7, -3),
+            )
+        }
+        val entries = listOf(1L to Entry(), 2L to Entry())
+
+        entries.writeManualOrder(ContentType.NOVELS, { it }, manualOrder, categories)
+
+        entries.map { (_, entry) -> entry.manualOrder.single().position } shouldBe listOf(2L, 3L)
+    }
+
     /** Default is never among a backup's categories, so its fixed order maps straight to its id. */
     @Test
     fun `a restore maps Default by its order and others through the lookup`() {

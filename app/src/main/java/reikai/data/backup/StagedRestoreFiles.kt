@@ -67,19 +67,26 @@ class StagedRestoreFiles(private val context: Context) {
         try {
             trustedFile(uri).writeText(Json.encodeToString(trusted))
         } catch (e: IOException) {
-            // The restore still starts, installing from no backup repo, rather than never starting at all.
+            // The restore still starts rather than never starting at all; half a file is left for it to report.
             logcat(LogPriority.ERROR, e) { "Could not keep the trusted repos for the restore" }
         }
     }
 
     /**
-     * The repos kept for the staged [uri], or none. A restore Reikai 0.5.x queued carries them in its own
+     * The repos kept for the staged [uri], empty where the user trusted none and null where they cannot be read. A
+     * restore Reikai 0.5.x queued carries them in its own
      * input instead, as [queuedInput].
      */
-    fun trustedFor(uri: Uri, queuedInput: String?): ApprovedRepos {
+    fun trustedFor(uri: Uri, queuedInput: String?): ApprovedRepos? {
         if (queuedInput != null) return Json.decodeFromString(queuedInput)
         val file = uri.takeIf(::isStaged)?.let(::trustedFile)?.takeIf { it.exists() } ?: return ApprovedRepos()
-        return Json.decodeFromString(file.readText())
+        return try {
+            Json.decodeFromString(file.readText())
+        } catch (e: Exception) {
+            // A full disk can leave half a file, and the library must not go unrestored over it
+            logcat(LogPriority.ERROR, e) { "Could not read the trusted repos for the restore" }
+            null
+        }
     }
 
     private fun isStaged(uri: Uri) = uri.scheme == "file" && uri.toFile().parentFile == directory

@@ -22,6 +22,9 @@ class FakeLibraryManualOrderRepository : LibraryManualOrderRepository {
     override suspend fun getForEntries(contentType: ContentType, entryIds: List<Long>): List<ManualOrderPosition> =
         positions.value.filter { it.contentType == contentType && it.entryId in entryIds }
 
+    override suspend fun lowestPositions(): Map<Long, Long> =
+        positions.value.groupBy { it.categoryId }.mapValues { (_, places) -> places.minOf { it.position } }
+
     override suspend fun upsert(positions: List<ManualOrderPosition>) {
         val replaced = positions.map { Triple(it.contentType, it.entryId, it.categoryId) }.toSet()
         this.positions.value = this.positions.value.filterNot {

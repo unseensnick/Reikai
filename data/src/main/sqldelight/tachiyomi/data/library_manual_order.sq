@@ -33,6 +33,11 @@ SELECT content_type, entry_id, category_id, position
 FROM library_manual_order
 WHERE content_type = :contentType AND entry_id IN :entryIds;
 
+lowestPositions:
+SELECT category_id, MIN(position)
+FROM library_manual_order
+GROUP BY category_id;
+
 insert:
 INSERT OR REPLACE INTO library_manual_order(content_type, entry_id, category_id, position)
 VALUES (:contentType, :entryId, :categoryId, :position);

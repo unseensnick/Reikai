@@ -316,6 +316,7 @@ class App :
             graph.localFileJournalReplay.replay() // RK: every local listing waits for it, so it runs first
             if (!recovery.restored) graph.mergedDuplicateCarryMigration.carryFolders()
             if (!rebuildingIndex) graph.chapterNameFoldMigration.resumeBackfill()
+            graph.localSeriesLanguageMigration.readOwed()
         }
     }
 

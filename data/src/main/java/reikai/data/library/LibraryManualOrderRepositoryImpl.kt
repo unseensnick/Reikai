@@ -33,6 +33,11 @@ class LibraryManualOrderRepositoryImpl(
             .getForEntries(contentType.toDbValue(), entryIds, ::mapPosition)
             .awaitAsList()
 
+    override suspend fun lowestPositions(): Map<Long, Long> =
+        database.library_manual_orderQueries.lowestPositions { categoryId, position -> categoryId to (position ?: 0L) }
+            .awaitAsList()
+            .toMap()
+
     override suspend fun upsert(positions: List<ManualOrderPosition>) {
         database.transaction { positions.forEach { insert(it, it.categoryId) } }
     }

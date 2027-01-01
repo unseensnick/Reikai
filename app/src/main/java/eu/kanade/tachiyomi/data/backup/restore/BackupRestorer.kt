@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupLocalVolumeFields
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMangaMergeGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupMangaSourceRef
+import eu.kanade.tachiyomi.data.backup.models.BackupManualOrderFields // RK
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelFont
@@ -153,7 +154,7 @@ class BackupRestorer(
      */
     private var sourceMapping: Map<Long, String> = emptyMap()
 
-    suspend fun restore(uri: Uri, options: RestoreOptions, trusted: ApprovedRepos) { // RK: trusted
+    suspend fun restore(uri: Uri, options: RestoreOptions, trusted: ApprovedRepos?) { // RK: trusted
         val startTime = System.currentTimeMillis()
         restoreReport.begin(restoreSections(options)) // RK: a rerun of the same work starts it afresh
 
@@ -191,7 +192,7 @@ class BackupRestorer(
     // large library, the read side of unseensnick/Reikai#53). Pass 1 (readBackupSummary) gathers the small fields
     // and counts the library entries; the entries themselves are streamed and restored one bounded
     // batch at a time in restoreMangaStream / restoreNovelsStream.
-    private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions, trusted: ApprovedRepos) { // RK
+    private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions, trusted: ApprovedRepos?) { // RK
         val incoming = IncomingHiddenMarks() // RK
         val summary = readBackupSummary(uri, incoming.takeIf { options.appSettings }) // RK
 
@@ -204,7 +205,8 @@ class BackupRestorer(
             novelSourceManager.rememberBackedUp(
                 backedUpNovelSources(summary.novelSourceNames, summary.backupPreferences),
             )
-            manualOrder.yieldToRestore() // RK: the backup's Manual places follow the device's own
+            // RK: the backup's Manual places follow the device's own
+            if (options.categories) manualOrder.yieldToRestore()
             restoreAmount += summary.mangaCount + summary.novelCount
         }
         if (options.categories) {
@@ -264,7 +266,7 @@ class BackupRestorer(
             if (options.libraryEntries) {
                 launch {
                     appPreferences?.join()
-                    restoreLibraryStream(uri, mangaLibrary(summary, options, incoming))
+                    restoreLibraryStream(uri, mangaLibrary(summary, options, incoming), options.categories)
                 }
             }
             // RK -->
@@ -280,7 +282,7 @@ class BackupRestorer(
             if (options.libraryEntries) {
                 launch {
                     appPreferences?.join()
-                    restoreLibraryStream(uri, novelLibrary(summary, options, incoming))
+                    restoreLibraryStream(uri, novelLibrary(summary, options, incoming), options.categories)
                 }
             }
             // RK <--
@@ -297,10 +299,13 @@ class BackupRestorer(
     }
 
     // RK --> once the rest is back: the backup repos the user trusted, then the apps and plugins it lacks
-    private suspend fun restoreExtensions(summary: BackupSummary, options: RestoreOptions, trusted: ApprovedRepos) {
+    private suspend fun restoreExtensions(summary: BackupSummary, options: RestoreOptions, trusted: ApprovedRepos?) {
         if (options.extensionStores) {
             restoreIsolated(RestoreSection.EXTENSION_REPOS, "extension repos") {
-                restoreExtensionInstaller.addTrusted(trusted).forEach {
+                // Null where the list kept for this restore could not be read
+                val failures = trusted?.let { restoreExtensionInstaller.addTrusted(it) }
+                    ?: listOf("The repos you trusted could not be read, so none were added")
+                failures.forEach {
                     restoreReport.fail(RestoreSection.EXTENSION_REPOS, it)
                 }
             }
@@ -711,10 +716,11 @@ class BackupRestorer(
     // RK: one content type's library: its entries streamed, then, once every entry has a fresh id, the steps
     // that read across entries. The order is load-bearing: local volumes regroup chapters across series, merges
     // need every member back, and hidden is applied after the merges (see RestoreHiddenEntries).
-    private suspend fun <B : BackupLocalVolumeFields, S, R> restoreLibraryStream(
+    private suspend fun <B, S, R> restoreLibraryStream(
         uri: Uri,
         library: LibraryRestore<B, S, R>,
-    ) {
+        withCategories: Boolean,
+    ) where B : BackupLocalVolumeFields, B : BackupManualOrderFields {
         val (noun, nouns) = library.nouns
         val section = when (library.type) {
             StoredType.MANGA -> RestoreSection.MANGA
@@ -735,7 +741,11 @@ class BackupRestorer(
             fieldNumber = library.fieldNumber,
             kind = library.kind,
             decode = {
-                library.decode(it).also { entry ->
+                // A place in Default names no category of the backup, so without them it would still be written
+                library.decode(it).also { entry -> if (!withCategories) entry.manualOrder = emptyList() }
+            },
+            restored = { entries ->
+                entries.forEach { entry ->
                     val ref = library.ref(entry)
                     // Only a local series owns volumes; a real backup writes owner rows for no other.
                     if (library.isLocal(entry)) {
@@ -784,6 +794,8 @@ class BackupRestorer(
         fieldNumber: Int,
         kind: String,
         decode: (ByteArray) -> B,
+        // Each batch's entries that were stored, so a series that failed claims nothing in the steps after
+        restored: (List<B>) -> Unit,
         restore: suspend (B) -> Unit,
         title: (B) -> String,
         sourceName: (B) -> String,
@@ -802,6 +814,7 @@ class BackupRestorer(
             failed.forEach { (entry, e) ->
                 restoreReport.fail(section, "${title(entry)} [${sourceName(entry)}]: ${e.message}")
             }
+            restored(batch.filter { entry -> failed.none { it.first === entry } })
             restoreReport.restored(section, batch.size - failed.size)
             restoreReport.save()
             restoreProgress += batch.size
