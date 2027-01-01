@@ -15,6 +15,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaMapper
+import tachiyomi.domain.history.model.HistoryUpdate
 import kotlin.time.Instant
 
 /**
@@ -72,6 +73,24 @@ class LastReadSortConformanceTest {
             it.chapter_id to (it.read_at != null)
         }
             .getValue(1L) shouldBe true
+    }
+
+    /** A stop between the two would leave the reading on neither side, and the next merge finds nothing to carry. */
+    @Test
+    fun `reading that cannot be moved to its new chapter stays where it was`() = runTest {
+        Type.MANGA.seed(driver)
+        val rows = database.historyQueries.getHistoryByMangaId(1L).awaitAsList().map { it.id }
+        driver.execute(
+            null,
+            "CREATE TRIGGER refuse BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            0,
+        ).await()
+        val readAt = Instant.fromEpochMilliseconds(500L)
+        val update = HistoryUpdate(chapterId = 1L, readAt = readAt, sessionReadDuration = 1L)
+
+        val _ = runCatching { HistoryRepositoryImpl(database).moveHistory(listOf(update), from = rows) }
+
+        Type.MANGA.lastRead(database) shouldBe Instant.fromEpochMilliseconds(500L)
     }
 
     @ParameterizedTest

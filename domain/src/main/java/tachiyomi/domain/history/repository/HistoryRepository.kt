@@ -25,8 +25,9 @@ interface HistoryRepository {
 
     suspend fun resetHistory(historyId: Long)
 
-    // RK: batch reset for EHentai gallery-version reconciliation.
-    suspend fun resetHistory(historyIds: List<Long>)
+    // RK: writes [updates] and resets [from], whose reading they carry on, in one transaction that throws on failure:
+    // a stop in between would leave the reading on neither side (EHentai gallery-version reconciliation).
+    suspend fun moveHistory(updates: List<HistoryUpdate>, from: List<Long>)
 
     suspend fun resetHistoryByMangaId(mangaId: Long)
 

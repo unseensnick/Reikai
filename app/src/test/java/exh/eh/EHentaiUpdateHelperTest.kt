@@ -24,7 +24,6 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
-import tachiyomi.domain.history.interactor.RemoveHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -154,6 +153,16 @@ class EHentaiUpdateHelperTest {
         reconcile.library.filed.getValue(5L).toSet() shouldBe setOf(1L, 2L)
     }
 
+    /** Still in the library while its categories are carried, it speaks for its whole group. */
+    @Test
+    fun `a series merged with the discarded version keeps its own categories`(@TempDir dir: File) = runTest {
+        val reconcile = Reconcile(dir, acceptedInLibrary = true, groupOfDiscarded = listOf(2L, 6L))
+
+        val _ = reconcile.run(newerVersion)
+
+        reconcile.library.filed[6L] shouldBe listOf(3L)
+    }
+
     @Test
     @DisplayName("a discarded version's reading time moves to the chapter the merge inserts")
     fun readingTimeMovesToInsertedChapter(@TempDir dir: File) = runTest {
@@ -204,14 +213,22 @@ class EHentaiUpdateHelperTest {
      * the chapter a run passes, over [FakeMangaLibrary]. An insert changes what the accepted gallery's
      * chapter read answers, as the database would.
      */
-    private inner class Reconcile(dir: File, acceptedInLibrary: Boolean, groupOfAccepted: List<Long> = listOf(1L)) {
+    private inner class Reconcile(
+        dir: File,
+        acceptedInLibrary: Boolean,
+        groupOfAccepted: List<Long> = listOf(1L),
+        groupOfDiscarded: List<Long> = listOf(2L),
+    ) {
         private val mergeManager = fakeGrouping<MangaMergeManager>().apply {
             coEvery { computeRelatedIds(1L) } returns groupOfAccepted.toLongArray()
+            coEvery { computeRelatedIds(2L) } returns groupOfDiscarded.toLongArray()
         }
         val library = FakeMangaLibrary(mergeManager = mergeManager).apply {
             put(1L, favorite = acceptedInLibrary, categories = listOf(1L))
             put(2L, favorite = true, categories = listOf(2L))
-            groupOfAccepted.drop(1).forEach { put(it, favorite = true, categories = listOf(3L)) }
+            (groupOfAccepted.drop(1) + groupOfDiscarded.drop(1)).forEach {
+                put(it, favorite = true, categories = listOf(3L))
+            }
         }
         val periods = ReadingActivity()
         var beforeInsert: suspend () -> Unit = {}
@@ -243,7 +260,9 @@ class EHentaiUpdateHelperTest {
             coEvery { getHistoryByMangaId(1L) } returns emptyList()
             coEvery { getHistoryByMangaId(2L) } returns
                 listOf(History(1L, 20L, Instant.fromEpochMilliseconds(500), 60L))
-            coEvery { upsertHistory(any()) } answers { stamps += firstArg<HistoryUpdate>().chapterId }
+            coEvery { moveHistory(any(), any()) } answers {
+                stamps += firstArg<List<HistoryUpdate>>().map { it.chapterId }
+            }
         }
 
         private val context = mockk<Context> { every { filesDir } returns dir }
@@ -261,7 +280,6 @@ class EHentaiUpdateHelperTest {
                 getCategories = library.getCategories,
                 chapterRepository = chapterRepository,
                 upsertHistory = UpsertHistory(historyRepository),
-                removeHistory = RemoveHistory(historyRepository),
                 getHistory = GetHistory(historyRepository),
                 mangaMergeManager = mergeManager,
                 readingLog = readingLog,

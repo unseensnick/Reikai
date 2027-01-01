@@ -74,14 +74,20 @@ class HistoryRepositoryImpl(
         }
     }
 
-    // RK: batch reset for EHentai gallery-version reconciliation
-    override suspend fun resetHistory(historyIds: List<Long>) {
-        try {
-            database.historyQueries.resetHistoryByIds(historyIds)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
+    // RK -->
+    override suspend fun moveHistory(updates: List<HistoryUpdate>, from: List<Long>) {
+        database.transaction {
+            database.historyQueries.resetHistoryByIds(from)
+            updates.forEach {
+                database.historyQueries.upsert(
+                    chapterId = it.chapterId,
+                    readAt = it.readAt,
+                    readDuration = it.sessionReadDuration,
+                )
+            }
         }
     }
+    // RK <--
 
     override suspend fun resetHistoryByMangaId(mangaId: Long) {
         try {

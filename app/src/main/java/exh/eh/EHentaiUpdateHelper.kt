@@ -24,7 +24,6 @@ import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
-import tachiyomi.domain.history.interactor.RemoveHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -47,7 +46,6 @@ class EHentaiUpdateHelper(
     private val getCategories: GetCategories,
     private val chapterRepository: ChapterRepository,
     private val upsertHistory: UpsertHistory,
-    private val removeHistory: RemoveHistory,
     private val getHistory: GetHistory,
     private val mangaMergeManager: MangaMergeManager,
     private val readingLog: ReadingLogRepository,
@@ -128,7 +126,6 @@ class EHentaiUpdateHelper(
             )
             // Re-read, since the add above changed the row and callers redirect only to a favorite.
             val newAccepted = ChapterChain(getManga.await(accepted.manga.id) ?: accepted.manga, inserted, emptyList())
-            val rootsToMutate = toDiscard + newAccepted
 
             val acceptedChapters = getChaptersByMangaId.await(accepted.manga.id)
             val (newHistory, deleteHistory) = getHistory(acceptedChapters, chainsAsChapters, chainsAsHistory)
@@ -140,8 +137,7 @@ class EHentaiUpdateHelper(
             period.write {
                 readingLog.move(ContentType.MANGA, moves)
                 // History IDs may be reused after a clear. Never reset them outside the original period.
-                removeHistory.await(deleteHistory)
-                newHistory.forEach { upsertHistory.await(it) }
+                upsertHistory.awaitMoved(newHistory, from = deleteHistory)
             }
 
             // Komikku also upserts a FavoriteEntryAlternative here for its favorites two-way
@@ -149,12 +145,11 @@ class EHentaiUpdateHelper(
 
             // Copy categories from all chains to accepted manga
 
-            val newCategories = rootsToMutate.flatMap { chapterChain ->
+            val newCategories = (toDiscard + newAccepted).flatMap { chapterChain ->
                 getCategories.await(chapterChain.manga.id).map { it.id }
             }.distinct()
-            rootsToMutate.forEach {
-                groupCategories.set(it.manga.id, newCategories, mangaMergeManager)
-            }
+            // Only through the accepted one: a discarded version still in the library would pass them on to its group
+            groupCategories.set(newAccepted.manga.id, newCategories, mangaMergeManager)
             val _ = removeMangaFromLibrary.takeOut(toDiscard.map { it.manga.id })
 
             Triple(newAccepted, toDiscard, inserted)

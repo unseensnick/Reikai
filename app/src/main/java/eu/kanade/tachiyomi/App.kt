@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.withStarted
 import androidx.preference.PreferenceManager
 import androidx.work.Configuration
 import coil3.ImageLoader
@@ -257,8 +258,10 @@ class App :
         scope.launchIO { cancelNotification(Notifications.ID_NOVEL_TTS) }
         // RK <--
 
-        // RK: progress still waiting for the trackers, whose job may have given up
+        // RK: progress still waiting for the trackers, whose job may have given up. Once the app is opened, or a
+        // background start for one type's job would keep bringing the other's back.
         scope.launchIO {
+            ProcessLifecycleOwner.get().withStarted {}
             DelayedTrackingUpdateWorker.resumeTask(this@App, graph.delayedTrackingStore)
             NovelDelayedTrackingUpdateWorker.resumeTask(this@App, graph.novelDelayedTrackingStore)
         }

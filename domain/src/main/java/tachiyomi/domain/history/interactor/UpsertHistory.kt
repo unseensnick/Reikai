@@ -14,4 +14,9 @@ class UpsertHistory(
     suspend fun await(historyUpdate: HistoryUpdate) {
         historyRepository.upsertHistory(historyUpdate)
     }
+
+    // RK: [updates] carry on the reading of the rows [from], which are reset with them
+    suspend fun awaitMoved(updates: List<HistoryUpdate>, from: List<Long>) {
+        historyRepository.moveHistory(updates, from)
+    }
 }
