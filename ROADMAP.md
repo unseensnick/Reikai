@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Finish the release audit** `[M]` - the 50 findings of the outside audit are fixed or settled; still to do: waves 4b (recents, notifications, Upcoming) and 9 (image loading, system utilities, local file code, onboarding), then a quick audit of every commit since the run's pinned head, the translation rework included, with a minified nightly run of each translation surface.
+- **Finish the release audit** `[M]` - the 50 findings of the outside audit are fixed or settled, and waves 4b and 9 are audited; still to do: their four medium findings (a tap or share lost after a background close, hidden series in combined Recents, Upcoming without Hide, merging and edits, a custom cover lost to a failed change), then a quick audit of every commit since the run's pinned head, the translation rework included, with a minified nightly run of each translation surface.
 
 ## Next batch
 
