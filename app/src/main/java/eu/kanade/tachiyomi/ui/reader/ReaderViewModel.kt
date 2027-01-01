@@ -477,6 +477,13 @@ class ReaderViewModel(
 
     // RK -->
 
+    /** The chapter marked unread while on screen and the page it was on, until the reader turns from that page. */
+    private var unreadAt = savedState.get<LongArray>("unread_at")
+        set(value) {
+            savedState["unread_at"] = value
+            field = value
+        }
+
     /**
      * The page a launch extra asked to open at, for example a page preview jumping into a chapter.
      * It has its own key because it shares nothing but a shape with the restore index above: this is
@@ -1303,6 +1310,9 @@ class ReaderViewModel(
         mutableState.update {
             it.copy(position = ReaderPosition(selectedChapter.chapter.id, pageProgress(selectedChapter, page)))
         }
+        // The page a chapter was marked unread on, landed on again after a rotation or a mode change, is not a read
+        if (unreadAt?.contentEquals(longArrayOf(selectedChapter.chapter.id, page.index.toLong())) == true) return
+        unreadAt = null
         selectedChapter.requestedPage = page.index
         // The restore and reload index belongs to the active chapter, which a neighbour's page is not
         // while its switch loads or after it failed. A switch that lands stamps its own, below.
@@ -1443,6 +1453,8 @@ class ReaderViewModel(
         // RK: or as stored, since a copy the duplicate pass marked is read only there
         if (chapterToDelete == null) return
         if (!chapterToDelete.chapter.read && getChapter.await(chapterToDelete.chapter.id)?.read != true) return
+        // RK: a private source's download stays, finished from it or from another source of the series
+        if (incognito.of(chapterToDelete.chapter.mangaId)) return
 
         val markDuplicateAsRead = libraryPreferences.markDuplicateReadChapterAsRead.get()
             .contains(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_EXISTING)
@@ -1971,6 +1983,10 @@ class ReaderViewModel(
         markLoaded()
         // The page held for a chapter marked unread belongs to the reading the mark takes back
         if (!read) progressSave.discardIf { it in ids }
+        // A mark on another chapter says nothing of the one on screen
+        activeChapter?.chapter?.id?.takeIf { it in ids }?.let { onScreen ->
+            unreadAt = longArrayOf(onScreen, chapterPageIndex.toLong()).takeIf { !read && chapterPageIndex >= 0 }
+        }
         progressWrites.launch {
             // Again: a save that was ahead on the lane put its own state back
             markLoaded()

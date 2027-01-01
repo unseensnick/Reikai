@@ -124,6 +124,25 @@ class ReadingLogRepositoryTest {
             sessionCount(other.contentType) shouldBe 1L
         }
 
+    /** The user removed the series' history, so a file put back later must not bring its row back into view. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `removing a series' history hides what is kept for its missing chapters`(type: StoredType) = runTest {
+        exec("PRAGMA foreign_keys = ON")
+        removeLocalChapter(type)
+
+        when (type) {
+            StoredType.MANGA -> HistoryRepositoryImpl(database).resetHistoryByMangaId(1L)
+            StoredType.NOVELS -> NovelHistoryRepositoryImpl(database).resetNovelHistoryByNovelId(1L)
+        }
+
+        savedChapter(type).historyReadAt shouldBe null
+        savedChapter(type).historyDuration shouldBe 60_000L
+        returnChapter(type)
+        val shownAt = if (type == StoredType.MANGA) "read_at" else "last_read"
+        count("${historyTable(type)} WHERE $shownAt IS NOT NULL") shouldBe 0L
+    }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `clearing history after a chapter returns clears its activity too`(type: StoredType) = runTest {

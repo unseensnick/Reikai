@@ -56,6 +56,19 @@ class NonLibraryEntryConformanceTest {
             type.remaining(driver) shouldBe listOf(1L, 2L, 3L, 5L)
         }
 
+    /** A local chapter whose file is missing has no row, and its progress waits in the kept state alone. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an entry read only in missing local chapters is a read entry and is kept`(type: Type) = runTest {
+        type.seed(driver)
+        driver.execute(null, type.missingReadChapterOf4, 0).await()
+
+        type.clear(database, keepRead = true)
+
+        type.readNotInLibrary(database) shouldBe listOf(2L, 3L, 4L)
+        type.remaining(driver) shouldBe listOf(1L, 2L, 3L, 4L, 5L)
+    }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `clearing without keeping read entries deletes every one outside the library`(type: Type) = runTest {
@@ -102,6 +115,9 @@ class NonLibraryEntryConformanceTest {
                     "(4, 4, 'c4', 'n', NULL, 0, 0, 0, 1.0, 0, 0, 0, '{}')",
             ),
         ) {
+            override val missingReadChapterOf4 = "INSERT INTO manga_chapter_tombstone(manga_id, url, read, bookmark, " +
+                "last_page_read, page_count, date_fetch, removed_at) VALUES (4, 'gone', 1, 0, 0, 0, 0, 0)"
+
             override suspend fun readNotInLibrary(database: Database) =
                 MangaRepositoryImpl(database).getReadMangaNotInLibrary().map { it.id }.sorted()
 
@@ -129,6 +145,9 @@ class NonLibraryEntryConformanceTest {
                     "(3, 3, 'c3', 'n', 0, 0, 5, 1.0, 0, 0, 0), (4, 4, 'c4', 'n', 0, 0, 0, 1.0, 0, 0, 0)",
             ),
         ) {
+            override val missingReadChapterOf4 = "INSERT INTO novel_chapter_tombstone(novel_id, url, read, bookmark, " +
+                "last_text_progress, date_fetch, removed_at) VALUES (4, 'gone', 0, 0, 5, 0, 0)"
+
             override suspend fun readNotInLibrary(database: Database) =
                 NovelRepositoryImpl(database).getReadNovelsNotInLibrary().map { it.id }.sorted()
 
@@ -144,6 +163,8 @@ class NonLibraryEntryConformanceTest {
         ;
 
         suspend fun seed(driver: JdbcSqliteDriver) = statements.forEach { driver.execute(null, it, 0).await() }
+
+        abstract val missingReadChapterOf4: String
 
         abstract suspend fun readNotInLibrary(database: Database): List<Long>
 

@@ -269,6 +269,17 @@ WHERE history_last_read IS NOT NULL OR history_time_read IS NOT NULL OR listened
 DELETE FROM novel_chapter_tombstone_session WHERE EXISTS (SELECT 1 FROM novels WHERE _id = novel_id);
 }
 
+-- One series' history hidden, as history.sq resetHistoryByMangaId hides its rows: the reading time stays counted.
+resetMangaHistory:
+UPDATE manga_chapter_tombstone
+SET history_read_at = NULL
+WHERE manga_id = :mangaId;
+
+resetNovelHistory:
+UPDATE novel_chapter_tombstone
+SET history_last_read = NULL
+WHERE novel_id = :novelId;
+
 -- A tombstone from a backup, or from a move, folded onto whatever the key holds.
 foldManga:
 INSERT INTO manga_chapter_tombstone(

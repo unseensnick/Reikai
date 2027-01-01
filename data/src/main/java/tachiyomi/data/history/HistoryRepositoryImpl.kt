@@ -85,7 +85,12 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistoryByMangaId(mangaId: Long) {
         try {
-            database.historyQueries.resetHistoryByMangaId(mangaId)
+            // RK --> with what is kept for missing local chapters, or their files would bring it back
+            database.transaction {
+                database.historyQueries.resetHistoryByMangaId(mangaId)
+                database.chapter_tombstoneQueries.resetMangaHistory(mangaId)
+            }
+            // RK <--
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }

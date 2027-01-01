@@ -106,6 +106,10 @@ WHERE favorite_at IS NULL AND _id IN (
     SELECT DISTINCT novel_chapters.novel_id
     FROM novel_chapters
     WHERE read = 1 OR last_text_progress != 0
+    UNION
+    SELECT novel_id
+    FROM novel_chapter_tombstone
+    WHERE read = 1 OR last_text_progress != 0
 );
 
 -- Novel twin of manga.sq getSourceIdsWithNonLibraryManga, pinned by NonLibraryEntryConformanceTest,
@@ -142,6 +146,11 @@ AND (
     OR _id NOT IN (
         SELECT DISTINCT novel_id
         FROM novel_chapters
+        WHERE read = 1
+        OR last_text_progress != 0
+        UNION
+        SELECT novel_id
+        FROM novel_chapter_tombstone
         WHERE read = 1
         OR last_text_progress != 0
     )

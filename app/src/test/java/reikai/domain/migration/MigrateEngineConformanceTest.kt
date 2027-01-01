@@ -1189,6 +1189,22 @@ class MigrateEngineConformanceTest {
         engine.migrate(Setup(sourceTrackId = 5L), replace = true).tracksWritten shouldBe listOf(5L to TARGET)
     }
 
+    /** Reading time is moved, not copied, so a migration that stops short must leave it with the old series. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a migration that fails after the chapter carry leaves the reading time where it was`(engine: MigrateEngine) =
+        runTest {
+            val setup = Setup(
+                sourceChapters = listOf(Ch(1, 1.0, read = true)),
+                targetChapters = listOf(Ch(10, 1.0)),
+                sourceTrackId = 5L,
+                trackWriteFails = true,
+            )
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.sessionMoves shouldBe emptyMap()
+        }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
     fun `a failed tracker carry fails the row before the library changes`(engine: MigrateEngine) = runTest {

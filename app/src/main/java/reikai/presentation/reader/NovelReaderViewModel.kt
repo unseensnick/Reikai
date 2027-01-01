@@ -357,7 +357,10 @@ class NovelReaderViewModel(
 
     /** Whether the first load reopens after a process kill, which [newestStampedChapter] may move on. */
     private var restoringAfterKill = savedState.contains(SAVED_PLACE)
-    private var pendingStartPosition = startPosition.takeUnless { restoringAfterKill }
+
+    /** Whether the process was killed on a search match or a link's return the reader had not moved from. */
+    private val restoringPreview = restoringAfterKill && savedState.get<Boolean>(SAVED_PREVIEW) == true
+    private var pendingStartPosition = startPosition.takeIf { !restoringAfterKill || restoringPreview }
 
     @Volatile
     private var searchPreview = false
@@ -950,8 +953,10 @@ class NovelReaderViewModel(
         // The reader moved, so the chapter the renderer named while the landing held it now stands.
         if (wasLanding && landing.settled) {
             searchPreview = false
+            keepPreview()
             requestCrossing()
         }
+        if (marksUnread(id, clamped)) return
         latestReport = id to clamped
         if (id == currentChapterId) {
             val before = progress.value.wholePercent
@@ -983,6 +988,10 @@ class NovelReaderViewModel(
         }
     }
 
+    private fun keepPreview() {
+        viewModelScope.launchUI { savedState[SAVED_PREVIEW] = searchPreview }
+    }
+
     // The kept place, read on IO without touching the saved state map Main writes and copies.
     @Volatile
     private var keptPlace: LongArray? = savedState.get<LongArray>(SAVED_PLACE)
@@ -992,7 +1001,7 @@ class NovelReaderViewModel(
      *  database wins, since the kept state is a snapshot from when the reader stopped and read aloud
      *  can write on behind it. */
     private suspend fun unstoredPosition(chapterId: Long, ownerId: Long): Long? =
-        progressSlot.unstored(chapterId)?.hundredths
+        progressSlot.unstored(chapterId, ownerId, incognito)?.hundredths
             ?: keptPlace
                 ?.takeIf { it[0] == chapterId && incognito.of(ownerId) }
                 ?.get(1)
@@ -1116,10 +1125,31 @@ class NovelReaderViewModel(
         }
     }
 
+    /** The chapter marked unread while on screen and where it was, until the reader moves from there. */
+    @Volatile
+    private var unreadAt: Pair<Long, ChapterProgress.Percent>? =
+        savedState.get<LongArray>(SAVED_UNREAD)?.let { (id, at) -> id to ChapterProgress.Percent.clamped(at) }
+        set(value) {
+            field = value
+            // Posted to Main, as [keepPlace] is
+            viewModelScope.launchUI {
+                savedState[SAVED_UNREAD] = value?.let { (id, at) -> longArrayOf(id, at.hundredths) }
+            }
+        }
+
+    // Whether a report only says again where [id] was marked unread, which a rotation or a reload does as it lands
+    private fun marksUnread(id: Long, at: ChapterProgress.Percent): Boolean {
+        val marked = unreadAt ?: return false
+        if (marked.first == id && (!landing.settled || marked.second == at)) return true
+        unreadAt = null
+        return false
+    }
+
     /** A chapter's last line reached the screen, once its images had landed. */
     fun reportChapterEndSeen(chapterId: Long) {
         // From the page an open replaced, or of a chapter the landing holds, it is not the reader's.
         if (!reportsCount() || !landing.mayRead(chapterId)) return
+        if (unreadAt?.first == chapterId) return
         val hasNext = !(isLastInOrder(chapterId) ?: return)
         val chapter = window.value.chapters.firstOrNull { it.chapterId == chapterId } ?: return
         // A position it reported on opening, still waiting to be written, would land after the mark
@@ -1414,7 +1444,8 @@ class NovelReaderViewModel(
                 if (orderedIds.isEmpty()) resolveReadingOrder()
                 if (restoringAfterKill) {
                     restoringAfterKill = false
-                    newestStampedChapter()?.let { newest ->
+                    // A preview is no reading, so the chapter read last says nothing about where it was
+                    newestStampedChapter()?.takeUnless { restoringPreview }?.let { newest ->
                         lane.withLock {
                             if (request.ticket != openTickets.get()) return@withLock
                             pendingChapterId = newest
@@ -1565,6 +1596,7 @@ class NovelReaderViewModel(
             progress.value = opened.progress
             // A position alone is only where to land: a return from a linked series carries one too.
             searchPreview = match != null && opensSearchPreview
+            keepPreview()
             keepPlace(row.id, saved.progress)
             latestTopLine = null
         }
@@ -1801,10 +1833,10 @@ class NovelReaderViewModel(
     fun setChapterRead(chapterIds: List<Long>, read: Boolean) {
         // The place held for a chapter marked unread belongs to the reading the mark takes back. The mark is
         // launched behind the position writes, as manga's is, so one it overtook cannot store a place again.
-        if (!read) {
-            val copies = expandToUnits(chapterIds.toSet(), groupStitch)
-            progressSlot.discardIf { it in copies }
-        }
+        val copies = expandToUnits(chapterIds.toSet(), groupStitch)
+        if (!read) progressSlot.discardIf { it in copies }
+        // A mark on another chapter says nothing of the one on screen
+        if (currentChapterId in copies) unreadAt = (currentChapterId to progress.value).takeIf { !read }
         progressSlot.launch {
             withContext(io) {
                 val copies = groupCopies(chapterIds.toSet())
@@ -2207,6 +2239,8 @@ internal fun NovelChapter.toReaderChapterRow(
 /** The chapter being read with its position, kept for a process kill. Its own key, not the launch extra the
  *  intent carries: a restored Activity is handed that same intent, naming the chapter it opened on. */
 private const val SAVED_PLACE = "novel_chapter_position"
+private const val SAVED_UNREAD = "novel_unread_at"
+private const val SAVED_PREVIEW = "novel_search_preview"
 
 /** The novel and scope the reader opened in, which a follow can take from read aloud, kept for the same kill. */
 private const val SAVED_VIEW = "novel_reader_view"

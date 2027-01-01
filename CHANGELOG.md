@@ -266,6 +266,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Move to bottom on a series' only queued chapter no longer sends that series to the front of the download queue.**
 - **Sorting the download queue no longer restarts the manga chapter downloading when the sort leaves manga in the same order.**
 - **A downloaded novel chapter whose file was emptied now says to download it again instead of showing a blank page.**
+- **In a merged series, deleting chapters after reading now leaves downloads from a source in incognito alone.**
 
 ### Reader
 
@@ -336,7 +337,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
 - **Leaving the reader while a page is still scrolling now keeps the place it stopped at, in manga and novels.**
 - **Marking the chapter you're reading as unread from the reader's chapter list now sticks, in manga and novels.** The reader could save its place a moment later and undo it.
-- **A manga chapter you finish and then mark unread in the reader's chapter list now reopens at its start and stays unread.** It used to open on its last page and count as read again.
+- **A manga chapter you finish and then mark unread in the reader's chapter list now reopens at its start and stays unread.** It used to open on its last page and count as read again. Rotating the phone or changing reading mode on that page no longer reads it either, in manga and novels.
 - **Turning onto a manga page that fails to load no longer loses your place.**
 - **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).** Upstream: mihonapp/mihon#4297.
 - **Long strip with the high quality renderer no longer runs out of memory when many pages are loading or have failed at once.**
@@ -677,6 +678,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The migrate search now lists the sources that found something above the ones that found nothing.**
 - **Coming back to the migration favorites list from a series no longer shows the loading spinner again.**
 - **Notes and reader settings you change while a migration list is open now move to the new source, on manga and novels.**
+- **A migration that fails or is cancelled no longer moves the old series' reading time in Statistics.** For manga and novels alike.
 
 ### Backup & restore
 

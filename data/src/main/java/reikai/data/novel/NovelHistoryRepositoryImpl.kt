@@ -58,7 +58,11 @@ class NovelHistoryRepositoryImpl(
 
     override suspend fun resetNovelHistoryByNovelId(novelId: Long) {
         try {
-            database.novel_historyQueries.resetByNovelId(novelId)
+            // With what is kept for missing local chapters, or their files would bring it back
+            database.transaction {
+                database.novel_historyQueries.resetByNovelId(novelId)
+                database.chapter_tombstoneQueries.resetNovelHistory(novelId)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to reset novel history for novelId=$novelId" }
         }

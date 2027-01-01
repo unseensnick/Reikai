@@ -51,7 +51,8 @@ class DeleteNovelChaptersBehindReader(
         val slots = novelPreferences.removeAfterReadSlots().get()
         val targetId = orderedIds.chapterToDeleteBehind(readChapterId, slots) { it } ?: return
         val target = chapterRepository.getById(targetId) ?: return
-        if (!target.read) return
+        // A private source's download stays, finished from it or from another source of the series
+        if (!target.read || incognito.of(target.novelId)) return
         // The copies "mark duplicate read" marked with it go too, as manga's trim takes them
         // (DeleteDuplicatesBehindReaderConformanceTest).
         val duplicates = chapterRepository.duplicatesOfFinished(

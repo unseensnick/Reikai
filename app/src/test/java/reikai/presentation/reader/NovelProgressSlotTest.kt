@@ -148,6 +148,27 @@ class NovelProgressSlotTest {
         stored[1L] shouldBe null
     }
 
+    /** The reader reopened in incognito before the ordinary write got its turn, which must not store the private place. */
+    @Test
+    fun `an ordinary write still queued stores its own place, not a later private one`() = runTest {
+        val slot = slot()
+        slot.persist(1L, percent(20), context())
+        slot.persist(1L, percent(70), context(incognito = true))
+        advanceUntilIdle()
+
+        stored[1L] shouldBe 2_000L
+    }
+
+    @Test
+    fun `a private write still queued does not drop a later ordinary one`() = runTest {
+        val slot = slot()
+        slot.persist(1L, percent(70), context(incognito = true))
+        slot.persist(1L, percent(20), context())
+        advanceUntilIdle()
+
+        stored[1L] shouldBe 2_000L
+    }
+
     @Test
     fun `the held position is what the slot names as unstored`() = runTest {
         val slot = slot()
@@ -155,7 +176,19 @@ class NovelProgressSlotTest {
         slot.reportSpoken(1L, 0.4, context())
         runCurrent()
 
-        slot.unstored(1L) shouldBe percent(40)
+        slot.unstored(1L, 1L, context().incognito) shouldBe percent(40)
+    }
+
+    /** Given to an ordinary reader it would be where the chapter opens, and so what that reader saves. */
+    @Test
+    fun `a place read in incognito is named only to a private reader`() = runTest {
+        val slot = slot()
+
+        slot.reportSpoken(1L, 0.4, context(incognito = true))
+        runCurrent()
+
+        slot.unstored(1L, 1L, context().incognito) shouldBe null
+        slot.unstored(1L, 1L, context(incognito = true).incognito) shouldBe percent(40)
     }
 
     @Test

@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -239,7 +241,11 @@ class ReadAloudController(
         }
     }
 
-    fun readFromHere() = command { startFromViewport() }
+    fun readFromHere() {
+        // The chapter being opened is no longer the one wanted, and its failure would stop what starts here
+        loadJob?.cancel()
+        command { startFromViewport() }
+    }
 
     fun pause() {
         if (playback != TtsPlayback.Playing) return
@@ -270,7 +276,7 @@ class ReadAloudController(
         translating = id
         pendingChapter = id
         setPlayback(TtsPlayback.Playing)
-        loadJob = scope.launch { loadNext(id) }
+        startLoad(id)
     }
 
     fun stop() = stop(reason = null)
@@ -416,7 +422,12 @@ class ReadAloudController(
             return beginChapter(next, held, 0)
         }
         pendingChapter = next
-        loadJob = scope.launch { loadNext(next) }
+        startLoad(next)
+    }
+
+    private fun startLoad(id: Long) {
+        loadJob?.cancel()
+        loadJob = scope.launch { loadNext(id) }
     }
 
     /**
@@ -428,10 +439,13 @@ class ReadAloudController(
         val loaded = try {
             navigation.loadParagraphs(next)
         } catch (e: TimeoutCancellationException) {
+            // A load given up as it failed has nothing to stop
+            currentCoroutineContext().ensureActive()
             return stop(ReadAloudStop.LoadTimedOut)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             logTranslationFailure(e) { "Read aloud could not load chapter $next" }
             return stop(ReadAloudStop.LoadFailed)
         }

@@ -1033,6 +1033,17 @@ class ReadAloudControllerTest {
         controller.state.value.playback shouldBe TtsPlayback.Stopped
     }
 
+    /** Started again from what is on screen, speech no longer waits for the chapter that was opening. */
+    @Test
+    fun `a next chapter that fails to load does not stop speech started again meanwhile`() = runTest {
+        val controller = endingOnAChapterToLoad()
+        act { controller.readFromHere() }
+
+        meanwhile { navigation.fail(2L) }
+
+        controller.state.value.playback shouldBe TtsPlayback.Playing
+    }
+
     @Test
     fun `a chapter that fails to load says so as it stops`() = runTest {
         val _ = endingOnAChapterToLoad()

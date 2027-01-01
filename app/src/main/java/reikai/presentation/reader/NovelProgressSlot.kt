@@ -78,7 +78,7 @@ class NovelProgressSlot(
     private fun chapter(id: Long) = chapters.getOrPut(id) { Chapter() }
 
     /** Positions not written yet, the latest per chapter, so a write queued before a newer report stores it. */
-    private val unwritten = ConcurrentHashMap<Long, ChapterProgress.Percent>()
+    private val unwritten = ConcurrentHashMap<Long, Held>()
 
     private val writes = ReaderProgressWrites(scope)
 
@@ -132,8 +132,14 @@ class NovelProgressSlot(
     /** The reader opened a chapter itself, or read aloud stopped: no place is speech's any more. */
     fun releaseSpokenHolds() = chapters.values.forEach { it.spokenHeld = false }
 
-    /** The newest position for [id] the database may not hold yet: one held back, or one waiting to land. */
-    fun unstored(id: Long): ChapterProgress.Percent? = chapters[id]?.save?.heldFor(id)?.at ?: unwritten[id]
+    /**
+     * The newest position for [id], a chapter of [ownerId], the database may not hold yet: one held back, or one waiting
+     * to land. One read in incognito is given only to a reader that is in [incognito] too, which alone never saves it.
+     */
+    suspend fun unstored(id: Long, ownerId: Long, incognito: ChapterIncognito): ChapterProgress.Percent? =
+        listOfNotNull(chapters[id]?.save?.heldFor(id), unwritten[id])
+            .firstOrNull { !it.context.incognito.of(ownerId) || incognito.of(ownerId) }
+            ?.at
 
     /** Writes every held position now. */
     fun flush() = chapters.values.forEach { it.save.flush() }
@@ -151,14 +157,14 @@ class NovelProgressSlot(
 
     /** Persists [at] for [id] on the lane, outliving whoever reported it. Reaching the end marks it read. */
     fun persist(id: Long, at: ChapterProgress.Percent, context: NovelWriteContext) {
-        unwritten[id] = at
+        unwritten[id] = Held(at, context)
         persisted.tryEmit(id to at)
         writes.launch { withContext(io) { writeUnwritten(id, at, context) } }
     }
 
     /** [persist] on the caller's own coroutine, for one already on the lane: a launch from it would wait on itself. */
     suspend fun write(id: Long, at: ChapterProgress.Percent, context: NovelWriteContext) {
-        unwritten[id] = at
+        unwritten[id] = Held(at, context)
         persisted.tryEmit(id to at)
         writeUnwritten(id, at, context)
     }
@@ -191,7 +197,14 @@ class NovelProgressSlot(
     }
 
     private suspend fun writeUnwritten(id: Long, at: ChapterProgress.Percent, context: NovelWriteContext) {
-        val position = unwritten.remove(id)
+        // A newer position another reader session reported is that session's to write, by its own incognito, so this
+        // write stores its own and leaves it
+        val waiting = unwritten[id]
+        val position = when {
+            waiting == null -> null
+            waiting.context.incognito === context.incognito -> waiting.at.takeIf { unwritten.remove(id, waiting) } ?: at
+            else -> at
+        }
         // By the chapter's own owner, which in a window crossing a merged novel's seam may not be the
         // current chapter's.
         val owner = chapterRepo.getById(id)?.novelId

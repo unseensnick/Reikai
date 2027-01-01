@@ -32,6 +32,10 @@ class DeleteDuplicatesBehindReaderConformanceTest {
         /** A series merged from a public source and one in incognito, each with chapter 1 and 2, stitched
          *  by number: what is queued once a Next finishes the public chapter 1. */
         suspend fun queuedWithPrivateCopy(scope: TestScope): Set<String>
+
+        /** The same series with chapter 1 on the second source alone and read, one slot kept: what is queued once
+         *  a Next finishes the public chapter 2, with that source in [incognito] or not. */
+        suspend fun queuedBehindPublic(scope: TestScope, incognito: Boolean): Set<String>
     }
 
     @BeforeEach
@@ -58,6 +62,19 @@ class DeleteDuplicatesBehindReaderConformanceTest {
     @MethodSource("probes")
     fun `a copy on a source in incognito stays on disk`(probe: Probe) = runTest {
         probe.queuedWithPrivateCopy(this) shouldBe setOf("public 1")
+    }
+
+    /** Finished from a public chapter, the one a slot behind is still the private source's own. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a retired chapter on a source in incognito stays on disk`(probe: Probe) = runTest {
+        probe.queuedBehindPublic(this, incognito = true) shouldBe emptySet()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a retired chapter on another source of the series is deleted`(probe: Probe) = runTest {
+        probe.queuedBehindPublic(this, incognito = false) shouldBe setOf("1")
     }
 
     companion object {
@@ -141,6 +158,41 @@ class DeleteDuplicatesBehindReaderConformanceTest {
                 queued
             }
 
+        override suspend fun queuedBehindPublic(scope: TestScope, incognito: Boolean): Set<String> =
+            MangaReaderViewModelHarness.create().use { harness ->
+                val public = harness.manga(1L, source = 100L, title = "Public")
+                val private = harness.manga(2L, source = 200L, title = "Private")
+                val pooled = listOf(
+                    harness.chapter(30L, public, 3.0),
+                    harness.chapter(20L, public, 2.0),
+                    harness.chapter(11L, private, 1.0),
+                )
+                harness.setRead(11L, read = true)
+                val stitch = pooled.mapIndexed { unit, chapter -> ChapterUnit(chapter.id, unit, copyOrder = 0) }
+                val group = MergedChapterProvider.Group(
+                    mangaById = mapOf(public.id to public, private.id to private),
+                    chapters = pooled.mapIndexed { index, chapter ->
+                        chapter.copy(sourceOrder = index.toLong(), read = chapter.id == 11L)
+                    },
+                    sourceNameByMangaId = mapOf(public.id to "Public", private.id to "Private"),
+                    stitch = stitch,
+                    pooledChapters = pooled,
+                )
+                val labels = mapOf(11L to "1", 20L to "2", 30L to "3")
+                val queued = mutableSetOf<String>()
+                harness.open(
+                    public,
+                    chapterId = 20L,
+                    group = group,
+                    preferences = mapOf("mark_read_on_skip" to true, "remove_after_read_slots" to 1),
+                    incognito = setOfNotNull(private.source.takeIf { incognito }),
+                    onEnqueueDelete = { chapters -> chapters.forEach { queued += labels.getValue(it.id) } },
+                ) { model, _ ->
+                    harness.nextAndSettle(model)
+                }
+                queued
+            }
+
         private suspend fun MangaReaderViewModelHarness.nextAndSettle(model: ReaderViewModel) =
             settle(model) { val _ = model.loadNextChapter() }
     }
@@ -199,6 +251,30 @@ class DeleteDuplicatesBehindReaderConformanceTest {
                 scope.advanceUntilIdle()
 
                 harness.pendingDeletes.mapTo(mutableSetOf()) { labels.getValue(it.id) }
+            }
+
+        override suspend fun queuedBehindPublic(scope: TestScope, incognito: Boolean): Set<String> =
+            NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+                harness.novelPreferences.readerMarkReadOnSkip().set(true)
+                harness.novelPreferences.removeAfterReadSlots().set(1)
+                val privateSource = harness.source("beta")
+                val public = harness.novel(harness.source("alpha"))
+                val private = harness.novel(privateSource)
+                val first = harness.chapter(private, 1.0)
+                // A chapter both hold, which is what places the one before it
+                harness.chapter(private, 2.0)
+                val opened = harness.chapter(public, 2.0)
+                harness.chapter(public, 3.0)
+                harness.merge(public, private)
+                if (incognito) harness.incognito(privateSource)
+                harness.markRead(first, read = true)
+                val model = harness.open(public, opened.id)
+                scope.advanceUntilIdle()
+
+                val _ = model.nextChapter()
+                scope.advanceUntilIdle()
+
+                harness.pendingDeletes.mapTo(mutableSetOf()) { if (it.id == first.id) "1" else "other" }
             }
     }
 }

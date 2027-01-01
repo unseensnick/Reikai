@@ -128,11 +128,20 @@ SELECT
     remote_rating, remote_reading_mode, remote_external_links, remote_extra_info, remote_trackers, remote_stats
 FROM manga
 WHERE user_favorite_at IS NULL
-AND EXISTS (
-    SELECT 1
-    FROM chapter
-    WHERE chapter.manga_id = manga.id
-    AND (user_read = 1 OR user_last_page_read != 0)
+AND (
+    EXISTS (
+        SELECT 1
+        FROM chapter
+        WHERE chapter.manga_id = manga.id
+        AND (user_read = 1 OR user_last_page_read != 0)
+    )
+    -- RK: or a local chapter whose file is missing, whose progress waits for it in the kept state alone
+    OR EXISTS (
+        SELECT 1
+        FROM manga_chapter_tombstone AS T
+        WHERE T.manga_id = manga.id
+        AND (T.read = 1 OR T.last_page_read != 0)
+    )
 );
 
 getSourceIdWithFavoriteCount:
@@ -290,6 +299,12 @@ AND (
         FROM chapter
         WHERE chapter.manga_id = manga.id
         AND (user_read = 1 OR user_last_page_read != 0)
+        -- RK: and the progress of missing local chapters, as getReadMangaNotInLibrary counts it
+        UNION ALL
+        SELECT 1
+        FROM manga_chapter_tombstone AS T
+        WHERE T.manga_id = manga.id
+        AND (T.read = 1 OR T.last_page_read != 0)
     )
 );
 

@@ -21,6 +21,7 @@ import reikai.domain.library.HideSeries
 import reikai.domain.library.StoredType
 import reikai.domain.migration.ChapterTransfer
 import reikai.domain.migration.MigrationSwapEffects
+import reikai.domain.migration.followMigration
 import reikai.domain.migration.forMigration
 import reikai.domain.migration.matchedSourceChapters
 import reikai.domain.novel.NovelChapterRepository
@@ -130,6 +131,7 @@ class MigrateNovelUseCase(
             val targetChapters = novelChapterRepository.getByNovelId(target.id)
             if (targetChapters.isEmpty()) throw NoChaptersException()
 
+            var moveReadingTime: suspend () -> Unit = {}
             if (NovelMigrationFlag.CHAPTER in flags) {
                 val currentChapters = novelChapterRepository.getByNovelIds(
                     listOf(current.id),
@@ -167,8 +169,9 @@ class MigrateNovelUseCase(
                     check(novelHistoryRepository.upsertAllNovelHistory(history)) {
                         "History carry failed (${current.id} -> ${target.id})"
                     }
-                    readingLog.move(ContentType.NOVELS, sessionMoves(matched))
                 }
+                // Taken off the old series, so only once the swap has committed: a migration that stops short keeps them
+                moveReadingTime = { period.write { readingLog.move(ContentType.NOVELS, sessionMoves(matched)) } }
                 swapEffects.carryChapterMarks(
                     EntryId.Novel(current.id),
                     EntryId.Novel(target.id),
@@ -235,35 +238,26 @@ class MigrateNovelUseCase(
                 viewerFlags = current.viewerFlags
                 if (NovelMigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
             }
-            swapEffects.swapping(EntryId.Novel(target.id), transactions) {
-                // In the swap's transaction, so a failed swap takes the copied sheet back with it
+            val (from, to) = EntryId.Novel(current.id) to EntryId.Novel(target.id)
+            swapEffects.swapping(from, to, replace, transactions, hideSeries, carryNotes = {
                 if (NovelMigrationFlag.NOTES in flags) {
-                    carryCharacterSheet.await(EntryId.Novel(current.id), EntryId.Novel(target.id))
-                    carryTranslation.await(EntryId.Novel(current.id), EntryId.Novel(target.id))
+                    carryCharacterSheet.await(from, to)
+                    carryTranslation.await(from, to)
                 }
-                hideSeries.keepAcrossSwap(EntryId.Novel(current.id), EntryId.Novel(target.id), replace) {
-                    // Keep the merge consistent: the target takes the source's place in the group on a
-                    // replace, or joins it on a copy.
-                    if (replace) {
-                        novelMergeManager.replaceInGroup(current.id, target.id)
-                    } else if (group.size > 1) {
-                        novelMergeManager.merge(group.toList() + target.id)
-                    }
-                    // The repository swallows into a Boolean; a false MUST fail the row, or a half swap
-                    // could drop the entry from the library with the row reading Migrated. Throwing here
-                    // rolls the group rewrite back with it, which is the point of the shared transaction.
-                    check(novelRepository.updateAll(listOfNotNull(currentUpdate, targetUpdate))) {
-                        "Migration favorite swap failed (${current.id} -> ${target.id})"
-                    }
-                }
+            }) {
+                novelMergeManager.followMigration(current.id, target.id, group, replace)
+                // Answered, and a false fails the row: one let by would report Migrated with the source still
+                // favorited, or drop the entry from the library.
+                novelRepository.updateAll(listOfNotNull(currentUpdate, targetUpdate))
             }
             swapEffects.afterSwap(
-                EntryId.Novel(current.id),
-                EntryId.Novel(target.id),
+                from,
+                to,
                 replace,
                 categoryIds,
                 settingsOwner = group.first(),
                 carriedChapters = NovelMigrationFlag.CHAPTER in flags,
+                moveReadingTime = moveReadingTime,
             ) {
                 if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
                     novelDownloadManager.awaitDeleteNovel(current)

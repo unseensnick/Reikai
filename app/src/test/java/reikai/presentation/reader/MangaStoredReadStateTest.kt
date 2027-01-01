@@ -104,6 +104,41 @@ class MangaStoredReadStateTest {
         } shouldBe 0
     }
 
+    /** A viewer built again, as a rotation or a reading mode change does, lands on the page it was on and names it. */
+    @Test
+    fun `a chapter marked unread on its last page stays unread when the viewer lands on it again`() = runTest {
+        onFinishedFive(slots = -1) { harness, model ->
+            val five = model.state.value.viewerChapters!!.currChapter
+            harness.settle(model) { model.setChapterReadStatus(listOf(harness.stored(50L)), read = false) }
+            harness.settle(model) { model.onPageSelected(five.pages!![1]) }
+            harness.stored(50L).read
+        } shouldBe false
+    }
+
+    @Test
+    fun `marking another chapter leaves the one on screen unread when the viewer lands on it again`() = runTest {
+        onFinishedFive(slots = -1) { harness, model ->
+            val five = model.state.value.viewerChapters!!.currChapter
+            harness.settle(model) { model.setChapterReadStatus(listOf(harness.stored(50L)), read = false) }
+            harness.settle(model) { model.setChapterReadStatus(listOf(harness.stored(60L)), read = true) }
+            harness.settle(model) { model.onPageSelected(five.pages!![1]) }
+            harness.stored(50L).read
+        } shouldBe false
+    }
+
+    @Test
+    fun `a chapter marked unread on its last page is read again once the reader turns back to it`() = runTest {
+        onFinishedFive(slots = -1) { harness, model ->
+            val five = model.state.value.viewerChapters!!.currChapter
+            harness.settle(model) { model.setChapterReadStatus(listOf(harness.stored(50L)), read = false) }
+            harness.settle(model) {
+                model.onPageSelected(five.pages!![0])
+                model.onPageSelected(five.pages!![1])
+            }
+            harness.stored(50L).read
+        } shouldBe true
+    }
+
     private suspend fun <T> onFinishedFive(
         slots: Int,
         onEnqueueDelete: (List<tachiyomi.domain.chapter.model.Chapter>) -> Unit = {},

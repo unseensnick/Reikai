@@ -12,10 +12,12 @@ import reikai.domain.chapter.isApart
 import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
+import reikai.domain.library.HideSeries
 import reikai.domain.library.StoredType
 import reikai.domain.library.libraryMembershipChanged
 import reikai.domain.manga.MangaGroupCategories
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.merge.EntryMergeManager
 import reikai.domain.novel.NovelGroupCategories
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.track.source.SourceTrackerDispatcher
@@ -77,12 +79,27 @@ class MigrationSwapEffects(
     }
 
     /**
-     * Runs [swap] as one transaction, then announces the translate switch it gave [to], which takes the source's reader
-     * flags whole: a chapter of [to] already being translated goes by it.
+     * Runs [swap], which answers whether the library rows were written, as one transaction with [carryNotes] before it,
+     * so a failed swap takes the copied notes and any merge group rewrite back with it; then announces the translate
+     * switch it gave [to], which takes the source's reader flags whole: a chapter of [to] already being translated goes
+     * by it.
      */
-    suspend fun swapping(to: EntryId, transactions: Transactions, swap: suspend () -> Unit) {
+    suspend fun swapping(
+        from: EntryId,
+        to: EntryId,
+        replace: Boolean,
+        transactions: Transactions,
+        hideSeries: HideSeries,
+        carryNotes: suspend () -> Unit,
+        swap: suspend () -> Boolean,
+    ) {
         val _ = TranslationSwitch.writing(listOf(to)) {
-            transactions.runThrowingOnRollback(swap)
+            transactions.runThrowingOnRollback {
+                carryNotes()
+                hideSeries.keepAcrossSwap(from, to, replace) {
+                    check(swap()) { "Migration favorite swap failed ($from -> $to)" }
+                }
+            }
             true
         }
     }
@@ -98,6 +115,7 @@ class MigrationSwapEffects(
         categoryIds: List<Long>?,
         settingsOwner: Long,
         carriedChapters: Boolean,
+        moveReadingTime: suspend () -> Unit,
         removeDownloads: suspend () -> Unit = {},
     ) = withContext(NonCancellable) {
         step("category filing") {
@@ -118,6 +136,7 @@ class MigrationSwapEffects(
             if (replace) sourceTracker.libraryMembershipChanged(from, inLibrary = false, tellSource = false)
             sourceTracker.libraryMembershipChanged(to, inLibrary = true, tellSource = false)
         }
+        step("reading time") { moveReadingTime() }
         step("source tracker") { sourceTracker.migrated(from, to, replace, carriedChapters) }
         step("download removal") { removeDownloads() }
     }
@@ -128,5 +147,17 @@ class MigrationSwapEffects(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Migration $name failed after the swap committed" }
         }
+    }
+}
+
+/**
+ * Keeps [from]'s merge [group], read before the swap, whole: [to] takes its place on a [replace], or joins on a copy.
+ * For manual and same-title groups, both types alike, inside the swap's transaction.
+ */
+internal suspend fun EntryMergeManager.followMigration(from: Long, to: Long, group: LongArray, replace: Boolean) {
+    if (replace) {
+        replaceInGroup(from, to)
+    } else if (group.size > 1) {
+        merge(group.toList() + to)
     }
 }

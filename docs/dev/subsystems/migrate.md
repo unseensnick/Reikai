@@ -101,7 +101,7 @@ Both engines refuse a self-target and a missing target source, and rethrow every
 - `app/src/main/java/reikai/presentation/migrate/MigrationSourcePick.kt`: `MigrationSourcePickContent`, `PickMember`.
 - `app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt` and `app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt`: the engines; `computeChapterMigration`, `computeHistoryMigration`.
 - `app/src/main/java/reikai/domain/migration/ChapterTransfer.kt` pairs releases through `matchedSourceChapters`. `MigrationSwapEffects.carryChapterMarks` takes the same pairs. See [merged-series.md](merged-series.md) for group behavior.
-- `app/src/main/java/reikai/domain/migration/MigrationSwapEffects.kt`: `afterSwap` files categories, updates cover colours, notifies the source tracker and removes downloads if selected. These steps finish past a Stop and log errors because the swap already committed.
+- `app/src/main/java/reikai/domain/migration/MigrationSwapEffects.kt`: `afterSwap` files categories, updates cover colours, moves the reading sessions, notifies the source tracker and removes downloads if selected. These steps finish past a Stop and log errors because the swap already committed.
 - `app/src/main/java/mihon/feature/migration/list/search/BaseSmartSearchEngine.kt`, `SmartSourceSearchEngine.kt` and `app/src/main/java/reikai/novel/source/SmartNovelSearchEngine.kt`: title matching.
 - `app/src/main/java/reikai/presentation/browse/migrate/ReikaiMigrateSourceTab.kt`: the Migrate tab's source list.
 

@@ -23,6 +23,7 @@ import reikai.domain.library.HideSeries // RK
 import reikai.domain.library.StoredType // RK
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.migration.MigrationSwapEffects // RK
+import reikai.domain.migration.followMigration
 import reikai.domain.migration.forMigration // RK
 import reikai.domain.migration.matchedSourceChapters // RK
 import reikai.domain.readinglog.ReadingLogRepository // RK
@@ -114,6 +115,8 @@ class MigrateMangaUseCase(
             val mangaChapters = getChaptersByMangaId.await(target.id)
             if (mangaChapters.isEmpty()) throw NoChaptersException() // RK
 
+            var moveReadingTime: suspend () -> Unit = {} // RK: set by the chapter carry
+
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
                 // RK --> Include retained originals, preferring listed copies when equally good matches tie.
@@ -166,8 +169,9 @@ class MigrateMangaUseCase(
                 // RK --> a clear during the chapter carry retires the history read above
                 period.write {
                     historyRepository.upsertAllHistory(historyUpdates)
-                    readingLog.move(ContentType.MANGA, sessionMoves(sessionSources))
                 }
+                // Taken off the old series, so only once the swap has committed: a migration that stops short keeps them
+                moveReadingTime = { period.write { readingLog.move(ContentType.MANGA, sessionMoves(sessionSources)) } }
                 // RK <--
                 // RK --> marks require an unambiguous match even when a tied copy receives history
                 swapEffects.carryChapterMarks(
@@ -243,35 +247,26 @@ class MigrateMangaUseCase(
             // between them, so a batch the user cancelled could commit the swap and never reach the
             // rewrite: the source ended up out of the library but still in the group, feeding
             // chapters into it while invisible there and unreachable to unmerge.
-            swapEffects.swapping(EntryId.Manga(target.id), transactions) {
-                // In the swap's transaction, so a failed swap takes the copied sheet back with it
+            val (from, to) = EntryId.Manga(current.id) to EntryId.Manga(target.id)
+            swapEffects.swapping(from, to, replace, transactions, hideSeries, carryNotes = {
                 if (MigrationFlag.NOTES in flags) {
-                    carryCharacterSheet.await(EntryId.Manga(current.id), EntryId.Manga(target.id))
-                    carryTranslation.await(EntryId.Manga(current.id), EntryId.Manga(target.id))
+                    carryCharacterSheet.await(from, to)
+                    carryTranslation.await(from, to)
                 }
-                hideSeries.keepAcrossSwap(EntryId.Manga(current.id), EntryId.Manga(target.id), replace) {
-                    // The target takes the source's place in the group on a replace, or joins it on a
-                    // copy. Works for manual and same-title auto groups.
-                    if (replace) {
-                        mangaMergeManager.replaceInGroup(current.id, target.id)
-                    } else if (mergeGroup.size > 1) {
-                        mangaMergeManager.merge(mergeGroup.toList() + target.id)
-                    }
-                    // Checked, where upstream discards the result. The swap is the step that decides which
-                    // entry is in the library; letting it fail quietly reports the row as Migrated with
-                    // the source still favorited. Throwing here rolls the group rewrite back with it.
-                    check(updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))) {
-                        "Migration favorite swap failed (${current.id} -> ${target.id})"
-                    }
-                }
+            }) {
+                mangaMergeManager.followMigration(current.id, target.id, mergeGroup, replace)
+                // Answered, and a false fails the row: one let by would report Migrated with the source still
+                // favorited, or drop the entry from the library.
+                updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
             }
             swapEffects.afterSwap(
-                EntryId.Manga(current.id),
-                EntryId.Manga(target.id),
+                from,
+                to,
                 replace,
                 categoryIds,
                 settingsOwner = mergeGroup.first(),
                 carriedChapters = MigrationFlag.CHAPTER in flags,
+                moveReadingTime = moveReadingTime,
             ) {
                 if (MigrationFlag.REMOVE_DOWNLOAD in flags) {
                     downloadManager.deleteManga(current, sourceManager.getOrStub(current.source))

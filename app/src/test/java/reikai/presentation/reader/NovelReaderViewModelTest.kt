@@ -462,6 +462,51 @@ class NovelReaderViewModelTest {
         harness.isRead(opened) shouldBe true
     }
 
+    /** A rotation draws the chapter again and its end is on screen again, which is not the reader reaching it. */
+    @Test
+    fun `the last chapter unmarked at its end stays unread when it is drawn again`() = readerTest { harness ->
+        val novel = harness.novel(harness.source("src"))
+        val opened = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, opened.id)
+        advanceUntilIdle()
+        model.rendererLanded(model.window.value.generation)
+        model.saveProgress(opened.id, ChapterProgress.Percent.ofWhole(40))
+        model.saveProgress(opened.id, ChapterProgress.Percent.END)
+        advanceUntilIdle()
+        model.setChapterRead(listOf(opened.id), read = false)
+        advanceUntilIdle()
+
+        model.rendererLanded(model.window.value.generation)
+        model.saveProgress(opened.id, ChapterProgress.Percent.END)
+        model.reportChapterEndSeen(opened.id)
+        advanceUntilIdle()
+
+        harness.isRead(opened) shouldBe false
+    }
+
+    /** Its end is on screen as soon as it opens, so a restored reader reports it with nobody having scrolled. */
+    @Test
+    fun `the last chapter unmarked at its end stays unread after a process kill`() = readerTest { harness ->
+        val novel = harness.novel(harness.source("src"))
+        val earlier = harness.chapter(novel, 1.0)
+        val opened = harness.chapter(novel, 2.0)
+        val savedState = SavedStateHandle()
+        val model = harness.open(novel, opened.id, savedState = savedState)
+        advanceUntilIdle()
+        model.rendererLanded(model.window.value.generation)
+        model.setChapterRead(listOf(opened.id), read = false)
+        model.setChapterRead(listOf(earlier.id), read = true)
+        advanceUntilIdle()
+
+        val restored = harness.open(novel, opened.id, savedState = savedState)
+        advanceUntilIdle()
+        restored.rendererLanded(restored.window.value.generation)
+        restored.reportChapterEndSeen(opened.id)
+        advanceUntilIdle()
+
+        harness.isRead(opened) shouldBe false
+    }
+
     /** A finish still landing as the reader closes must not stay claimed into the next session. */
     @Test
     fun `a chapter finished as the reader closes is finished again in the next session`() = readerTest { harness ->
@@ -641,6 +686,28 @@ class NovelReaderViewModelTest {
         model.saveHistory()
         advanceUntilIdle()
 
+        harness.historyOf(novel) shouldBe emptyList()
+    }
+
+    /** The kept state holds a place for a preview too, and read as reading it put the match in History. */
+    @Test
+    fun `a search preview the process was killed on is still a preview`() = readTimeTest { harness, clock ->
+        val novel = harness.novel(harness.source("src"))
+        val previewed = harness.chapter(novel, 1.0)
+        val savedState = SavedStateHandle()
+        val match = ChapterProgress.Percent.ofWhole(40)
+        harness.open(novel, previewed.id, savedState = savedState, startPosition = match, searchPreview = true)
+            .awaitIdleOn(previewed)
+        advanceUntilIdle()
+
+        val restored =
+            harness.open(novel, previewed.id, savedState = savedState, startPosition = match, searchPreview = true)
+        restored.awaitIdleOn(previewed)
+        clock.advance(10.minutes)
+        restored.saveHistory()
+        advanceUntilIdle()
+
+        restored.chapter.value?.progress shouldBe match
         harness.historyOf(novel) shouldBe emptyList()
     }
 
