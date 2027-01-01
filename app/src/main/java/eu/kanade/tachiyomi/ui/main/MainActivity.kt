@@ -154,6 +154,7 @@ import reikai.presentation.local.importedFiles
 import reikai.presentation.navigation.retainAppResultEventBus
 import reikai.presentation.reader.readEntryId // RK
 import reikai.presentation.translate.TranslationQueueRoute
+import reikai.util.LaunchIntent
 import reikai.util.isHandedOver
 import reikai.util.isLauncherIntent
 import reikai.util.toOwnTask
@@ -217,6 +218,8 @@ open class MainActivity : BaseActivity() { // RK
 
     private var navigator: Navigator? = null
 
+    private lateinit var launchIntent: LaunchIntent // RK
+
     private val assistContentManager = AssistContentManager()
 
     init {
@@ -224,14 +227,26 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val isLaunch = savedInstanceState == null
+        // RK: a launch lasts until its intent was acted on, since the library can open after a rotation
+        launchIntent = LaunchIntent(savedInstanceState)
 
         // Prevent splash screen showing up on configuration changes
-        val splashScreen = if (isLaunch) installSplashScreen() else null
+        val splashScreen = if (savedInstanceState == null) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
         // RK -->
-        RecoveryStartup.openWhenReady(this, savedInstanceState) { openLibrary(isLaunch, splashScreen) }
+        RecoveryStartup.openWhenReady(this, savedInstanceState) { openLibrary(!launchIntent.isHandled, splashScreen) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        launchIntent.save(outState)
+    }
+
+    // Nothing listens for a new intent until the library is open, which then acts on this one
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (launchIntent.yieldsTo(intent)) setIntent(intent)
     }
 
     private fun openLibrary(isLaunch: Boolean, splashScreen: SplashScreen?) {
@@ -338,6 +353,7 @@ open class MainActivity : BaseActivity() { // RK
                     this@MainActivity.navigator = navigator
 
                     if (isLaunch) {
+                        launchIntent.handled() // RK
                         // Set start screen
                         handleIntentAction(intent, navigator, resultEventBus) // RK
 

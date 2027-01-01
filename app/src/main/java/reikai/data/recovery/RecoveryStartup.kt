@@ -3,6 +3,7 @@ package reikai.data.recovery
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -40,7 +41,7 @@ internal object RecoveryStartup {
     val isReady: Boolean get() = ::session.isInitialized && state.value === State.Ready
 
     fun start(scope: CoroutineScope, check: Boolean, prepare: suspend () -> RecoveryIssue?, onReady: () -> Unit) {
-        session = Session(scope, prepare, onReady)
+        session = Session(scope, prepare, onReady = onReady)
         session.start(check)
     }
 
@@ -124,6 +125,7 @@ internal object RecoveryStartup {
     internal class Session(
         private val scope: CoroutineScope,
         private val prepare: suspend () -> RecoveryIssue?,
+        private val crash: (Throwable) -> Unit = { Handler(Looper.getMainLooper()).post { throw it } },
         private val onReady: () -> Unit,
     ) {
         var requiredDecision = false
@@ -156,7 +158,8 @@ internal object RecoveryStartup {
                 val issue = runCatchingCancellable { prepare() }.getOrElse { RecoveryIssue.Failure }
                 withUIContext {
                     if (issue == null) {
-                        open()
+                        // The scope only logs a failure, which would leave the loading screen up for good
+                        runCatchingCancellable { open() }.onFailure(crash)
                     } else {
                         requiredDecision = true
                         pending = null

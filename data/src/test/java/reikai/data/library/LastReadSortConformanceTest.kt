@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.novel.NovelHistoryRepositoryImpl
@@ -53,6 +54,24 @@ class LastReadSortConformanceTest {
         type.clearHistory(database)
 
         type.lastRead(database) shouldBe null
+    }
+
+    /** The batch reset a gallery merge makes keeps them, as removing one entry or a series' history does. */
+    @Test
+    fun `a batch reset leaves the history of an unavailable chapter`() = runTest {
+        Type.MANGA.seed(driver)
+        driver.execute(null, "UPDATE chapter SET unavailable_at = 1 WHERE id = 1", 0).await()
+
+        database.historyQueries.resetHistoryByIds(
+            database.historyQueries.getHistoryByMangaId(1L).awaitAsList().map {
+                it.id
+            },
+        )
+
+        database.historyQueries.getHistoryByMangaId(1L).awaitAsList().associate {
+            it.chapter_id to (it.read_at != null)
+        }
+            .getValue(1L) shouldBe true
     }
 
     @ParameterizedTest

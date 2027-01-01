@@ -133,7 +133,11 @@ class SyncChaptersWithSource(
         ) { it.toSyncedChapter() }
         // A new series title has just moved the download folder.
         val stored = beforeWrite() ?: manga
-        val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true || remote?.replace(it.url) == true }
+        val corrections = overridden.moved.filterNot {
+            remote?.skip(it.url) == true || remote?.replace(it.url) == true ||
+                // Its number is read from the label that lost a part of it
+                remote?.keepLabel(it.url) == true
+        }
         // RK <--
 
         val newChapters = mutableListOf<Chapter>()
@@ -154,6 +158,7 @@ class SyncChaptersWithSource(
                     incoming.dateUpload ?: dbChapter.dateUpload,
                     match = dbChapter.match.copy(language = incoming.match.language ?: dbChapter.match.language),
                     details = incoming.details,
+                    memo = incoming.memo,
                 )
             } else if (incoming.scanlators.isEmpty() && dbChapter?.scanlator != null) {
                 incoming.copy(scanlator = dbChapter.scanlator, scanlators = dbChapter.scanlators)

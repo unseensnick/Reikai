@@ -2,6 +2,7 @@ package reikai.data.recovery
 
 import mihon.core.migration.Migration
 import mihon.core.migration.migrations.ChapterNameFoldMigration
+import mihon.core.migration.migrations.LocalSeriesLanguageMigration
 import mihon.core.migration.migrations.MergedDuplicateCarryMigration
 import mihon.core.migration.migrations.MergedGroupCategoriesMigration
 import mihon.core.migration.migrations.MergedViewerFlagsMigration
@@ -25,7 +26,9 @@ internal class RecoveryMigrations(
             // The restored ids cannot establish which files still belong to these rows.
             step is MergedDuplicateCarryMigration || step is MigrateNovelCustomCoverKeysMigration ||
                 step is NovelDownloadRekeyMigration -> false
-            step is MergedGroupCategoriesMigration || step is MergedViewerFlagsMigration -> true
+            // The last only marks the languages to read from the files again, as older rows name none.
+            step is MergedGroupCategoriesMigration || step is MergedViewerFlagsMigration ||
+                step is LocalSeriesLanguageMigration -> true
             else -> upgrade && version > current
         }
     }

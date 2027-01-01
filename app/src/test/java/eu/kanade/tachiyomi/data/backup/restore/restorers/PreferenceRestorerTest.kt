@@ -346,6 +346,28 @@ class PreferenceRestorerTest {
         novel.get() shouldBe manga.get()
     }
 
+    /** A source that moved its site leaves a former link behind for each of its chapters. */
+    @Test
+    fun `a library with many moved links still restores its hidden chapters`() = runTest {
+        val manga = MangaPreferences(store).hiddenChapters()
+        coEvery { releases.reservedAddresses(any()) } returns emptyList()
+        val chapters =
+            List(20_000) {
+                BackupChapter("new$it", "Chapter", release = ReleaseInfo("k$it", aliases = listOf("old$it")))
+            }
+        val value = StringSetPreferenceValue(setOf("7|new1"))
+        restoreEncoded(
+            Backup(
+                listOf(BackupManga(7L, "book", chapters = chapters)),
+                backupPreferences = listOf(BackupPreference(manga.key(), value)),
+            ),
+            RestoreOptions(libraryEntries = false, categories = false, appSettings = true, sourceSettings = false),
+            preferenceRestorer = restorer,
+        )
+
+        manga.get() shouldBe setOf("7|new1")
+    }
+
     @Test
     fun `an unreadable release scan skips and reports just the affected hidden setting`() = runTest {
         val manga = MangaPreferences(store).hiddenChapters()

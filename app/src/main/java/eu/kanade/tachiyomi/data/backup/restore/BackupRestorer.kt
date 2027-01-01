@@ -290,7 +290,8 @@ class BackupRestorer(
 
             // TODO: optionally trigger online library + tracker update
         }
-        if (options.libraryEntries && incoming.deferred.isNotEmpty()) {
+        // Without the library option too: the library already here holds the unavailable chapters the marks are for
+        if (incoming.deferred.isNotEmpty()) {
             restoreIsolated(RestoreSection.APP_SETTINGS, "hidden chapters") {
                 preferenceRestorer.restoreChapterMarks(incoming)
             }

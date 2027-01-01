@@ -117,7 +117,9 @@ class IncomingHiddenMarks {
     private class Addresses {
         var keys: MutableSet<String>? = hashSetOf()
         val retained = mutableMapOf<String, String>()
-        private var remaining = 2 * 1024 * 1024
+
+        // Room for about 100,000 links, since a source that moves its site leaves one behind for every chapter
+        private var remaining = 16 * 1024 * 1024
 
         fun add(source: String, url: String, owner: String? = null, history: Boolean = false) {
             val current = keys ?: return

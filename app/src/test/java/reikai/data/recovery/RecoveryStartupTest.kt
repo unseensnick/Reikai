@@ -30,6 +30,18 @@ class RecoveryStartupTest {
     }
 
     @Test
+    fun `a start that fails after the check crashes instead of loading for good`() = runTest {
+        val failure = IllegalStateException("start")
+        val crashes = mutableListOf<Throwable>()
+        val session = RecoveryStartup.Session(this, { null }, crash = { crashes += it }) { throw failure }
+
+        session.start(check = true)
+        advanceUntilIdle()
+
+        crashes shouldBe listOf(failure)
+    }
+
+    @Test
     fun `workers wait for selection and a saved launch follows only its own generation`() = runTest {
         val selection = CompletableDeferred<RecoveryIssue?>()
         val session = RecoveryStartup.Session(this, { selection.await() }) {}

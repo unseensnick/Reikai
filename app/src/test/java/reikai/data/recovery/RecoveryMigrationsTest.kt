@@ -9,6 +9,7 @@ import mihon.core.migration.migrations.ChapterNameFoldMigration
 import mihon.core.migration.migrations.CustomHttpTemplatePrivateMigration
 import mihon.core.migration.migrations.ImprovePromptColumnMigration
 import mihon.core.migration.migrations.LearnedNameLanguageMigration
+import mihon.core.migration.migrations.LocalSeriesLanguageMigration
 import mihon.core.migration.migrations.MergedDuplicateCarryMigration
 import mihon.core.migration.migrations.MergedGroupCategoriesMigration
 import mihon.core.migration.migrations.MergedViewerFlagsMigration
@@ -26,6 +27,7 @@ class RecoveryMigrationsTest {
     private val fold = ChapterNameFoldMigration(backfill, preferences)
     private val flags = MergedViewerFlagsMigration(mockk())
     private val categories = MergedGroupCategoriesMigration(mockk())
+    private val languages = LocalSeriesLanguageMigration(mockk(), mockk(), mockk(), mockk(), mockk(), preferences)
     private val http = CustomHttpTemplatePrivateMigration(preferences)
     private val setup = Migration.of(Migration.ALWAYS) { true }
     private val steps = setOf(
@@ -33,6 +35,7 @@ class RecoveryMigrationsTest {
         flags,
         Migration.of(flags.version) { true },
         fold,
+        languages,
         ImprovePromptColumnMigration(mockk(), mockk()),
         http,
         LearnedNameLanguageMigration(mockk(), mockk()),
@@ -43,7 +46,7 @@ class RecoveryMigrationsTest {
     fun `replay only conversions based on saved rows and leave the live backfill flag alone`() = runTest {
         val replay = RecoveryMigrations(current = 217, saved = 199, target = 217, all = steps)
         replay.old shouldBe 199
-        replay.migrations shouldBe listOf(categories, flags)
+        replay.migrations shouldBe listOf(categories, flags, languages)
         val owed = preferences.getBoolean(Preference.appStateKey("chapter_name_fold_owed"), false)
         replay.rebuild?.rebuildIndex()
         owed.isSet() shouldBe false
@@ -72,7 +75,7 @@ class RecoveryMigrationsTest {
 
     @Test
     fun `no eligible steps still reaches the explicit marker completion path`() {
-        val replay = RecoveryMigrations(current = 217, saved = 209, target = 217, all = steps)
+        val replay = RecoveryMigrations(current = 217, saved = 209, target = 217, all = steps - languages)
         replay.old shouldBe 217
         replay.migrations.isEmpty() shouldBe true
         replay.rebuild shouldBe fold
@@ -84,7 +87,7 @@ class RecoveryMigrationsTest {
         missingSnapshot.migrations.isEmpty() shouldBe true
         missingSnapshot.rebuild shouldBe fold
         val missingLive = RecoveryMigrations(current = 0, saved = 206, target = 217, all = steps)
-        missingLive.migrations shouldBe listOf(flags)
+        missingLive.migrations shouldBe listOf(flags, languages)
         missingLive.rebuild shouldBe fold
     }
 

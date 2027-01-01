@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter // RK
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import reikai.domain.download.ChapterFileGuard // RK
 import reikai.domain.download.DownloadProtection // RK
@@ -495,9 +497,12 @@ class DownloadManager(
                 if (fileGuard.blocksTitleMove(StoredType.MANGA, owner, newTitle)) {
                     return@withChapterFiles null
                 }
-                if (!commit()) return@withChapterFiles false
-                moveMangaFolder(manga, newTitle)
-                true
+                // Whole once begun: the title stored without its folder leaves every download under the old name
+                withContext(NonCancellable) {
+                    if (!commit()) return@withContext false
+                    moveMangaFolder(manga, newTitle)
+                    true
+                }
             }
         }
 

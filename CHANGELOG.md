@@ -269,6 +269,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A downloaded novel chapter whose file was emptied now says to download it again instead of showing a blank page.**
 - **In a merged series, deleting chapters after reading now leaves downloads from a source in incognito alone.**
 - **A page a site sends only part of is no longer saved as the whole picture.**
+- **Leaving a series' page while its source renames it no longer strands its downloads under the old name.** On manga and novels.
 
 ### Reader
 
@@ -778,6 +779,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An open manga or novel page now follows Settings -> Tracking -> Share trackers across merged sources as soon as you change it.**
 - **Marking a chapter read with tracker updates set to Ask no longer asks to update a tracker you have logged out of, on manga and novels.**
 - **Progress waiting to be sent to a tracker is no longer dropped when Reikai fails to look up the tracked series, on manga and novels.**
+- **Progress still waiting for your trackers is tried again when you open the app, even after earlier tries gave up.**
 - **Trackers are no longer told a manga or novel chapter is read when Reikai failed to save it as read.** Its download is kept too, and finishing the chapter again retries.
 - **A tracker's start date before 1970 is no longer replaced when you set the first chapter read.**
 - **The tracker sheet opens without a delay (from Mihon).** Upstream: mihon f0c8ccac1.

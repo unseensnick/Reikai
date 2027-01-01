@@ -28,6 +28,7 @@ import coil3.util.DebugLogger
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.createGraphFactory
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.track.service.DelayedTrackingUpdateWorker
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
 import eu.kanade.domain.ui.model.shownWith
@@ -86,6 +87,7 @@ import reikai.data.recovery.scheduleRecoveryExpiry
 import reikai.data.work.RecoveryWorkers
 import reikai.data.work.WorkerStartFailures
 import reikai.domain.chapter.ChapterReview
+import reikai.domain.novel.track.NovelDelayedTrackingUpdateWorker
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.util.dumpHeapOnFatalOom
 import tachiyomi.core.common.i18n.stringResource
@@ -254,6 +256,12 @@ class App :
         // service's is safe: an app cannot cancel the notification of its own foreground service.
         scope.launchIO { cancelNotification(Notifications.ID_NOVEL_TTS) }
         // RK <--
+
+        // RK: progress still waiting for the trackers, whose job may have given up
+        scope.launchIO {
+            DelayedTrackingUpdateWorker.resumeTask(this@App, graph.delayedTrackingStore)
+            NovelDelayedTrackingUpdateWorker.resumeTask(this@App, graph.novelDelayedTrackingStore)
+        }
 
         // RK: a local move's stored translations a kill left behind its rows' move
         scope.launchIO {

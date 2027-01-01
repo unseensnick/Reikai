@@ -9,6 +9,7 @@ import mihon.core.metro.metroGraph
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.track.drainDelayedTracking
 import reikai.domain.track.enqueueDelayedTracking
+import reikai.domain.track.resumeDelayedTracking
 
 /**
  * Drains the novel tracking queue through the same kernel as Mihon's manga job. A class of its own
@@ -41,6 +42,10 @@ class NovelDelayedTrackingUpdateWorker(private val context: Context, workerParam
 
         fun setupTask(context: Context) {
             enqueueDelayedTracking<NovelDelayedTrackingUpdateWorker>(context, TAG)
+        }
+
+        fun resumeTask(context: Context, queue: NovelDelayedTrackingStore) {
+            resumeDelayedTracking<NovelDelayedTrackingUpdateWorker>(context, TAG, queue)
         }
     }
 }

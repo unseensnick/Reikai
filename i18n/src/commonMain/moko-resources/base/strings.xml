@@ -1784,7 +1784,7 @@
     <string name="recovery_not_available">No recovery copy</string>
     <string name="recovery_review">Review recovery copy</string>
     <string name="recovery_review_next_start">Review this copy the next time the app starts?</string>
-    <string name="recovery_review_pending">Reopen the app after it closes to review this copy</string>
+    <string name="recovery_review_pending">Close and reopen the app to review this copy</string>
     <string name="recovery_restore_warning">Restoring replaces your library. Later changes may be lost. Pending downloads, translations and exports will be set aside.</string>
     <string name="recovery_delete">Delete recovery copy?</string>
     <string name="recovery_wait">Preparing your library…</string>

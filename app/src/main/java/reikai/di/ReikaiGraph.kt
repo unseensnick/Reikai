@@ -1,6 +1,7 @@
 package reikai.di
 
 import eu.kanade.domain.source.interactor.ToggleIncognito
+import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.cache.PagePreviewCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverMetadata
 import eu.kanade.tachiyomi.data.saver.ImageSaver
@@ -37,6 +38,7 @@ import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.interactor.RepairNovelDetails
+import reikai.domain.novel.track.NovelDelayedTrackingStore
 import reikai.domain.novel.track.NovelDelayedTrackingUpdateWorker
 import reikai.domain.recommendation.ReikaiRecommendationPreferences
 import reikai.domain.recommendation.taste.RefreshTrackerLibrary
@@ -93,6 +95,9 @@ import tachiyomi.domain.storage.service.StorageManager
  * `context.appGraph.x`; keeping them here leaves `AppGraph` close enough to Mihon's to sync by hunk.
  */
 interface ReikaiGraph {
+    val delayedTrackingStore: DelayedTrackingStore
+    val novelDelayedTrackingStore: NovelDelayedTrackingStore
+
     fun inject(novelDownloadWorker: NovelDownloadWorker)
     fun inject(novelUpdateWorker: NovelUpdateWorker)
     fun inject(trackerRefreshWorker: TrackerRefreshWorker)

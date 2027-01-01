@@ -183,7 +183,8 @@ private suspend fun syncUnlocked(
         val missing = dbChapters.filter { it.url !in draftUrls && (it.page.toLongOrNull() ?: 1L).toString() in pages }
         if (missing.isNotEmpty()) {
             val labels = missing.mapTo(hashSetOf()) { it.name }
-            val numbers = missing.mapTo(hashSetOf()) { it.chapterNumber }
+            // As the source counts them, which is what the new links are compared by
+            val numbers = missing.mapTo(hashSetOf()) { overrides[it.url]?.sourceNumber ?: it.chapterNumber }
             if (!unknownTotal) {
                 sourceChapters.filter { it.url !in dbByUrl && (it.name in labels || it.chapterNumber in numbers) }
                     .mapTo(doubtful) { it.url }
@@ -212,7 +213,10 @@ private suspend fun syncUnlocked(
         draftUrls,
     ) { it.toSyncedChapter() }
     beforeWrite()
-    val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true || remote?.replace(it.url) == true }
+    val corrections = overridden.moved.filterNot {
+        remote?.skip(it.url) == true || remote?.replace(it.url) == true ||
+            remote?.keepLabel(it.url) == true
+    }
 
     val managedUrls = mutableSetOf<String>()
     for (sourceChapter in sourceChapters) {

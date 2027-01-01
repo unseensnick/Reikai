@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.notificationManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.notification.isHiddenAdult
@@ -248,6 +250,13 @@ class NovelDownloadManager(
             listOf(chapter.downloadRelease()),
         )
 
+    /** [novel] and [chapter] as stored now, or null once they can no longer take the download begun for them. */
+    private suspend fun writableRows(novel: Novel, chapter: NovelChapter): Pair<Novel, NovelChapter>? {
+        val owner = novelRepo.getById(novel.id)?.takeIf { it.source == novel.source } ?: return null
+        val current = chapterRepo.getById(chapter.id)?.takeIf { it.url == chapter.url } ?: return null
+        return (owner to current).takeUnless { blocked(owner, current) }
+    }
+
     private suspend fun blocked(novel: Novel, chapter: NovelChapter) = !inspect(novel, chapter).writable(chapter.id)
 
     /** Queue [chapters], dropping any already on disk, as Mihon's Downloader.queueChapters does, so no
@@ -433,9 +442,11 @@ class NovelDownloadManager(
                 if (fileGuard.blocksTitleMove(StoredType.NOVELS, owner, newTitle)) {
                     return@withChapterFiles null
                 }
-                if (!commit()) return@withChapterFiles false
-                moveNovelFolder(novel, newTitle)
-                true
+                withContext(NonCancellable) {
+                    if (!commit()) return@withContext false
+                    moveNovelFolder(novel, newTitle)
+                    true
+                }
             }
         }
 
@@ -728,7 +739,7 @@ class NovelDownloadManager(
             while (true) {
                 // A pause cancels the worker mid-attempt, and the last attempt has no delay to rethrow it.
                 ok = runCatchingCancellable {
-                    if (attempt > 0 && blocked(novel, chapter)) {
+                    if (attempt > 0 && writableRows(novel, chapter) == null) {
                         stale = true
                         return@runCatchingCancellable false
                     }
@@ -740,11 +751,7 @@ class NovelDownloadManager(
                         if (dropped) return@withLock true
                         // A sync can change the destination name during the fetch. Never write the old
                         // response to a release that disappeared or changed address in the meantime.
-                        val owner = novelRepo.getById(novel.id)
-                        val current = chapterRepo.getById(chapter.id)
-                        if (owner == null || owner.source != novel.source || current == null ||
-                            current.url != chapter.url || blocked(owner, current)
-                        ) {
+                        val (owner, current) = writableRows(novel, chapter) ?: run {
                             stale = true
                             return@withLock false
                         }

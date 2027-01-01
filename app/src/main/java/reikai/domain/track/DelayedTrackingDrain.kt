@@ -66,6 +66,22 @@ inline fun <reified W : ListenableWorker> delayedTrackingRequest(tag: String): O
         .build()
 
 /** A new failure replaces the pending retry, so each queue has at most one, named by its [tag]. */
-inline fun <reified W : ListenableWorker> enqueueDelayedTracking(context: Context, tag: String) {
-    context.workManager.enqueueUniqueWork(tag, ExistingWorkPolicy.REPLACE, delayedTrackingRequest<W>(tag))
+inline fun <reified W : ListenableWorker> enqueueDelayedTracking(
+    context: Context,
+    tag: String,
+    policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
+) {
+    context.workManager.enqueueUniqueWork(tag, policy, delayedTrackingRequest<W>(tag))
+}
+
+/**
+ * Schedules the retry again where something waits in [queue] and none is scheduled: a job gives up after a few tries,
+ * which waiting for the library to open uses up too, and only another failed push would have brought it back.
+ */
+inline fun <reified W : ListenableWorker> resumeDelayedTracking(
+    context: Context,
+    tag: String,
+    queue: DelayedTrackingStore,
+) {
+    if (queue.getItems().isNotEmpty()) enqueueDelayedTracking<W>(context, tag, ExistingWorkPolicy.KEEP)
 }

@@ -10,6 +10,7 @@ import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import reikai.domain.track.drainDelayedTracking
 import reikai.domain.track.enqueueDelayedTracking
+import reikai.domain.track.resumeDelayedTracking
 import tachiyomi.domain.track.interactor.GetTracks
 
 class DelayedTrackingUpdateWorker(private val context: Context, workerParams: WorkerParameters) :
@@ -43,6 +44,10 @@ class DelayedTrackingUpdateWorker(private val context: Context, workerParams: Wo
         // RK --> the request is the enqueueDelayedTracking kernel the novel job uses; port upstream changes there
         fun setupTask(context: Context) {
             enqueueDelayedTracking<DelayedTrackingUpdateWorker>(context, TAG)
+        }
+
+        fun resumeTask(context: Context, queue: DelayedTrackingStore) {
+            resumeDelayedTracking<DelayedTrackingUpdateWorker>(context, TAG, queue)
         }
         // RK <--
     }

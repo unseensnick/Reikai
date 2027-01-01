@@ -58,7 +58,8 @@ class BackupChapter(
             name = this@BackupChapter.name,
             // RK --> Ignore stale precision if another writer changed the legacy field.
             chapterNumber = preciseChapterNumber?.takeIf { it.isFinite() && it.toFloat() == chapterNumber }
-                ?: chapterNumber.toDouble(),
+                // By way of text, or 10.1 reads back a little above itself and a tracker refuses it
+                ?: chapterNumber.toString().toDouble(),
             // RK <--
             scanlator = this@BackupChapter.scanlator?.ifBlank { null } ?: groups.joinToString().ifEmpty { null }, // RK
             scanlators = groups, // RK

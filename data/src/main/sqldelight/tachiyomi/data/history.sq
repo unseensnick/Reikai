@@ -30,7 +30,8 @@ WHERE id = :id
 resetHistoryByIds:
 UPDATE history
 SET read_at = NULL
-WHERE id IN :historyIds;
+WHERE id IN :historyIds
+  AND EXISTS (SELECT 1 FROM chapter C WHERE C.id = history.chapter_id AND C.unavailable_at IS NULL);
 
 resetHistoryByMangaId:
 UPDATE history

@@ -1372,6 +1372,36 @@ class ChapterSyncConformanceTest {
         h.order(old.id) shouldBe 1L
     }
 
+    /** Read from "Bonus", the source's number would be lost, and clearing the correction would bring that back. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a label that lost its volume leaves the source number a correction replaced`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/one", 1.0, name = "Vol. 1 Ch. 1")
+        val _ = type.sync(database, first)
+        val overrides = ChapterNumberOverrideRepositoryImpl(database)
+        overrides.set(type.contentType, OWNER, first.url, 10.0)
+
+        val _ = h.sync(first.copy(name = "Vol. 1", number = -1.0))
+
+        overrides.getByOwner(type.contentType, OWNER).getValue(first.url).sourceNumber shouldBe 1.0
+    }
+
+    /** An extension can need the new memo to open the chapter at all. */
+    @Test
+    fun `a label that lost its volume still takes the new memo`() = runTest {
+        Type.MANGA.seed(driver)
+        val h = RecoveryHarness(Type.MANGA)
+        val first = Listed("/one", 1.0, name = "Vol. 1 Ch. 1")
+        val _ = Type.MANGA.sync(database, first)
+        val memo = JsonObject(mapOf("id" to JsonPrimitive("new")))
+
+        val _ = h.sync(first.copy(name = "Ch. 1", memo = memo))
+
+        ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single().memo shouldBe memo
+    }
+
     private suspend fun delivered(type: Type, result: Synced): Pair<Set<String>, Set<String>> {
         val store = EmittingPreferenceStore()
         val marks = InMemoryChapterCopyMarks()

@@ -89,7 +89,7 @@ class ReleaseExportTest {
         chapter.number shouldBe "19a"
         chapter.volume shouldBe "2"
         chapter.language shouldBe "ja"
-        chapter.toChapterImpl().chapterNumber shouldBe 19.1f.toDouble()
+        chapter.toChapterImpl().chapterNumber shouldBe 19.1
         chapter.release shouldBe null
     }
 

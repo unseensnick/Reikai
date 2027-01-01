@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import kotlinx.coroutines.launch
 import reikai.data.recovery.DatabaseRecovery
 import reikai.data.recovery.RecoveryChoice
@@ -147,7 +149,7 @@ class RecoveryActivity : BaseActivity() {
             is RecoveryIssue.Storage -> {
                 val message = if (issue.canSkip) MR.strings.recovery_copy_space else MR.strings.recovery_space
                 Text(stringResource(message, Formatter.formatFileSize(this, issue.required)))
-                Button(onClick = { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }) {
+                Button(onClick = { startActivityOrToast(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }) {
                     Text(stringResource(MR.strings.recovery_manage_storage))
                 }
                 TextButton(onClick = RecoveryStartup::retry) { Text(stringResource(MR.strings.action_retry)) }
@@ -194,7 +196,7 @@ class RecoveryActivity : BaseActivity() {
         var cleanup by remember { mutableStateOf(recovery.hasCopy()) }
         var busy by remember { mutableStateOf(false) }
         var confirmation by remember { mutableStateOf<Int?>(null) }
-        var message by remember { mutableStateOf<String?>(null) }
+        var message by rememberSaveable { mutableStateOf<String?>(null) }
 
         fun change(selection: Int) {
             busy = true

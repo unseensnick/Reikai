@@ -1,6 +1,7 @@
 package exh.eh
 
 import android.content.Context
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -184,6 +185,18 @@ class EHentaiUpdateHelperTest {
 
             reconcile.stamps shouldBe emptyList()
             reconcile.moves shouldBe emptyMap()
+        }
+
+    /** Out of the library it would not be found again, and what it held stayed with it. */
+    @Test
+    fun `a merge stopped part way leaves the discarded version in the library for the next one`(@TempDir dir: File) =
+        runTest {
+            val reconcile = Reconcile(dir, acceptedInLibrary = true)
+            reconcile.beforeInsert = { throw IllegalStateException("stopped") }
+
+            shouldThrow<IllegalStateException> { reconcile.run(newerVersion) }
+
+            reconcile.library.rows.getValue(2L).favorite shouldBe true
         }
 
     /**

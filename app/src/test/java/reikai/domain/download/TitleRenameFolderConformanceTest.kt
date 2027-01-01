@@ -12,9 +12,12 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -106,6 +109,21 @@ class TitleRenameFolderConformanceTest {
         disk.names() shouldBe listOf("OLD")
     }
 
+    /** Leaving the page then left every download under the old name, with nothing to move them again. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("halves")
+    fun `a title change stopped once the title is stored still moves the folder`(half: TitleRenameHalf) = runTest {
+        File(root, "src/Old").mkdirs()
+        lateinit var refresh: Job
+
+        refresh = launch {
+            half.rename(UniFile.fromFile(root)!!, otherTitles = emptyList()) { refresh.cancel() }
+        }
+        refresh.join()
+
+        File(root, "src").list()!!.toSet() shouldBe setOf("New")
+    }
+
     /** Storage dodges a name taken since the lookup with "name (1)" and reports success; neither half keeps that. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
@@ -127,13 +145,23 @@ class TitleRenameFolderConformanceTest {
 
 interface TitleRenameHalf {
     /** Retitles an entry stored as "Old", whose folder sits at `src/Old` under [downloads], to [newTitle]. */
-    suspend fun rename(downloads: UniFile, otherTitles: List<String>, newTitle: String = "New")
+    suspend fun rename(
+        downloads: UniFile,
+        otherTitles: List<String>,
+        newTitle: String = "New",
+        onCommit: () -> Unit = {},
+    )
 }
 
 class MangaTitleRenameHalf : TitleRenameHalf {
     override fun toString() = "manga"
 
-    override suspend fun rename(downloads: UniFile, otherTitles: List<String>, newTitle: String) {
+    override suspend fun rename(
+        downloads: UniFile,
+        otherTitles: List<String>,
+        newTitle: String,
+        onCommit: () -> Unit,
+    ) {
         val manga = Manga.create().copy(id = 1L, source = 1L, title = "Old")
         val sourceFolder = downloads.findFile("src")!!
         val manager = DownloadManager(
@@ -159,18 +187,26 @@ class MangaTitleRenameHalf : TitleRenameHalf {
                 coEvery { awaitQueueRestored() } just runs
             },
             pendingDeleter = mockk(),
-            sourceTitles = mockk { coEvery { otherMangaTitles(setOf(1L), 1L) } returns otherTitles },
+            sourceTitles = mockk {
+                coEvery { otherMangaTitles(setOf(1L), 1L) } coAnswers
+                    { otherTitles.also { yield() } }
+            },
             getChaptersByMangaId = mockk(),
         )
 
-        manager.renameManga(manga, newTitle)
+        manager.renameManga(manga, newTitle) { true.also { onCommit() } }
     }
 }
 
 class NovelTitleRenameHalf : TitleRenameHalf {
     override fun toString() = "novel"
 
-    override suspend fun rename(downloads: UniFile, otherTitles: List<String>, newTitle: String) {
+    override suspend fun rename(
+        downloads: UniFile,
+        otherTitles: List<String>,
+        newTitle: String,
+        onCommit: () -> Unit,
+    ) {
         val novel = Novel.create().copy(id = 1L, source = "src", url = "/n", title = "Old")
         val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
         val manager = NovelDownloadManager(
@@ -207,6 +243,6 @@ class NovelTitleRenameHalf : TitleRenameHalf {
             chapterSaved = { _, _, _ -> },
         )
 
-        val _ = manager.renameNovel(novel, newTitle) { true }
+        val _ = manager.renameNovel(novel, newTitle) { true.also { onCommit() } }
     }
 }

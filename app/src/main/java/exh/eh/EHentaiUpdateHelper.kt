@@ -113,12 +113,11 @@ class EHentaiUpdateHelper(
 
             // Through the library's own add and removal, so the source's account hears of both. The add
             // goes first: if it fails the discarded versions stay, and nothing else is changed. The
-            // removal keeps covers, since a custom cover on a discarded version is not carried over.
+            // removal comes last, once all they held is carried: a version is found by its place in the library, so a
+            // merge stopped before it runs again whole. It keeps covers, since a custom one is not carried over.
             if (libraryAdder.favoriteForAdd(accepted.manga.id) == null) {
                 return Triple(accepted, emptyList(), emptyList())
             }
-            val _ = removeMangaFromLibrary.takeOut(toDiscard.map { it.manga.id })
-
             chapterRepository.updateAll(chapterUpdates)
             // The stored rows, not newChapters (still id -1), go back to the caller: the update
             // notification opens, marks read and downloads them by id.
@@ -156,6 +155,7 @@ class EHentaiUpdateHelper(
             rootsToMutate.forEach {
                 groupCategories.set(it.manga.id, newCategories, mangaMergeManager)
             }
+            val _ = removeMangaFromLibrary.takeOut(toDiscard.map { it.manga.id })
 
             Triple(newAccepted, toDiscard, inserted)
         } else {
