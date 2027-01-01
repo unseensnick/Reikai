@@ -47,6 +47,8 @@ class ReleaseFiles(
     private val releases: Map<Long, DownloadRelease>,
     private val entries: Map<String, UniFile>?,
     private val transfers: ReleaseTransfers,
+    /** Each stand-in by id, with the waiting chapter it is listed in place of. */
+    private val standIns: Map<Long, Long> = emptyMap(),
     private val canPark: (ReleaseRow) -> Boolean = { false },
 ) {
     private val storage get() = ChapterFiles(context, checkNotNull(root))
@@ -60,12 +62,19 @@ class ReleaseFiles(
     }
 
     private suspend fun ownership(owner: Long): DownloadOwnership = index ?: checkNotNull(
-        guard.ownership(type, owner, releases, checkNotNull(entries).values),
+        guard.ownership(type, owner, releases, checkNotNull(entries).values, ::names),
     ).also { index = it }
+
+    /** The names a file of [release] may have. One a waiting chapter shares with its stand-in is the waiting one's. */
+    private fun names(release: DownloadRelease): Set<String> {
+        val own = guard.names(type, release)
+        val first = standIns[release.id]?.let(releases::get)?.takeIf { it.unavailableAt != null } ?: return own
+        return own - guard.names(type, first) - names(first)
+    }
 
     private fun matches(release: DownloadRelease): List<UniFile> {
         val listed = checkNotNull(entries)
-        val names = guard.names(type, release)
+        val names = names(release)
         check(
             names.none {
                 it in unfinished ||
@@ -208,6 +217,7 @@ class RecoveryDownloads(
     private val guard: ChapterFileGuard,
     private val ledger: ReleaseLedger,
     private val transfers: ReleaseTransfers,
+    private val settings: RecoveryPreferences,
     private val manga: () -> DownloadManager,
     private val novels: () -> NovelDownloadManager,
     private val mangaIndex: () -> DownloadCache,
@@ -256,7 +266,8 @@ class RecoveryDownloads(
             checkNotNull(it.name)
         }
         check(root?.uri == root(type)?.uri)
-        return ReleaseFiles(context, root, type, guard, releases, files, transfers) { row ->
+        val standIns = settings.held(type, owner).associate { it.standIn to it.id }
+        return ReleaseFiles(context, root, type, guard, releases, files, transfers, standIns) { row ->
             val manager = manga()
             if (!manager.isQueueRestored || manager.isWriting(row.id) || root?.uri != root(type)?.uri) {
                 return@ReleaseFiles false

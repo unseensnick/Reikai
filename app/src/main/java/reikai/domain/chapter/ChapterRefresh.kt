@@ -220,7 +220,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     }
     // Unchanged listings normally skip the recovery service entirely.
     val resume = complete && absent.isEmpty() && changes.isEmpty() && preserve.isEmpty() && incomplete.isEmpty() &&
-        recoveryPreferences?.invoke()?.let { !it.reviewMoves() && it.heldMoves(type, owner).isSet() } == true
+        recoveryPreferences?.invoke()?.let { !it.reviewMoves() && it.held(type, owner).isNotEmpty() } == true
     val needsLedger = absent.isNotEmpty() || arrivals.isNotEmpty() || changes.isNotEmpty() || resume
     if (!needsLedger && preserve.isEmpty() && incomplete.isEmpty()) return null
     val writer = if (needsLedger) manager ?: recovery?.invoke() else null

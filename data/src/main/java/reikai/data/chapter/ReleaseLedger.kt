@@ -120,23 +120,14 @@ class ReleaseLedger(private val db: Database) {
 
     suspend fun <T> atomic(block: suspend () -> T): T = db.transactionWithResult { block() }
 
-    suspend fun ensureKeys(type: StoredType, owner: Long) {
-        if (type ==
-            StoredType.MANGA
-        ) {
-            references.ensureMangaKeys(listOf(owner))
-        } else {
-            references.ensureNovelKeys(listOf(owner))
-        }
-    }
-
-    suspend fun editVersions(type: StoredType, owner: Long): Map<Long, List<String>> {
-        fun revision(id: Long, field: String, cleared: Long, value: String?, origin: String, number: Long) =
-            id to "$field:$origin:$number:$cleared:$value"
+    /** The chapters holding a decision a link would undo or leave behind: all but being read or bookmarked. */
+    suspend fun decided(type: StoredType, owner: Long): Set<Long> {
+        fun decision(id: Long, field: String, cleared: Long, value: String?, origin: String, revision: Long) =
+            id to !(field in setOf("read", "bookmark") && cleared == 0L && value == "1")
         return when (type) {
-            StoredType.MANGA -> references.mangaDecisions(listOf(owner), ::revision)
-            StoredType.NOVELS -> references.novelDecisions(listOf(owner), ::revision)
-        }.awaitAsList().groupBy({ it.first }, { it.second })
+            StoredType.MANGA -> references.mangaDecisions(listOf(owner), ::decision)
+            StoredType.NOVELS -> references.novelDecisions(listOf(owner), ::decision)
+        }.awaitAsList().mapNotNullTo(hashSetOf()) { (id, decided) -> id.takeIf { decided } }
     }
 
     fun observeMoves() = queries.moves { manga, owner, id, title, name, pending, seq, batch, current ->
@@ -527,6 +518,17 @@ class ReleaseLedger(private val db: Database) {
                 StoredType.NOVELS -> queries.copyNovelPosition(shadow.id, row.owner, row.id)
             }
             check(changed == 1L)
+            // Grouped statements, which run only when awaited
+            when (type) {
+                StoredType.MANGA -> {
+                    val _ = labels.mergeMangaHistory(row.id, shadow.id).await()
+                    val _ = db.reading_sessionQueries.moveManga(row.id, shadow.id).await()
+                }
+                StoredType.NOVELS -> {
+                    val _ = labels.mergeNovelHistory(row.id, shadow.id).await()
+                    val _ = db.reading_sessionQueries.moveNovel(row.id, shadow.id).await()
+                }
+            }
         }
         // Persist the same source label that a second refresh will see. A manual
         // correction stays on its owner, even when the source changes its number.

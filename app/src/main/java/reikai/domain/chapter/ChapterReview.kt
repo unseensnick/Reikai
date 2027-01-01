@@ -204,6 +204,7 @@ class ChapterReview(
                 }
                 for (edit in edits) edit()
             }
+            options.hold(type, owner, settled = batch.changes.mapTo(hashSetOf()) { it.row.id }, waiting = emptyList())
             if (batch.action != ReviewAction.REMOVE) recovery.reconcileHidden(type, rows)
             true
         }
@@ -292,6 +293,14 @@ class ChapterReview(
         } else {
             null
         }
+        // Kept while the storage could not be read, so its file is recorded as its own now that it can
+        val unclaimed = found?.getOrNull()?.takeIf {
+            options.held(type, owner).any { it.id == id && it.at == since } &&
+                transfers.claims(checkNotNull(row.recovery)).isEmpty()
+        }
+        if (unclaimed != null) {
+            transfers.protect(checkNotNull(row.recovery), unclaimed.root, unclaimed.path, unclaimed.proof)
+        }
         // A restored row and a matching filename are not proof of ownership.
         val file = found?.getOrNull()?.takeIf {
             row.recovery != null &&
@@ -379,6 +388,7 @@ class ChapterReview(
                     ledger.delete(item.type, row)
                 }
                 committed = true
+                options.hold(item.type, row.owner, settled = setOf(row.id), waiting = emptyList())
                 if (retired != null) downloads.reindex(item.type)
             } finally {
                 if (committed) retired?.finish() else retired?.restore()
@@ -419,6 +429,8 @@ class ChapterReview(
             }
             rows to id
         }
+        // Decided by hand, so an undo of it is not linked again by the next refresh
+        options.hold(type, row.owner, settled = setOf(row.id), waiting = emptyList())
         recovery.reconcileHidden(type, before)
         if (file != null) downloads.finish(type, row.owner, id, fresh = true)
     }
@@ -484,6 +496,7 @@ class ChapterReview(
                 ledger.forget(id, record.sequence)
             }
         }
+        options.hold(type, owner, settled = setOf(row.id), waiting = emptyList())
         recovery.reconcileHidden(type, rows)
         if (file != null) downloads.finish(type, owner, id, fresh = true)
     }

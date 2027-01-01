@@ -79,6 +79,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -396,6 +397,7 @@ class MangaReaderViewModelHarness private constructor(
                 getChaptersByMangaId = GetChaptersByMangaId(chapters),
                 getNextChapters = GetNextChapters(GetChaptersByMangaId(chapters), getManga, mockk(relaxed = true)),
                 upsertHistory = UpsertHistory(history),
+                getHistory = GetHistory(history),
                 readingLog = NoReadingLog,
                 copyMarks = copyMarks,
                 localVolumes = NoLocalVolumes,

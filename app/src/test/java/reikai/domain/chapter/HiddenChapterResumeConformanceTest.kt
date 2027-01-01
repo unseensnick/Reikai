@@ -184,6 +184,7 @@ class HiddenChapterResumeConformanceTest {
                 mergeManager,
                 mockk(),
                 NovelChapterSettings(novelRepository),
+                mockk(),
             )
                 .awaitFirstUnreadInGroup(1L, downloadedOnly = false) { _, _ -> emptySet() }?.id
         }

@@ -32,6 +32,7 @@ import reikai.data.chapter.DownloadReleases
 import reikai.data.chapter.ReleaseRow
 import reikai.data.chapter.ReleaseTransfers
 import reikai.domain.chapter.RecoveryDownloads
+import reikai.domain.chapter.RecoveryPreferences
 import reikai.domain.chapter.ReleaseFiles
 import reikai.domain.chapter.VerifiedDownload
 import reikai.domain.library.StoredType
@@ -362,7 +363,8 @@ class ChapterFileGuardTest {
                 listOf(Chapter_file_claim(1L, rootId, ChapterFiles.pathKey(path), path, proof, 1L))
         }
         val downloads = RecoveryDownloads(
-            mockk(), storage, files, mockk(), transfers, { mockk() }, { mockk() }, { mockk() }, { mockk() },
+            mockk(), storage, files, mockk(), transfers,
+            RecoveryPreferences(InMemoryPreferenceStore()), { mockk() }, { mockk() }, { mockk() }, { mockk() },
         )
         val row = activeRow().copy(id = held.id, url = held.url, since = held.unavailableAt, recovery = 1L)
         downloads.scan(type, owner.id).locate(row) shouldBe VerifiedDownload(rootId, path, proof)
@@ -386,7 +388,8 @@ class ChapterFileGuardTest {
         val held = retained.copy(name = "Other", claims = listOf(claim))
         coEvery { store.all(type, listOf(owner.id)) } returns listOf(active, held)
         val downloads = RecoveryDownloads(
-            mockk(), storage, guard, mockk(), mockk(), { mockk() }, { mockk() }, { mockk() }, { mockk() },
+            mockk(), storage, guard, mockk(), mockk(),
+            RecoveryPreferences(InMemoryPreferenceStore()), { mockk() }, { mockk() }, { mockk() }, { mockk() },
         )
         val scan = downloads.scan(type, owner.id)
         scan.locate(activeRow()) shouldBe null
@@ -424,7 +427,7 @@ class ChapterFileGuardTest {
         val file = File(folder, live.primary(type, active) + ".cbz").apply { writeText("original") }
         File(folder, live.primary(type, other) + IN_FLIGHT_SUFFIX).mkdirs()
         val downloads = RecoveryDownloads(
-            mockk(), storage, live, mockk(), mockk(),
+            mockk(), storage, live, mockk(), mockk(), RecoveryPreferences(InMemoryPreferenceStore()),
             {
                 mockk {
                     every { isQueueRestored } returns true

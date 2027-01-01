@@ -225,6 +225,7 @@ class MergedResumeDownloadedConformanceTest {
                 mergeManager,
                 mergedChapterProvider,
                 NovelChapterSettings(novelRepository),
+                mockk(),
             )
         }
 

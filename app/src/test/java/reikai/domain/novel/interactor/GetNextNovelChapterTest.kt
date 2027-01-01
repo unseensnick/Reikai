@@ -34,6 +34,7 @@ class GetNextNovelChapterTest {
         mergeManager,
         mergedChapterProvider,
         NovelChapterSettings(novelRepository),
+        mockk(),
     )
 
     @BeforeEach

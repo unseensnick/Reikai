@@ -166,6 +166,6 @@ Test results below belong to the original steps. Repeat the upgrade and recovery
      - Read 25 merged novel chapters and nine manga ones while links changed, chapters disappeared and one split in two. Every read stayed and the library count matched.
      - An upgrade from 0.5.2 with 20,000 chapters names the space it needs, offers to go on without a copy when only that does not fit, and stops safely with none left.
      - Reading with no free space closed the app over a chapter's word count. Fixed, as was a download index that believed a missing SD card was empty.
-     - **Still open.** A link change made while the card is out waits for review and never reconnects when it is back (seen twice, after one refresh and after two). Linking by hand restores the reads. Doing that twice leaves two waiting copies per downloaded chapter, which bulk linking then refuses.
-     - **Still open.** When another source takes the lead by listing more chapters, Resume opens its copy at the start instead of the part-read one.
+     - A link change made while the card is out used to wait for good: one fingerprint covered the whole batch and every reading change broke it, and a downloaded chapter shared its file name with its stand-in, so neither could claim the file. Each pair is now recorded and judged alone.
+     - When another source took the lead by listing more chapters, Resume opened its copy at the start. The part-read copy opens now.
      - Not checked: tracker updates for split chapters, which need a signed-in account, and a real card, since this one was Android's virtual disk.

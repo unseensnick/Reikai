@@ -114,6 +114,7 @@ import reikai.domain.merge.GroupViewerFlags
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.expandToUnits
 import reikai.domain.merge.gapPresent
+import reikai.domain.merge.startedCopies
 import reikai.domain.merge.withOpenedChapter
 import reikai.domain.reader.ChapterIncognito // RK
 import reikai.domain.reader.ChapterProgress
@@ -178,6 +179,7 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -216,6 +218,7 @@ class ReaderViewModel(
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getNextChapters: GetNextChapters,
     private val upsertHistory: UpsertHistory,
+    private val getHistory: GetHistory, // RK: which of a merged chapter's copies was read last
     private val updateChapter: UpdateChapter,
     private val setMangaViewerFlags: SetMangaViewerFlags,
     private val getIncognitoState: GetIncognitoState,
@@ -901,6 +904,17 @@ class ReaderViewModel(
                         onDisk,
                         downloadTargets,
                         pinnedId = chapterId.takeIf { launchPageIndex != null || restorePending },
+                        started = startedCopies(
+                            pooled,
+                            group.stitch,
+                            { it.id },
+                            { it.read },
+                            { it.lastPageRead > 0 },
+                        ) {
+                            group.mangaById.keys.flatMap {
+                                getHistory.await(it)
+                            }.associate { it.chapterId to it.readAt }
+                        },
                     )
                     copiesToOpen = copies
                     chapterId = copies.idOf(chapterId)

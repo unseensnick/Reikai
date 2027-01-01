@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelChapterSettings
+import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.novel.NovelPreferences
@@ -30,6 +31,7 @@ class NovelReadingRowsTest {
     private val novelRepository = mockk<NovelRepository>().apply { byIdsFromById() }
     private val mergeManager = mockk<NovelMergeManager>()
     private val mergedChapterProvider = mockk<NovelMergedChapterProvider>()
+    private val history = mockk<NovelHistoryRepository>()
     private val interactor = GetNextNovelChapter(
         chapterRepository,
         novelRepository,
@@ -37,6 +39,7 @@ class NovelReadingRowsTest {
         mergeManager,
         mergedChapterProvider,
         NovelChapterSettings(novelRepository),
+        history,
     )
 
     @BeforeEach
@@ -88,6 +91,18 @@ class NovelReadingRowsTest {
     @Test
     fun `group scope keeps the leading copy when no copy is on disk`() = runTest {
         rows(sourceScoped = false, onDisk = emptySet()) shouldBe listOf(10L, 21L)
+    }
+
+    /** Another source listing more chapters takes the lead, and Resume then opened its copy from the start. */
+    @Test
+    fun `group scope lists the copy a chapter is being read on in a merged row's place`() = runTest {
+        coEvery { chapterRepository.getByNovelId(2L, true) } returns listOf(
+            chapter(20, novelId = 2L, order = 1).copy(lastTextProgress = 8_600L),
+            chapter(21, novelId = 2L, order = 2),
+        )
+
+        rows(sourceScoped = false, onDisk = emptySet()) shouldBe listOf(20L, 21L)
+        rows(sourceScoped = true, onDisk = emptySet()) shouldBe listOf(10L)
     }
 
     @Test

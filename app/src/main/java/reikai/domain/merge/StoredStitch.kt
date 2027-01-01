@@ -2,6 +2,7 @@ package reikai.domain.merge
 
 import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.chapterCoverage
+import kotlin.time.Instant
 
 /**
  * Renders a merge group's stored stitch: one chapter per merged chapter, in the stitch's order, taking
@@ -100,12 +101,36 @@ enum class MergeScope {
 }
 
 /**
- * The copy of a merged chapter a reader opens: the one asked for when it is on disk, else the
- * highest-ranked copy on disk that [scope] reaches, else the copy a download of it fetches ([fetched]),
- * so a chapter shown from a source that is gone reads an installed source's copy. A row is downloaded
- * ([isOnDisk]) exactly when the copy it opens is. [chapters] is every member's chapters the caller may
- * show; a copy outside it is never picked. [fetched] defaults to each row's own, for a caller asking
- * only about disk. A [pinnedId] has a page, text position or speech session belonging to that exact release.
+ * The copy each unfinished merged chapter was being read on, one a chapter. Which source leads one can change while it
+ * is being read, and its place belongs to the copy it was read on. Started on several, it is the one read last
+ * ([lastRead], asked only then), else the best ranked; none once any copy is read.
+ */
+suspend fun <T> startedCopies(
+    chapters: List<T>,
+    stitch: List<ChapterUnit>,
+    id: (T) -> Long,
+    isRead: (T) -> Boolean,
+    hasPlace: (T) -> Boolean,
+    lastRead: suspend () -> Map<Long, Instant?>,
+): Set<Long> {
+    val unitOf = stitch.associateBy { it.chapterId }
+    val finished = chapters.asSequence().filter(isRead).mapNotNullTo(HashSet()) { unitOf[id(it)]?.unit }
+    val started = chapters.filter { !isRead(it) && hasPlace(it) }.mapNotNull { unitOf[id(it)] }
+        .filter { it.unit !in finished }.groupBy { it.unit }.values
+    val reads = if (started.any { it.size > 1 }) lastRead() else emptyMap()
+    return started.mapTo(HashSet()) { copies ->
+        copies.maxWith(
+            compareBy<ChapterUnit, Instant?>(nullsFirst()) { reads[it.chapterId] }.thenByDescending { it.copyOrder },
+        ).chapterId
+    }
+}
+
+/**
+ * The copy of a merged chapter a reader opens: the one asked for when it is on disk, else the highest-ranked copy on
+ * disk that [scope] reaches, else the copy being read ([started]), else the copy a download of it fetches ([fetched]),
+ * so a chapter shown from a source that is gone reads an installed source's copy. A row is downloaded ([isOnDisk])
+ * exactly when the copy it opens is. [chapters] is every member's chapters the caller may show; a copy outside it is
+ * never picked. A [pinnedId] has a page, text position or speech session belonging to that exact release.
  */
 class CopyToOpen<T>(
     scope: MergeScope,
@@ -115,6 +140,7 @@ class CopyToOpen<T>(
     private val onDisk: Set<Long>,
     private val fetched: DownloadTargets = DownloadTargets.OWN,
     private val pinnedId: Long? = null,
+    started: Set<Long> = emptySet(),
 ) {
     private val byId = chapters.associateBy(id)
     private val unitOf = scope.copiesIn(stitch).associate { it.chapterId to it.unit }
@@ -122,10 +148,15 @@ class CopyToOpen<T>(
         .filter { it.chapterId in onDisk && it.chapterId in byId }
         .bestCopyByUnit()
 
+    // One whose own source is gone has no page to go back to
+    private val placed = started.filter { it in byId && it in unitOf && fetched.idOf(it) == it }
+        .associateBy { unitOf.getValue(it) }
+
     fun idOf(chapterId: Long): Long = if (chapterId == pinnedId || chapterId in onDisk) {
         chapterId
     } else {
         unitOf[chapterId]?.let(bestOnDisk::get)
+            ?: unitOf[chapterId]?.let(placed::get)
             ?: fetched.idOf(chapterId)?.takeIf { it in byId }
             ?: chapterId
     }

@@ -206,5 +206,6 @@ private fun novelReader(): GetNextNovelChapter {
         mergeManager,
         provider,
         NovelChapterSettings(novels),
+        mockk(),
     )
 }

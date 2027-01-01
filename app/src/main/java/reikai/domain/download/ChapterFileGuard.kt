@@ -434,13 +434,14 @@ class ChapterFileGuard(
         owner: Long,
         releases: Map<Long, DownloadRelease>,
         files: Collection<UniFile>,
+        names: (DownloadRelease) -> Set<String> = { names(type, it) },
     ): DownloadOwnership? = withIOContext {
         val title = store.owner(type, owner) ?: return@withIOContext null
         val root = root(type) ?: return@withIOContext null
         if (releases.values.any { it.owner != owner }) return@withIOContext null
         val siblings = sharing(type, title, protectedOnly = false) - owner
         val group = if (siblings.isEmpty()) releases.values else releases.values + store.all(type, siblings)
-        DownloadOwnership(root.uri.toString(), releases, files, group) { names(type, it) }
+        DownloadOwnership(root.uri.toString(), releases, files, group, names)
     }
 
     private suspend fun ownership(type: StoredType, owner: Long): DownloadOwnership? {

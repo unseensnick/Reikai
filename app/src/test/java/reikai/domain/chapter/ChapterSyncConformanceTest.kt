@@ -64,6 +64,7 @@ import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
+import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -840,7 +841,6 @@ class ChapterSyncConformanceTest {
         h.inspect(saved).candidates.any { it.url == first.url } shouldBe true
         val _ = h.sync(first, second, Listed("/next", 3.0))
 
-        h.ledger.ensureKeys(type.contentType, OWNER)
         h.row(old.url) shouldBe saved
         h.row(first.url).read shouldBe false
         h.review.moves().first() shouldBe emptyList()
@@ -876,20 +876,63 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `editing a held copy leaves the batch for manual review`(type: Type) = runTest {
+    fun `a stand-in the reader corrected, marked or split waits for review while the others reconnect`(
+        type: Type,
+    ) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type, bulk = true)
-        val old = (1..2).map { Listed("https://reader.test:443/$it", it.toDouble()) }
+        val old = (1..4).map { Listed("https://reader.test:443/$it", it.toDouble()) }
         val moved = old.map { it.copy(url = it.url.replace(":443", "")) }
         val _ = h.sync(*old.toTypedArray())
         type.markRead(driver, old.first().url)
         val _ = h.sync(*moved.toTypedArray())
-        type.markRead(driver, moved.last().url)
+        ChapterNumberOverrideRepositoryImpl(database).set(type.contentType, OWNER, moved[1].url, 9.0)
+        val _ = when (type) {
+            Type.MANGA -> database.chapter_copy_markQueries.upsertManga(OWNER, moved[2].url, null)
+            Type.NOVEL -> database.chapter_copy_markQueries.upsertNovel(OWNER, moved[2].url, null)
+        }
+        val marks = ChapterCopyMarkRepositoryImpl(database, backgroundScope)
+        val part = h.row(moved[3].url)
+        val edit = checkNotNull(marks.coverage(type.contentType, OWNER, part.id, part.url))
+        val _ = marks.setCoverage(edit, ChapterCoverage(4, 4, 1, 2))
         val resumed = RecoveryHarness(type)
         val _ = resumed.sync(*moved.toTypedArray())
-        resumed.row(moved.first().url).read shouldBe false
-        resumed.row(moved.last().url).read shouldBe true
-        resumed.review.moves().first() shouldBe emptyList()
+        resumed.rows().single { it.since == null && it.url == moved.first().url }.read shouldBe true
+        resumed.row(moved[1].url).correction shouldBe 9.0
+        resumed.row(moved[2].url).marked shouldBe moved[2].url
+        resumed.row(moved[3].url).id shouldBe part.id
+        resumed.review.moves().first().size shouldBe 1
+    }
+
+    /** The link would read it again, and a hand mark wins. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a stand-in the reader marked unread waits for review`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old", 5.0, name = "Chapter 5")
+        val next = old.copy(url = "/new")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        h.storageAvailable = false
+        val _ = h.sync(next)
+        h.storageAvailable = true
+        val id = listOf(h.row(next.url).id)
+        when (type) {
+            Type.MANGA -> ChapterRepositoryImpl(database).let { repo ->
+                repo.updateAll(id.map { ChapterUpdate(it) { read = true } })
+                repo.updateAll(id.map { ChapterUpdate(it) { read = false } })
+            }
+            Type.NOVEL -> NovelChapterRepositoryImpl(database).let { repo ->
+                val _ = repo.setReadBulk(id, true)
+                val _ = repo.setReadBulk(id, false)
+            }
+        }
+
+        val _ = h.sync(next)
+
+        h.row(next.url).read shouldBe false
+        h.row(old.url).read shouldBe true
     }
 
     @ParameterizedTest
@@ -2737,7 +2780,10 @@ class ChapterSyncConformanceTest {
         }
         private val options = mockk<RecoveryOptions>(relaxUnitFun = true) {
             every { reviewMoves() } returns bulk
-            every { heldMoves(any(), any()) } answers { recoverySettings.heldMoves(firstArg(), secondArg()) }
+            every { held(any(), any()) } answers { recoverySettings.held(firstArg(), secondArg()) }
+            every { hold(any(), any(), any(), any()) } answers {
+                recoverySettings.hold(firstArg(), secondArg(), thirdArg(), arg(3))
+            }
             every { days() } returns 30
         }
         private val service = ChapterRecovery(

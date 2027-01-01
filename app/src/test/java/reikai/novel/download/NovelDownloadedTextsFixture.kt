@@ -67,6 +67,7 @@ object NovelDownloadedTextsFixture {
                 mockk<NovelMergeManager> { coEvery { computeRelatedIds(any()) } returns longArrayOf(1L) },
                 mockk(),
                 NovelChapterSettings(novelRepository),
+                mockk(),
             ),
             novelRepository,
             cache ?: mockk {

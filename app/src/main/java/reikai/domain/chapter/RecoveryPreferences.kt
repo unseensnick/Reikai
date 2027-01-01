@@ -48,6 +48,24 @@ internal data class RecoveryChoices(
     }
 }
 
+/**
+ * A chapter whose link changed while it could not be moved, such as with the card out: [id], kept since [at] after
+ * [moves] moves, waits while [standIn] is listed in its place. Recorded, since nothing in the two rows says so later
+ * and a file saved under the name they share is the waiting one's: a download for the stand-in takes another name.
+ */
+internal data class HeldMove(val at: Long, val id: Long, val moves: Long, val standIn: Long) {
+
+    fun encode() = "$at:$id:$moves:$standIn"
+
+    companion object {
+        fun decode(value: String): HeldMove? {
+            val parts = value.split(':').map { it.toLongOrNull() ?: return null }
+            if (parts.size != 4) return null
+            return HeldMove(parts[0], parts[1], parts[2], parts[3])
+        }
+    }
+}
+
 @Inject
 @SingleIn(AppScope::class)
 class RecoveryPreferences(private val store: PreferenceStore) {
@@ -60,9 +78,21 @@ class RecoveryPreferences(private val store: PreferenceStore) {
         Preference.appStateKey("chapter_recovery_alerts_${entry.storedType}_${entry.rawId}"),
     )
 
-    internal fun heldMoves(type: StoredType, owner: Long) = store.getStringSet(
+    private fun heldMoves(type: StoredType, owner: Long) = store.getStringSet(
         Preference.appStateKey("chapter_review_holds_${type}_$owner"),
     )
+
+    internal fun held(type: StoredType, owner: Long): List<HeldMove> =
+        heldMoves(type, owner).get().mapNotNull(HeldMove::decode)
+
+    /** Chapters in [settled] wait no longer, and [waiting] do from now on. */
+    internal fun hold(type: StoredType, owner: Long, settled: Set<Long>, waiting: List<HeldMove>) {
+        val before = held(type, owner)
+        val after = before.filterNot { it.id in settled } + waiting
+        if (after == before) return
+        val preference = heldMoves(type, owner)
+        if (after.isEmpty()) preference.delete() else preference.set(after.mapTo(hashSetOf()) { it.encode() })
+    }
 
     internal fun days() = retention.get().takeIf { it in RecoveryChoices.presets } ?: RecoveryChoices.DEFAULT_DAYS
 

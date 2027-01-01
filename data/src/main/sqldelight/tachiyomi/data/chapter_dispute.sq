@@ -109,6 +109,30 @@ UPDATE novel_chapters SET
     read = read OR (SELECT read FROM novel_chapters WHERE _id = :other)
 WHERE _id = :original;
 
+-- The reading above goes with its history, or what was read last is out of History until read again. Moved and not
+-- copied, since Statistics adds up every row.
+mergeMangaHistory {
+INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
+SELECT H.manga_id, :original, H.read_at, H.read_duration FROM history H WHERE H.chapter_id = :other
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = MAX(coalesce(read_at, excluded.read_at), coalesce(excluded.read_at, read_at)),
+    read_duration = read_duration + excluded.read_duration;
+DELETE FROM history WHERE chapter_id = :other;
+}
+
+mergeNovelHistory {
+INSERT INTO novel_history(chapter_id, last_read, time_read)
+SELECT :original, H.last_read, H.time_read FROM novel_history H WHERE H.chapter_id = :other
+ON CONFLICT(chapter_id) DO UPDATE SET
+    last_read = MAX(coalesce(last_read, excluded.last_read), coalesce(excluded.last_read, last_read)),
+    time_read = time_read + excluded.time_read;
+DELETE FROM novel_history WHERE chapter_id = :other;
+INSERT INTO novel_chapter_words(chapter_id, words, listened_ms)
+SELECT :original, W.words, W.listened_ms FROM novel_chapter_words W WHERE W.chapter_id = :other AND W.listened_ms > 0
+ON CONFLICT(chapter_id) DO UPDATE SET listened_ms = listened_ms + excluded.listened_ms;
+UPDATE novel_chapter_words SET listened_ms = 0 WHERE chapter_id = :other;
+}
+
 followLabel:
 UPDATE chapter_label_change SET address = :next
 WHERE recovery_id IN (SELECT recovery_id FROM chapter_recovery_identity

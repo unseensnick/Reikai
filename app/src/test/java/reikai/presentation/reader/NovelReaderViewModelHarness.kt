@@ -624,6 +624,7 @@ class NovelReaderViewModelHarness private constructor(
                 reikaiPreferences,
             ),
             NovelChapterSettings(novelRepo),
+            history,
         )
     }
 
@@ -913,6 +914,7 @@ class NovelReaderViewModelHarness private constructor(
                     mergeManager,
                     mergedChapterProvider,
                     NovelChapterSettings(novelRepo),
+                    history,
                 ),
                 novelRepo,
                 downloadCache,

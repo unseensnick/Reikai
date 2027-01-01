@@ -188,6 +188,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Chapter numbers are now read correctly from more names, such as "Tome 1 Chapitre 3", "1858: 4th of July" and "[Season 3] Ep. 234 (ch. 649)", so read marks and trackers stop following the wrong number.** When a name does not make its number clear, the chapter stays unread and your tracker is left alone.
 - **Keep your tracker up to date when another source posts the newest chapters first.** The sources must agree on how the shared chapters are numbered, and a second upload of a chapter does not count against them.
+- **Resume in a merged series now goes back to your place in a half-read chapter when another source takes the lead, for manga and novels.** It used to open the other source's copy from the start.
 - **When you reach a split chapter in a merged series, the reader now prefers the same translation for the next part.** A download or a part you've started still takes priority.
 - **Long merged novels rebuild their chapter lists faster.** The biggest gains come when sources use the same names or simple labels such as "Chapter 12".
 - **Reikai builds merged chapter lists faster when many volumes repeat the same chapter number.** Your manual matches still apply.

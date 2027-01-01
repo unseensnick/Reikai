@@ -8,8 +8,10 @@ import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.GroupViewerFlags
 import reikai.domain.merge.MergeScope
+import reikai.domain.merge.startedCopies
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelChapterSettings
+import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.novel.NovelPreferences
@@ -80,6 +82,7 @@ class GetNextNovelChapter(
     private val mergeManager: NovelMergeManager,
     private val mergedChapterProvider: NovelMergedChapterProvider,
     private val groupSettings: NovelChapterSettings,
+    private val history: NovelHistoryRepository,
 ) {
     private suspend fun listedChapters(novelId: Long) =
         chapterRepository.getByNovelId(novelId, applyScanlatorFilter = true)
@@ -145,6 +148,9 @@ class GetNextNovelChapter(
             downloadedIds(pooled, owners),
             fetched,
             pinnedId,
+            startedCopies(pooled, stitch, { it.id }, { it.read }, { it.lastTextProgress > 0 }) {
+                ids.flatMap { history.getHistoryByNovelId(it) }.associate { it.chapterId to it.readAt }
+            },
         )
         val rows = copies.inPlaceOf(mergedChapterProvider.merged(pooled, stitch)) { copy, row ->
             copy.copy(sourceOrder = row.sourceOrder)

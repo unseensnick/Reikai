@@ -42,15 +42,19 @@ import reikai.data.chapter.ReleaseTransfers
 import reikai.data.chapter.VerifiedLink
 import reikai.data.chapter.verifiedPredecessors
 import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.data.readinglog.ReadingLogRepositoryImpl
 import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.ChapterReview
 import reikai.domain.chapter.ChapterSyncConformanceTest.Listed
 import reikai.domain.chapter.ChapterSyncConformanceTest.Type
 import reikai.domain.chapter.RecoveryDownloads
+import reikai.domain.chapter.RecoveryOptions
+import reikai.domain.chapter.RecoveryPreferences
 import reikai.domain.chapter.ReleaseCandidate
 import reikai.domain.chapter.RemoteListing
 import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.noHiddenCarry
+import reikai.domain.library.contentType
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
 import reikai.domain.recovery.FakeRecoveryPurge
@@ -58,6 +62,7 @@ import reikai.novel.download.NovelDownload
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadProvider
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.PARKED_PREFIX
 import reikai.util.resetVirtualDispatchers
@@ -77,6 +82,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
 import java.io.IOException
+import kotlin.time.Instant
 
 class RecoveryDownloadIndexTest {
     @TempDir
@@ -500,6 +506,91 @@ class RecoveryDownloadIndexTest {
         }
     }
 
+    private fun insertCard(isIn: Boolean) {
+        every { storage.getDownloadsDirectory() } returns directory.takeIf { isIn }
+        every { storage.getNovelDownloadsDirectory() } returns directory.takeIf { isIn }
+    }
+
+    private fun chapters(site: String) =
+        listOf("Dawn", "Dusk", "Rain").mapIndexed { i, title ->
+            Listed("/$site/${i + 1}", i + 1.0, name = "Chapter ${i + 1}: $title")
+        }.toTypedArray()
+
+    /** The card was out for the refresh that saw the links change, and reading another source marked one meanwhile. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `chapters whose links changed with the card out reconnect with their downloads once it is back`(
+        type: Type,
+    ) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { driver ->
+            val _ = list(*chapters("old"))
+            val ids = chapters("old").map { live(it.url).id }
+            download("/old/1", "saved")
+            type.markRead(driver, "/old/1")
+
+            insertCard(false)
+            val _ = list(*chapters("new"))
+            type.markRead(driver, "/new/2")
+            visit(live("/new/2").id)
+            insertCard(true)
+            val _ = list(*chapters("new"))
+
+            chapters("new").map { live(it.url).id } shouldBe ids
+            chapters("new").map { live(it.url).read } shouldBe listOf(true, true, false)
+            live("/new/2").let { it.visits to it.sessions } shouldBe (1L to 1L)
+            open("/new/1") shouldBe "saved"
+        }
+    }
+
+    /** Each change leaves a stand-in, and the first one's file must not be lost between them. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `chapters whose links changed twice with the card out reconnect with their downloads`(type: Type) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { driver ->
+            val _ = list(*chapters("old"))
+            val ids = chapters("old").map { live(it.url).id }
+            download("/old/1", "saved")
+            type.markRead(driver, "/old/1")
+
+            insertCard(false)
+            val _ = list(*chapters("new"))
+            type.markRead(driver, "/new/2")
+            val _ = list(*chapters("third"))
+            insertCard(true)
+            repeat(2) { val _ = list(*chapters("third")) }
+
+            chapters("third").map { live(it.url).id } shouldBe ids
+            chapters("third").map { live(it.url).read } shouldBe listOf(true, true, false)
+            open("/third/1") shouldBe "saved"
+        }
+    }
+
+    /** Linked by hand before a refresh could, which the file's two owners used to refuse. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a downloaded chapter waiting for the card can be linked by hand and its undo lasts`(type: Type) = runTest {
+        names.enableChapterNameHash.set(false)
+        withDatabase(type) { _ ->
+            val _ = list(*chapters("old"))
+            val id = live("/old/1").id
+            download("/old/1", "saved")
+            insertCard(false)
+            val _ = list(*chapters("new"))
+            insertCard(true)
+
+            val waiting = rows().single { it.id == id }
+            val item = review.inspect(format, 1, id, checkNotNull(waiting.since))
+            review.link(item, item.candidates.single())
+            open("/new/1") shouldBe "saved"
+
+            review.undo(review.moves().first().single())
+            val _ = list(*chapters("new"))
+            (live("/new/1").id != id) shouldBe true
+        }
+    }
+
     private suspend fun withCopies(type: Type, confirmed: Boolean = false, check: suspend Copies.() -> Unit) {
         names.enableChapterNameHash.set(false)
         withDatabase(type) { driver ->
@@ -542,18 +633,43 @@ class RecoveryDownloadIndexTest {
             coEvery { awaitQueueRestored() } returns Unit
             every { queueState } returns MutableStateFlow(emptyList())
         }
+        private val settings = RecoveryPreferences(EmittingPreferenceStore())
         private val downloads = RecoveryDownloads(
-            context, storage, guard, ledger, transfers,
+            context, storage, guard, ledger, transfers, settings,
             { mangaQueue }, { novelQueue }, { mockk(relaxed = true) }, { mockk(relaxed = true) },
         )
-        private val recovery = ChapterRecovery(
-            ledger,
-            transfers,
-            downloads,
-            noHiddenCarry(),
-            mockk(relaxUnitFun = true),
-        )
-        val review = ChapterReview(ledger, transfers, downloads, recovery, FakeRecoveryPurge(), mockk())
+        private val options = mockk<RecoveryOptions>(relaxUnitFun = true) {
+            every { reviewMoves() } returns false
+            every { held(any(), any()) } answers { settings.held(firstArg(), secondArg()) }
+            every { hold(any(), any(), any(), any()) } answers {
+                settings.hold(firstArg(), secondArg(), thirdArg(), arg(3))
+            }
+        }
+        private val recovery = ChapterRecovery(ledger, transfers, downloads, noHiddenCarry(), options)
+        val review = ChapterReview(ledger, transfers, downloads, recovery, FakeRecoveryPurge(), options)
+
+        suspend fun list(vararg chapters: Listed) =
+            type.sync(db, *chapters, recovery = { recovery }, recoveryPreferences = settings)
+
+        suspend fun rows() = ledger.rows(format, 1)
+
+        suspend fun visit(id: Long) {
+            val at = Instant.fromEpochSeconds(1_000)
+            when (type) {
+                Type.MANGA -> db.historyQueries.upsert(readAt = at, readDuration = 50, chapterId = id)
+                Type.NOVEL -> db.novel_historyQueries.upsert(chapterId = id, readAt = at, timeRead = 50)
+            }
+            ReadingLogRepositoryImpl(db).record(format.contentType, id, at, 50)
+        }
+
+        suspend fun live(url: String) = rows().single { it.since == null && it.url == url }
+
+        /** Under the name a download takes with Add a hash to chapter names off. */
+        suspend fun download(url: String, text: String) {
+            val row = releases.all(format, listOf(1L)).single { it.url == url }
+            File(folder, guard.primary(format, row) + suffix).writeText(text)
+        }
+
         private val suffix = when (type) {
             Type.MANGA -> ".cbz"
             Type.NOVEL -> ""
@@ -687,12 +803,15 @@ class RecoveryDownloadIndexTest {
                 every { queueState } returns MutableStateFlow(emptyList())
             }
             val downloads = RecoveryDownloads(
-                context, storage, guard, ledger, transfers, {
+                context, storage, guard, ledger, transfers, RecoveryPreferences(EmittingPreferenceStore()), {
                     mangaQueue
                 }, { novelQueue }, { mangaIndex }, { novelIndex },
             )
             val recovery = ChapterRecovery(ledger, transfers, downloads, noHiddenCarry(), mockk())
-            val review = ChapterReview(ledger, transfers, downloads, recovery, FakeRecoveryPurge(), mockk())
+            val options = mockk<RecoveryOptions>(relaxUnitFun = true) {
+                every { held(any(), any()) } returns emptyList()
+            }
+            val review = ChapterReview(ledger, transfers, downloads, recovery, FakeRecoveryPurge(), options)
             fun indexed(url: String) = when (type) {
                 Type.MANGA -> mangaIndex.isChapterDownloaded(row.name, null, url, row.title, 1)
                 Type.NOVEL -> novelIndex.isChapterDownloaded(row.source, row.title, row.name, url)
