@@ -22,6 +22,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import tachiyomi.domain.chapter.model.Chapter
 
 class SuwayomiProgressTest {
@@ -63,14 +64,34 @@ class SuwayomiProgressTest {
         downloads: String?,
         number: Double,
     ) = runTest {
-        val source = mockk<HttpSource> {
-            every { baseUrl } returns "https://server.invalid"
-            every { client } returns http
-        }
         val local = listOf(
             Chapter.create().copy(chapterNumber = 45.0, read = false, memo = buildJsonObject { put("id", 7) }),
             Chapter.create().copy(chapterNumber = number, read = true, memo = buildJsonObject { put("id", 8) }),
         )
+
+        val updated = updateProgress(local, number, delete)
+
+        updated?.last_chapter_read shouldBe number
+        marked.getValue("chapters").toString() shouldBe "[7,8]"
+        marked["downloads"]?.toString() shouldBe downloads
+    }
+
+    /** Only the server id ties a local read to a download, so one that is missing or held twice proves nothing. */
+    @ParameterizedTest
+    @MethodSource("unprovenReads")
+    fun `a read whose server id is missing or held twice keeps its download`(unproven: List<Chapter>) = runTest {
+        val proven = Chapter.create().copy(read = true, memo = buildJsonObject { put("id", 8) })
+
+        val _ = updateProgress(unproven + proven, number = 46.0, delete = true)
+
+        marked["downloads"]?.toString() shouldBe "[8]"
+    }
+
+    private suspend fun updateProgress(local: List<Chapter>, number: Double, delete: Boolean): Track? {
+        val source = mockk<HttpSource> {
+            every { baseUrl } returns "https://server.invalid"
+            every { client } returns http
+        }
         val api = SuwayomiApi(
             9L,
             mockk<tachiyomi.domain.source.service.SourceManager> {
@@ -84,11 +105,15 @@ class SuwayomiProgressTest {
             remote_id = 1L
             last_chapter_read = number
         }
+        return api.updateProgress(track, delete)
+    }
 
-        val updated = api.updateProgress(track, delete)
-
-        updated?.last_chapter_read shouldBe number
-        marked.getValue("chapters").toString() shouldBe "[7,8]"
-        marked["downloads"]?.toString() shouldBe downloads
+    companion object {
+        /** What the device can hold for the server's chapter 7: a row from before the id was kept, or two rows. */
+        @JvmStatic
+        fun unprovenReads() = listOf(
+            listOf(Chapter.create().copy(read = true)),
+            List(2) { Chapter.create().copy(read = true, memo = buildJsonObject { put("id", 7) }) },
+        )
     }
 }

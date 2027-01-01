@@ -24,9 +24,11 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import nl.adaptivity.xmlutil.serialization.XML
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.download.ChapterSaved
@@ -48,6 +50,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
+import java.io.File
 import java.io.IOException
 
 /** How Mihon's downloader runs a source's chapters; only the source, the disk and the clock are faked. */
@@ -89,7 +92,10 @@ class DownloaderSourceJobTest {
 
     // With onDisk, every chapter is found already saved as an archive.
     private var onDisk = false
-    private val folder = folderFake()
+    private var folder = folderFake()
+
+    @TempDir
+    lateinit var root: File
     private val context = mockk<Context>(relaxed = true)
     private val mangaPreferences = MangaPreferences(EmittingPreferenceStore())
 
@@ -287,6 +293,77 @@ class DownloaderSourceJobTest {
         downloader.pause()
     }
 
+    /** Keeping the page would leave an unfinished folder under a name the chapter no longer owns. */
+    @Test
+    fun `a chapter that goes unavailable while its page list loads leaves no folder`() = runTest {
+        folder = UniFile.fromFile(root)!!
+        var protection = DownloadProtection(emptySet(), emptySet())
+        coEvery { guard.inspect(any(), any(), any()) } coAnswers { protection }
+        fetch = {
+            protection = DownloadProtection(stale = setOf(first.id), occupied = emptySet())
+            listOf(Page(0, imageUrl = "$it/0"))
+        }
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        seriesFolder().list()!!.toList() shouldBe emptyList()
+        downloader.queueState.value.single().status shouldBe Download.State.ERROR
+    }
+
+    /** The pages can take minutes, long enough for a refresh to give the chapter's name to another one. */
+    @Test
+    fun `a chapter that goes unavailable while its pages load is not saved`() = runTest {
+        var protection = DownloadProtection(emptySet(), emptySet())
+        coEvery { guard.inspect(any(), any(), any()) } coAnswers { protection }
+        onePageOnDisk { protection = DownloadProtection(stale = setOf(first.id), occupied = emptySet()) }
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        seriesFolder().list()!!.filterNot { it.endsWith(Downloader.TMP_DIR_SUFFIX) } shouldBe emptyList()
+        saved shouldBe emptyList()
+        downloader.queueState.value.single().status shouldBe Download.State.ERROR
+    }
+
+    /** The chapter's own name can still belong to a kept download of another chapter. */
+    @Test
+    fun `a chapter is saved under the name the file guard gives it`() = runTest {
+        coEvery { guard.inspect(any(), any(), any()) } returns
+            DownloadProtection(emptySet(), setOf(first.id), destinations = mapOf(first.id to "Given name"))
+        onePageOnDisk()
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        seriesFolder().list()!!.toList() shouldBe listOf("Given name")
+        saved shouldBe listOf(first.id)
+    }
+
+    /**
+     * Real folders under [root], and one page a source has already written when its address is asked for, with [then]
+     * run at that moment. The .nomedia beside it keeps the finished folder from being scanned, which needs a device.
+     */
+    private fun onePageOnDisk(then: () -> Unit = {}) {
+        folder = UniFile.fromFile(root)!!
+        downloadPreferences.saveChaptersAsCBZ.set(false)
+        fetch = { listOf(Page(0)) }
+        every { source.name } returns "Source"
+        every { source.getChapterUrl(any()) } returns "https://example.org/1"
+        coEvery { source.getImageUrl(any()) } coAnswers {
+            val unfinished = seriesFolder().listFiles()!!.single()
+            File(unfinished, "001.jpg").writeText("page")
+            File(unfinished, ".nomedia").writeText("")
+            then()
+            "https://example.org/1.jpg"
+        }
+    }
+
+    private fun seriesFolder() = File(root.listFiles()!!.single(), manga.title)
+
     private fun TestScope.downloader(): Downloader {
         // The downloader restores its saved queue on Main as it is built and downloads on IO, both the test's clock.
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -304,9 +381,9 @@ class DownloaderSourceJobTest {
             sourceManager = mockk<SourceManager>().also { coEvery { it.get(manga.source) } returns source },
             chapterCache = mockk(relaxed = true) { coEvery { openImage(any()) } returns null },
             downloadPreferences = downloadPreferences,
-            xml = mockk(),
-            getCategories = mockk(),
-            getTracks = mockk(),
+            xml = XML.v1 {},
+            getCategories = mockk { coEvery { await(any()) } returns emptyList() },
+            getTracks = mockk { coEvery { await(any()) } returns emptyList() },
             store = store,
             notifier = mockk(relaxed = true),
             mangaPreferences = mangaPreferences,

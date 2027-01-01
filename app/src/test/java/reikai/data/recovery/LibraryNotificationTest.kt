@@ -34,6 +34,14 @@ class LibraryNotificationTest {
         notice.awaitLibrary(state) shouldBe false
     }
 
+    /** Its ids belong to the library it was posted from, so its action would land on other series in this one. */
+    @Test
+    fun `a notification from a replaced library does not act once the check is done`() = runTest {
+        val ready = MutableStateFlow<RecoveryStartup.State>(RecoveryStartup.State.Ready)
+
+        Intent().addCategory("reikai.library.recovered").awaitLibrary(ready) shouldBe false
+    }
+
     @Test
     fun `a pending tap cannot be retargeted after restore`() {
         val old = Intent().forCurrentLibrary()

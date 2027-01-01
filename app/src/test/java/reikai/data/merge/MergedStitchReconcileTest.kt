@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.domain.chapter.ChapterCopyMark
@@ -185,6 +186,36 @@ class MergedStitchReconcileTest {
         val _ = reconcile.currentStitch(ContentType.NOVELS, group)
 
         unitOf(ContentType.NOVELS, group, corrected) shouldBe unitOf(ContentType.NOVELS, group, partner)
+    }
+
+    enum class MatchEdit(val insert: String) {
+        PARTS("release_decision VALUES (1, 'coverage', 0, '1:1:1:2', 'owner', 1)"),
+        VOLUME("release_facts(chapter_id, volume) VALUES (1, '2')"),
+        LANGUAGE("release_facts(chapter_id, language) VALUES (1, 'fr')"),
+    }
+
+    /** These sit beside the chapter's row, which the staleness check reads, so only the ranking stamp carries them. */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(
+        "MANGA, PARTS",
+        "MANGA, VOLUME",
+        "MANGA, LANGUAGE",
+        "NOVELS, PARTS",
+        "NOVELS, VOLUME",
+        "NOVELS, LANGUAGE",
+    )
+    fun `an edit of what a chapter is restitches its group`(type: ContentType, edit: MatchEdit) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.twoSourceGroup()
+        val counting = CountingStitcher(fixture.stitcher(emptyList()))
+        val reconcile = ReconcileMergedChapters(units, setOf(counting))
+        reconcile.await()
+        val prefix = if (type == ContentType.NOVELS) "novel" else "manga"
+
+        driver.execute(null, "INSERT INTO ${prefix}_${edit.insert}", 0).await()
+        reconcile.await()
+
+        counting.stitched shouldBe listOf(group, group)
     }
 
     @ParameterizedTest

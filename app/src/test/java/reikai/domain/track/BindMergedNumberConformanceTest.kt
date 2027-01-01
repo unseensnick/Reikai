@@ -2,11 +2,14 @@ package reikai.domain.track
 
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
@@ -24,12 +27,34 @@ class BindMergedNumberConformanceTest {
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a bind sends the series' number for the chapters read`(type: StoredType) = runTest {
+        sentByBind(type, mockk(relaxed = true)) shouldBe listOf(101)
+    }
+
+    /** A server counts its own source's chapters, so 101 would mark everything it holds read. Manga only: no
+     *  server tracker serves a novel. */
+    @Test
+    fun `a bind to a server tracker never sends the series' number`() = runTest {
+        val server = mockk<Tracker>(relaxed = true, moreInterfaces = arrayOf(EnhancedTracker::class))
+
+        sentByBind(StoredType.MANGA, server) shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a bind to a service that takes only a status sends it no number`(type: StoredType) = runTest {
+        val statusOnly = mockk<Tracker>(relaxed = true, moreInterfaces = arrayOf(ChapterReporting::class)) {
+            every { (this@mockk as ChapterReporting).chapterFormat(any()) } returns ChapterFormat.STATUS_ONLY
+        }
+
+        sentByBind(type, statusOnly) shouldBe emptyList()
+    }
+
+    /** The chapter numbers a bind of [tracker] sends. */
+    private suspend fun sentByBind(type: StoredType, tracker: Tracker): List<Int> {
         val sent = mutableListOf<Int>()
-        val tracker = mockk<Tracker>(relaxed = true) {
-            coEvery { setRemoteLastChapterRead(any(), any()) } answers {
-                sent += secondArg<Int>()
-                Unit
-            }
+        coEvery { tracker.setRemoteLastChapterRead(any(), any()) } answers {
+            sent += secondArg<Int>()
+            Unit
         }
         val item = Track.create(1L).apply {
             title = "Series"
@@ -68,7 +93,7 @@ class BindMergedNumberConformanceTest {
             }
         }
 
-        sent shouldBe listOf(101)
+        return sent
     }
 
     private fun readNovelChapter() = NovelChapter(

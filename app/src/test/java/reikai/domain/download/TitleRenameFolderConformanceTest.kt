@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
@@ -77,6 +78,56 @@ class TitleRenameFolderConformanceTest {
         provider.moveSourceFolder(old, next) { _, _ -> true } shouldBe true
         provider.findMangaDir("Two", next)?.findFile("Chapter 2")?.isDirectory shouldBe true
         File(root, folder).exists() shouldBe false
+    }
+
+    enum class SourceFolderHold(val moves: Boolean) {
+        NOTHING(true),
+        CLAIM_ON_OLD_NAME(false),
+        CLAIM_ON_NEW_NAME(false),
+        OTHER_SOURCE(false),
+    }
+
+    /** Moved away from a claim or a source that shares it, the folder takes their downloads out of reach. */
+    @ParameterizedTest
+    @EnumSource(SourceFolderHold::class)
+    fun `a renamed source moves its folder only while nothing else holds it`(hold: SourceFolderHold) = runTest {
+        val old = StubSource(1L, "en", "Old")
+        val next = old.copy(name = "New")
+        val provider = DownloadProvider(
+            mockk(),
+            mockk { every { getDownloadsDirectory() } returns UniFile.fromFile(root) },
+            LibraryPreferences(InMemoryPreferenceStore()),
+        )
+        val before = provider.getSourceDirName(old)
+        val after = provider.getSourceDirName(next)
+        File(root, before).mkdirs()
+        val guard = openDownloadGuard()
+        coEvery { guard.protectedMangaSource(1L, before) } returns (hold == SourceFolderHold.CLAIM_ON_OLD_NAME)
+        coEvery { guard.protectedMangaSource(1L, after) } returns (hold == SourceFolderHold.CLAIM_ON_NEW_NAME)
+        val others = listOf(old.copy(id = 2L)).filter { hold == SourceFolderHold.OTHER_SOURCE }
+        val manager = DownloadManager(
+            fileGuard = guard,
+            context = mockk(relaxed = true),
+            provider = provider,
+            cache = mockk(relaxed = true),
+            getCategories = mockk(),
+            sourceManager = mockk {
+                coEvery { getAll() } returns listOf(next) + others
+                coEvery { getStubSources() } returns emptyList()
+            },
+            downloadPreferences = mockk(),
+            getManga = mockk(),
+            getChapter = mockk(),
+            downloader = mockk(),
+            pendingDeleter = mockk(),
+            sourceTitles = mockk(),
+            getChaptersByMangaId = mockk(),
+        )
+        manager.useSourceFolder(old)
+
+        manager.renameSource(old, next) shouldBe hold.moves
+
+        root.list()!!.toList() shouldBe listOf(if (hold.moves) after else before)
     }
 
     @ParameterizedTest(name = "{0}")

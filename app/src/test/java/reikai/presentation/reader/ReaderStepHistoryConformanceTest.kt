@@ -1,10 +1,12 @@
 package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -12,6 +14,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.readinglog.NoReadingLog
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import kotlin.time.Clock
@@ -32,6 +35,14 @@ class ReaderStepHistoryConformanceTest {
         suspend fun timeReadInLeftChapter(scope: TestScope, pick: Boolean): Long?
 
         suspend fun historyAfterClearDuringPick(scope: TestScope): List<Long>
+
+        /** Saves one session, which waits in the reading log for [firstLogged], then clears history and saves a
+         *  second while it waits, and answers the lengths in [logged] once all three are done. */
+        suspend fun loggedAroundClear(
+            scope: TestScope,
+            logged: List<Long>,
+            firstLogged: CompletableDeferred<Unit>,
+        ): List<Long>
     }
 
     @BeforeEach
@@ -44,7 +55,7 @@ class ReaderStepHistoryConformanceTest {
 
     @AfterEach
     fun tearDown() {
-        unmockkObject(Clock.System)
+        unmockkObject(Clock.System, NoReadingLog)
         resetVirtualDispatchers()
     }
 
@@ -66,6 +77,21 @@ class ReaderStepHistoryConformanceTest {
     @MethodSource("probes")
     fun `a slow pick lands without stamping a chapter cleared while it loaded`(probe: Probe) = runTest {
         probe.historyAfterClearDuringPick(this) shouldBe emptyList()
+    }
+
+    /** Statistics count the log, so a session logged past the clear would bring back time the user removed. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a session still waiting to be saved when history is cleared is not logged`(probe: Probe) = runTest {
+        val logged = mutableListOf<Long>()
+        val firstLogged = CompletableDeferred<Unit>()
+        mockkObject(NoReadingLog)
+        coEvery { NoReadingLog.record(any(), any(), any(), any()) } coAnswers {
+            logged += arg<Long>(3)
+            firstLogged.await()
+        }
+
+        probe.loggedAroundClear(this, logged, firstLogged) shouldBe listOf(READ.inWholeMilliseconds)
     }
 
     companion object {
@@ -108,6 +134,31 @@ class ReaderStepHistoryConformanceTest {
                     harness.historyOf(manga.id)
                 }
             }
+
+        override suspend fun loggedAroundClear(
+            scope: TestScope,
+            logged: List<Long>,
+            firstLogged: CompletableDeferred<Unit>,
+        ) = MangaReaderViewModelHarness.create().use { harness ->
+            val manga = harness.manga(1L, source = 100L, title = "Series")
+            harness.chapter(10L, manga, 1.0)
+            harness.open(manga, chapterId = 10L) { model, _ ->
+                model.restartReadTimer()
+                read(harness.readingTime)
+                model.saveHistory()
+                scope.advanceUntilIdle()
+                val cleared = scope.async { harness.clearHistory() }
+                scope.advanceUntilIdle()
+                model.restartReadTimer()
+                read(harness.readingTime)
+                model.saveHistory()
+                scope.advanceUntilIdle()
+                firstLogged.complete(Unit)
+                cleared.await() shouldBe true
+                scope.advanceUntilIdle()
+                logged.toList()
+            }
+        }
 
         override suspend fun timeReadInLeftChapter(scope: TestScope, pick: Boolean): Long? =
             MangaReaderViewModelHarness.create().use { harness ->
@@ -154,6 +205,29 @@ class ReaderStepHistoryConformanceTest {
                 model.chapter.value?.chapterId shouldBe second.id
                 harness.historyOf(novel)
             }
+
+        override suspend fun loggedAroundClear(
+            scope: TestScope,
+            logged: List<Long>,
+            firstLogged: CompletableDeferred<Unit>,
+        ) = NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+            val novel = harness.novel(harness.source("src"))
+            val model = harness.open(novel, harness.chapter(novel, 1.0).id)
+            scope.advanceUntilIdle()
+            read(harness.readingTime)
+            model.saveHistory()
+            scope.advanceUntilIdle()
+            val cleared = scope.async { harness.clearHistory() }
+            scope.advanceUntilIdle()
+            model.restartReadTimer()
+            read(harness.readingTime)
+            model.saveHistory()
+            scope.advanceUntilIdle()
+            firstLogged.complete(Unit)
+            cleared.await() shouldBe true
+            scope.advanceUntilIdle()
+            logged.toList()
+        }
 
         override suspend fun timeReadInLeftChapter(scope: TestScope, pick: Boolean): Long? =
             NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->

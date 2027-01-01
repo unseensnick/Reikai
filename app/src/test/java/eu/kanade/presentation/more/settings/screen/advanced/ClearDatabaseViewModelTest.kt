@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelHistoryRepository
@@ -36,6 +37,9 @@ import tachiyomi.domain.source.model.SourceWithCount
 
 class ClearDatabaseViewModelTest {
     private val recoveryPurge = FakeRecoveryPurge()
+
+    /** The sources whose entries were deleted. */
+    private val deleted = mutableListOf<String>()
 
     @BeforeEach
     fun setUp() {
@@ -207,14 +211,35 @@ class ClearDatabaseViewModelTest {
 
     @Test
     fun `a failed recovery purge keeps the selection for retry without touching either repository`() = runTest {
-        val model = readyModel(novels = listOf("p1" to 2L))
+        val source = Source(id = 1L, lang = "en", name = "Site", supportsLatest = false, isStub = false)
+        val model = readyModel(manga = listOf(SourceWithCount(source, 2L)), novels = listOf("p1" to 2L))
+        model.toggleSelection(source)
         model.toggleNovelSelection("p1")
         recoveryPurge.blocked = true
 
         model.removeMangaBySourceId(keepReadManga = false) shouldBe ClearDatabaseViewModel.ClearResult.RecoveryBlocked
 
         (model.state.value as ClearDatabaseViewModel.State.Ready).novelSelection shouldBe listOf("p1")
+        deleted shouldBe emptyList()
         model.viewModelScope.cancel()
+    }
+
+    @ParameterizedTest
+    @CsvSource("true, 1", "false, p1")
+    fun `a clear deletes the source picked and leaves the others`(manga: Boolean, picked: String) = runTest {
+        val sources = listOf(1L, 2L).map {
+            Source(id = it, lang = "en", name = "Site $it", supportsLatest = false, isStub = false)
+        }
+        val model = readyModel(
+            manga = sources.map { SourceWithCount(it, 1L) },
+            novels = listOf("p1" to 1L, "p2" to 1L),
+        )
+        if (manga) model.toggleSelection(sources.first()) else model.toggleNovelSelection("p1")
+
+        val _ = model.removeMangaBySourceId(keepReadManga = false)
+        model.viewModelScope.cancel()
+
+        deleted shouldBe listOf(picked)
     }
 
     @ParameterizedTest
@@ -234,12 +259,17 @@ class ClearDatabaseViewModelTest {
     ) = ClearDatabaseViewModel(
         appScope = testAppScope(),
         recoveryPurge = recoveryPurge,
-        mangaRepository = mockk(relaxUnitFun = true),
+        mangaRepository = mockk(relaxUnitFun = true) {
+            coEvery { deleteNonLibraryManga(any(), any()) } answers {
+                deleted += firstArg<List<Long>>().map { it.toString() }
+            }
+        },
         historyRepository = mockk(relaxUnitFun = true),
         novelHistoryRepository = mockk(relaxUnitFun = true),
         getSourcesWithNonLibraryManga = mockk { every { subscribe() } returns flowOf(manga) },
         novelRepository = mockk<NovelRepository>(relaxUnitFun = true) {
             every { getSourcesWithNonLibraryNovelAsFlow() } returns flowOf(novels)
+            coEvery { deleteNonLibraryNovels(any(), any()) } answers { deleted += firstArg<List<String>>() }
         },
         novelSourceManager = manager(seen = emptyMap()),
     ).also { model -> model.state.filterIsInstance<ClearDatabaseViewModel.State.Ready>().first() }

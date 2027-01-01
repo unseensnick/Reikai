@@ -22,13 +22,19 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.data.chapter.ReleaseLedger
+import reikai.data.chapter.ReleaseTransfers
+import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.RecoveryDownloads
+import reikai.domain.chapter.ReleaseFiles
 import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.signedKey
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -137,6 +143,7 @@ class NovelRefreshTest {
         downloadManager: NovelDownloadManager = mockk(relaxed = true),
         viewedPage: Long? = null,
         updateDetails: Boolean = true,
+        recovery: (() -> ChapterRecovery)? = null,
     ) = refreshNovelFromSource(
         novel,
         source,
@@ -148,6 +155,7 @@ class NovelRefreshTest {
             InMemoryChapterCopyMarks(),
             NoChapterTombstones,
             noHiddenCarry(),
+            recovery,
         ),
         coverCache,
         novelDownloadManager = downloadManager,
@@ -156,6 +164,21 @@ class NovelRefreshTest {
         viewedPage = viewedPage,
         updateDetails = updateDetails,
     )
+
+    /**
+     * The service that sets a missing chapter aside, over this database with nothing downloaded. Without it every
+     * refresh that misses a chapter is put off, so a test that one is put off for another reason passes either way.
+     */
+    private fun recovery(): ChapterRecovery {
+        val ledger = ReleaseLedger(database)
+        val noFiles = mockk<ReleaseFiles> { coEvery { locate(any(), any(), any()) } returns null }
+        val downloads = mockk<RecoveryDownloads>(relaxed = true) {
+            coEvery { withOwnerFiles<Any?>(any(), any(), any()) } coAnswers { thirdArg<suspend () -> Any?>().invoke() }
+            every { ready(any(), any()) } returns true
+            coEvery { scan(any(), any()) } returns noFiles
+        }
+        return ChapterRecovery(ledger, ReleaseTransfers(ledger), downloads, noHiddenCarry(), mockk(relaxed = true))
+    }
 
     /** A refresh writes only what the source owns, so a change made to the novel since the job read it stays. */
     @Test
@@ -941,7 +964,7 @@ class NovelRefreshTest {
         val novel = storedPages(mark = 3L, last = 3)
         val source = PagedSource(oneChapter, failingOnce = mutableSetOf("2"), totalPages = 1)
 
-        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source, recovery = ::recovery) }
 
         source.fetchedPages shouldBe listOf("2")
         novels.getById(novel.id)?.totalPages shouldBe 3L
@@ -968,7 +991,7 @@ class NovelRefreshTest {
         val novel = storedPages(mark = 3L, last = 3)
         val source = PagedSource(oneChapter, mapOf("2" to null), totalPages = 1)
 
-        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source, recovery = ::recovery) }
 
         novels.getById(novel.id)?.totalPages shouldBe 3L
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
@@ -980,10 +1003,23 @@ class NovelRefreshTest {
         val page = LnPluginHost.JSON.decodeFromString(SourcePage.serializer(), """{"chapters":[{"path":""}]}""")
         val source = PagedSource(oneChapter, mapOf("2" to checkNotNull(page.chapters)), totalPages = 1)
 
-        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source, recovery = ::recovery) }
 
         novels.getById(novel.id)?.totalPages shouldBe 3L
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
+    }
+
+    /** The one answer that does confirm a shrink, so the tests above fail for the page they name. */
+    @Test
+    fun `an empty page after the last sets aside the chapters past it`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val source = PagedSource(oneChapter, mapOf("2" to emptyList()), totalPages = 1)
+
+        val _ = refresh(novel, source, recovery = ::recovery)
+
+        storedUrls(novel) shouldBe listOf("/c/1")
+        val kept = ReleaseLedger(database).rows(StoredType.NOVELS, novel.id).filter { it.since != null }
+        kept.map { it.url }.sorted() shouldBe listOf("/c/2", "/c/3")
     }
 
     @Test

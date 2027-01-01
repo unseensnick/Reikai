@@ -104,6 +104,31 @@ class UnreadableEntryRestoreTest(private val type: Type) {
         report.report.value!!.sections.single { it.section == type.section }.addedIds shouldBe 6L..9L
     }
 
+    /** The report is the only place the user learns that chapters were left as the device had them. */
+    @Test
+    fun `the restore report counts the chapters a restore held back`() = runTest {
+        val file = ByteArrayOutputStream().also { out ->
+            listOf("one", "two").forEach { BackupProtoWriter.writeField(out, type.field, type.entry(it)) }
+        }.toByteArray()
+
+        restoreFile(
+            file,
+            RestoreOptions(appSettings = false, sourceSettings = false),
+            mangaRestorer = mockk(relaxed = true) {
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } answers
+                    { arg<(Int) -> Unit>(3).invoke(2) }
+            },
+            novelRestorer = mockk(relaxed = true) {
+                coEvery { restore(any(), any(), reportConflicts = any(), chapterLinks = any()) } answers
+                    { arg<(Int) -> Unit>(4).invoke(2) }
+            },
+            cacheDir = cache.root,
+            restoreReport = report,
+        )
+
+        report.report.value!!.chapterConflicts shouldBe 4
+    }
+
     /** The folder it claims is another series of this library, which the combine step would take out of it. */
     @Test
     fun `a local series that fails to restore claims no other's folder`() = runTest {

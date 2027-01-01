@@ -1359,6 +1359,23 @@ class ChapterSyncConformanceTest {
         h.rows().single { it.url == "/clear" }.since shouldBe null
     }
 
+    /** Taken for one the source dropped, the chapter in doubt would leave the list with its progress. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a stored chapter whose address is listed under two labels stays as it was`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/same", 1.0, name = "Vol. 1 Ch. 1")
+        val other = Listed("/clear", 2.0)
+        val _ = h.sync(first, other)
+        type.markRead(driver, first.url)
+        val before = h.row(first.url)
+
+        val _ = h.sync(first, first.copy(name = "Vol. 2 Ch. 1"), other)
+
+        h.row(first.url) shouldBe before
+    }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `losing the volume label preserves the evidence and still updates the order`(type: Type) = runTest {
@@ -1535,7 +1552,8 @@ class ChapterSyncConformanceTest {
             else -> moved
         }
         val result = h.sync(*incoming.toTypedArray())
-        val live = h.rows().filter { it.since == null }.associateBy { it.url }
+        val rows = h.rows()
+        val live = rows.filter { it.since == null }.associateBy { it.url }
         val moves = h.review.moves().first()
         val delivered = delivered(type, result)
         assertSoftly {
@@ -1581,6 +1599,17 @@ class ChapterSyncConformanceTest {
                     val fresh = if (change == ListingChange.REPEATED_CAPTION) setOf("/new/13") else emptySet()
                     delivered.first.intersect(moved.take(exact).map { it.url }.toSet()) shouldBe emptySet()
                     if (exact == 12) delivered shouldBe (fresh to fresh)
+                    if (exact == 11) {
+                        // Another chapter now: the old one is set aside with its progress, the new one starts unread.
+                        val old = rows.single { it.id == saved.last() }
+                        old.url shouldBe "/old/12"
+                        (old.since != null) shouldBe true
+                        old.read shouldBe true
+                        old.progress shouldBe 37L
+                        live.getValue("/new/12").read shouldBe false
+                        live.getValue("/new/12").progress shouldBe 0L
+                        delivered.first shouldBe setOf("/new/12")
+                    }
                 }
             }
         }

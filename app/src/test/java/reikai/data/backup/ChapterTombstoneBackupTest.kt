@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.exec
@@ -110,6 +111,39 @@ class ChapterTombstoneBackupTest {
         val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database))
         val held = backup.tombstones.single()
         (held.coverage to held.read) shouldBe (null to true)
+    }
+
+    /** Without them another device could not tell an unread made on purpose from a chapter never read. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a backup carries a missing file's read and bookmark decisions`(type: Type) = runTest {
+        type.seed(driver)
+        val decisions = listOf(
+            ReleaseDecision("read", false, "1", "phone", 2),
+            ReleaseDecision("bookmark", false, "0", "phone", 3),
+        )
+        val gone = BackupChapterTombstone(url = "/c5", read = true, flags = decisions, releaseKey = "release")
+        type.restore(database, tombstones = listOf(gone), chapters = emptyList())
+
+        val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database), history = false)
+
+        backup.tombstones.single().flags.toSet() shouldBe decisions.toSet()
+    }
+
+    /** Cleared, at odds with the state beside it, by no device, or never numbered. */
+    @ParameterizedTest
+    @CsvSource("true, 1, phone, 2", "false, 0, phone, 2", "false, 1, ' ', 2", "false, 1, phone, 0")
+    fun `a malformed decision in a backup is dropped and a sound one beside it kept`(
+        cleared: Boolean,
+        value: String,
+        origin: String,
+        revision: Long,
+    ) {
+        val malformed = ReleaseDecision("read", cleared, value, origin, revision)
+        val sound = ReleaseDecision("bookmark", false, "0", "phone", 3)
+
+        BackupChapterTombstone("/c5", read = true, flags = listOf(malformed, sound))
+            .toChapterTombstone(maxProgress = 10_000L).flags shouldBe listOf(sound)
     }
 
     @ParameterizedTest

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ReleaseLedger
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -34,6 +35,7 @@ import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryManualOrderRepository
+import reikai.domain.library.StoredType
 import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.UrlReadingSession
@@ -196,6 +198,42 @@ class RestoreHistoryConformanceTest {
             mapOf(1L to listOf(UrlReadingSession("c", Instant.fromEpochMilliseconds(1_000L), 60_000L)))
     }
 
+    /** An older backup names no release, only the link the chapter had when it was made. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an older backup's sessions follow a chapter whose link was repaired since`(type: Type) = runTest {
+        type.seed(driver, device = null)
+        relink(type, chapter = 1L, to = "now")
+        val session = BackupReadingSession(url = "c", endedAt = 1_000L, duration = 60_000L)
+
+        type.restore(database, copies = emptyList(), sessions = listOf(session))
+
+        ReadingLogRepositoryImpl(database).sessionsByUrl(type.contentType, listOf(1L)) shouldBe
+            mapOf(1L to listOf(UrlReadingSession("now", Instant.fromEpochMilliseconds(1_000L), 60_000L)))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an older backup's sessions are withheld from another chapter now at their link`(type: Type) = runTest {
+        type.seed(driver, device = null)
+        val _ = driver.execute(null, type.secondChapter, 0).await()
+        relink(type, chapter = 1L, to = "now")
+        relink(type, chapter = 2L, to = "c")
+        val session = BackupReadingSession(url = "c", endedAt = 1_000L, duration = 60_000L)
+
+        type.restore(database, copies = emptyList(), sessions = listOf(session))
+
+        ReadingLogRepositoryImpl(database).sessionsByUrl(type.contentType, listOf(1L)) shouldBe emptyMap()
+    }
+
+    /** Moves [chapter] to the link [to], as a refresh that repairs it does. */
+    private suspend fun relink(type: Type, chapter: Long, to: String) {
+        val stored = StoredType.valueOf(type.contentType.name)
+        val ledger = ReleaseLedger(database)
+        val row = ledger.rows(stored, 1L).single { it.id == chapter }
+        val _ = ledger.link(stored, row, to, null, "repair", 200L, false, false, null)
+    }
+
     data class Copy(val readAt: Long, val duration: Long)
 
     /** [readAt] in epoch millis, null for history the user removed. */
@@ -229,7 +267,7 @@ class RestoreHistoryConformanceTest {
                             source = 1L,
                             url = "u",
                             title = "T",
-                            chapters = listOf(BackupChapter(url = "c", name = "C", read = true)),
+                            chapters = listOf(BackupChapter(url = "c", name = "C", read = true, chapterNumber = 1f)),
                             history = copies.map {
                                 BackupHistory(url = "c", lastRead = it.readAt, readDuration = it.duration)
                             },

@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.BaseTracker
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.network.HttpException
 import io.kotest.matchers.shouldBe
@@ -49,6 +50,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.model.Track
@@ -384,6 +386,51 @@ class TrackedChapterNumberConformanceTest {
         stale() shouldBe true
     }
 
+    /** Manga only, as no server tracker serves a novel. */
+    @Test
+    fun `a number queued for a server is checked against its own source's chapters`() = runTest {
+        pairedGroup(Side.MANGA)
+        exec("UPDATE chapter SET user_read = 1 WHERE id = $SIBLING_COPY")
+        suspend fun stale(queued: Double) = subject().staleManga(listOf(SIBLING), queued, server = true)
+
+        stale(Side.MANGA.siblingNumber(3)) shouldBe false
+        stale(Side.MANGA.trunkNumber(3)) shouldBe true
+    }
+
+    @Test
+    fun `a server counts only the picked chapters that are read, or were before an unread`() {
+        val chapters = listOf(1L to true, 2L to false, 3L to true).map { (n, read) ->
+            Chapter.create().copy(id = n, name = "Chapter $n", chapterNumber = n.toDouble(), read = read)
+        }
+        val picked = setOf(2L, 3L)
+
+        chapters.serverNumbers(picked) shouldBe listOf(3.0)
+        chapters.serverNumbers(picked, beforeUnread = true) shouldBe listOf(2.0, 3.0)
+    }
+
+    /**
+     * The sibling's 8 and 9 have no number the series would push, so only the server's own count of its source
+     * can tell which of them it still has to be sent.
+     */
+    @ParameterizedTest
+    @CsvSource("9, 8", "8, 9")
+    fun `an unread lowers what waits for a server to its source's highest read`(unread: Int, left: Double) = runTest {
+        Side.MANGA.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..4, 0))
+        Side.MANGA.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, listOf(3, 8, 9), 0))
+        val _ = groups.createGroup(ContentType.MANGA, listOf(TRUNK, SIBLING))
+        val id = chapterId(SIBLING, unread)
+        exec("UPDATE chapter SET user_read = 1 WHERE manga_id = $SIBLING AND id != $id")
+        val queue = mangaTrackingQueue()
+        queue.add(TRACK_ID, 9.0, titleKey(TRACKER_ID, 9L))
+        val repository = ChapterRepositoryImpl(database)
+        val server = mockk<BaseTracker>(moreInterfaces = arrayOf(EnhancedTracker::class))
+
+        mangaUndo(repository, queue, SIBLING, mockk { every { get(TRACKER_ID) } returns server })
+            .recheck(listOf(repository.getChapterById(id)!!.copy(read = true)))
+
+        queue.waiting(TRACK_ID)?.chapter shouldBe left
+    }
+
     @ParameterizedTest
     @EnumSource(Side::class)
     fun `a fresh read of all parts is required even if only one was selected`(side: Side) = runTest {
@@ -506,20 +553,24 @@ class TrackedChapterNumberConformanceTest {
         }
     }
 
-    private fun TestScope.mangaUndo(repository: ChapterRepositoryImpl, queue: DelayedTrackingStore) =
-        DropUnreadProgress(
-            this,
-            mockk {
-                coEvery { await(TRUNK) } returns listOf(mangaTrack(TRUNK))
-                coEvery { groupIds(TRUNK) } returns listOf(TRUNK)
-                coEvery { awaitOne(TRACK_ID) } returns null
-            },
-            mockk(),
-            repository,
-            subject(),
-            refusingTracker(),
-            queue,
-        )
+    private fun TestScope.mangaUndo(
+        repository: ChapterRepositoryImpl,
+        queue: DelayedTrackingStore,
+        owner: Long = TRUNK,
+        trackers: TrackerManager = refusingTracker(),
+    ) = DropUnreadProgress(
+        this,
+        mockk {
+            coEvery { await(owner) } returns listOf(mangaTrack(owner))
+            coEvery { groupIds(owner) } returns listOf(owner)
+            coEvery { awaitOne(TRACK_ID) } returns null
+        },
+        mockk(),
+        repository,
+        subject(),
+        trackers,
+        queue,
+    )
 
     private fun TestScope.novelUndo(repository: NovelChapterRepositoryImpl, queue: DelayedTrackingStore) =
         PushNovelUnread(
