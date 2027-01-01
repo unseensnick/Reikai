@@ -1,13 +1,14 @@
 package reikai.domain.migration
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterMatch
 import kotlin.time.Instant
 
-/** Lists exported from real sources, cut to the rows that went wrong. Only a novel keeps its supplied number. */
+/** Lists exported from real sources, cut to the rows that went wrong, with the source's own numbers known or not. */
 class MigrationNamesTest {
 
     private class Row(val name: String, val number: Double, val read: Boolean = false, val bookmark: Boolean = false)
@@ -122,5 +123,37 @@ class MigrationNamesTest {
         )
 
         carried(from, to).take(2) shouldBe listOf("0 read -", "null read -")
+    }
+
+    private fun upload(id: Long, number: Int, fetched: Long, read: Boolean = false) = MigrationChapter(
+        id, "/$id", "Chapter $number: Dawn $number", number.toDouble(), ChapterMatch.Empty, read, bookmark = false,
+        Instant.fromEpochMilliseconds(fetched), emptyList(), "en",
+    )
+
+    /** An unavailable upload can be the read one, but what was marked by hand is on the one the series shows. */
+    @Test
+    fun `of two uploads of a chapter the listed one is carried`() {
+        val old = upload(1, 1, fetched = 5, read = true)
+        val listed = upload(2, 1, fetched = 6)
+        val target = upload(11, 1, fetched = 9)
+
+        for (order in listOf(listOf(old, listed), listOf(listed, old))) {
+            val carried = matchedSourceChapters(order, listOf(target), listed = setOf(2L)).single()
+
+            (carried.from.id to carried.read) shouldBe (2L to true)
+        }
+    }
+
+    /** Each new upload is as old as the chapter it repeats, unless that one was hidden, or it would come back shown. */
+    @Test
+    fun `a further upload takes the age of a shown chapter only`() {
+        val from = listOf(upload(1, 1, fetched = 5, read = true), upload(2, 2, fetched = 5))
+        val to = listOf(upload(11, 1, fetched = 9), upload(12, 1, fetched = 9), upload(13, 2, fetched = 9))
+        fun age(hidden: Set<String>) = matchedSourceChapters(from, to, hidden = { it in hidden })
+            .single { it.to.id == 12L }
+
+        age(emptySet()).dateFetch shouldBe Instant.fromEpochMilliseconds(5)
+        age(setOf("/1")).dateFetch shouldBe Instant.fromEpochMilliseconds(9)
+        age(setOf("/1")).read shouldBe true
     }
 }

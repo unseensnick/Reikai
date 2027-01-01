@@ -1682,13 +1682,73 @@ class ReleaseRestoreTest {
         MangaRestoreHarness.create().use { fresh ->
             with(Device(type, fresh, scope)) {
                 restore(backup)
-                // A backup from before chapters had keys: one with a key waits for the file's label
-                restore(listOf(Row(edited(true, 1).copy(key = ""), true)))
+                restore(listOf(Row(edited(true, 1).copy(key = RETURNING), true)))
                 val (id, info) = export().entries.single { it.value.key == RETURNING }
                 number(id) shouldBe 1.5
                 info.sourceNumber shouldBe null
             }
         }
+    }
+
+    /** Each phone gives a chapter a key of its own, so only how the chapter reads can tell they are one. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a removed file restored from a backup still takes another phone's reading`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            val other = Row(ReleaseInfo("r:fedcba9876543210fedcba9876543210"), url = "d", name = "Other", number = 2.0)
+            restore(listOf(Row(current.copy(key = RETURNING)), other), local = true)
+            val _ = removeLocal(export().entries.single { it.value.key == RETURNING }.key)
+            val backup = backupChapters()
+            val theirs = current.copy(key = "r:00000000000000000000000000000001")
+            MangaRestoreHarness.create().use { fresh ->
+                with(Device(type, fresh, scope)) {
+                    // First as a backup from before labels had it
+                    val file = when (backup) {
+                        is BackupManga -> backup.chapterTombstones
+                        is BackupNovel -> backup.chapterTombstones
+                        else -> error("Unexpected backup type")
+                    }.single()
+                    val label = checkNotNull(file.label)
+                    file.label = null
+                    restore(backup)
+                    file.label = label
+                    restore(backup)
+                    conflicts = 0
+                    restore(listOf(Row(theirs, read = true)))
+
+                    state().read shouldBe true
+                    conflicts shouldBe 0
+                }
+            }
+            MangaRestoreHarness.create().use { fresh ->
+                with(Device(type, fresh, scope)) {
+                    restore(backup)
+                    conflicts = 0
+                    restore(listOf(Row(theirs, read = true, name = "Another tale", number = 40.0)))
+
+                    conflicts shouldBe 1
+                }
+            }
+        }
+
+    /** Nothing here contradicts it: the History part of a backup was restored where the series has no such chapter. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `history of a chapter this device lacks is no conflict`(type: StoredType) = checkRestore(type) {
+        restore(listOf(Row(ReleaseInfo(RETURNING))))
+        conflicts = 0
+
+        fun history(label: ReleaseLabel?) =
+            ReleaseActivity("r:fedcba9876543210fedcba9876543210", "elsewhere", 200L, 100L, label = label)
+        restore(emptyList(), listOf(history(ReleaseLabel("Another tale", 40.0))))
+
+        conflicts shouldBe 0
+        activity() shouldBe emptyList()
+        // The same chapter under another link, and one nothing is known about, are still told
+        restore(emptyList(), listOf(history(ReleaseLabel("Chapter", 1.5))))
+        restore(emptyList(), listOf(history(null)))
+        conflicts shouldBe 2
     }
 
     /** The backup has no value for a removed file's correction, so its edit alone may not claim there is one. */

@@ -11,9 +11,12 @@ import reikai.domain.dedupe.MergedDuplicate
 import reikai.domain.dedupe.MergedDuplicateChapter
 import reikai.domain.dedupe.survivorIds
 import reikai.domain.download.QueuedChapter
+import reikai.domain.download.sharesDownloadFolder
+import reikai.domain.download.sharingDownloadFolder
 import reikai.domain.library.ContentType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
+import reikai.domain.source.SourceTitlesRepository
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.download.NovelDownloadStore
@@ -44,6 +47,7 @@ class MergedDuplicateDownloads(
     private val novelCache: NovelDownloadCache,
     private val novelRepository: NovelRepository,
     private val novelChapterRepository: NovelChapterRepository,
+    private val sourceTitles: SourceTitlesRepository,
 ) {
 
     private val novelStore = NovelDownloadStore(context, novelChapterRepository)
@@ -94,6 +98,12 @@ class MergedDuplicateDownloads(
                 val survivorName = downloadProvider.getMangaDirName(survivor.title)
                 // Checked before the source lookup, which waits for extensions to load
                 if (survivorName == downloadProvider.getMangaDirName(duplicate.discardedTitle)) return NOTHING_TO_DO
+                // A series added since under the copy's old title has its downloads in that folder
+                val others = sourceTitles.otherMangaTitles(
+                    sourceManager.sharingDownloadFolder(survivor.source, downloadProvider),
+                    survivor.id,
+                )
+                if (isTaken(duplicate.discardedTitle, others, downloadProvider::getMangaDirName)) return NOTHING_TO_DO
                 val source = sourceManager.getOrStub(survivor.source)
                 return moveFolder(
                     discarded = downloadProvider.findMangaDir(duplicate.discardedTitle, source),
@@ -103,6 +113,8 @@ class MergedDuplicateDownloads(
             }
             ContentType.NOVELS -> {
                 val survivor = novelRepository.getById(duplicate.survivorId) ?: return NOTHING_TO_DO
+                val others = sourceTitles.otherNovelTitles(listOf(survivor.source), survivor.id)
+                if (isTaken(duplicate.discardedTitle, others, novelProvider::novelDirName)) return NOTHING_TO_DO
                 return moveFolder(
                     discarded = novelProvider.findNovelDir(survivor.copy(title = duplicate.discardedTitle)),
                     survivor = novelProvider.findNovelDir(survivor),
@@ -111,6 +123,12 @@ class MergedDuplicateDownloads(
             }
             ContentType.ALL -> return NOTHING_TO_DO
         }
+    }
+
+    private fun isTaken(title: String, others: List<String>, folder: (String) -> String): Boolean {
+        val taken = sharesDownloadFolder(folder(title), others.map(folder))
+        if (taken) logcat { "Left a merged-away copy's download folder, which another series' title names too" }
+        return taken
     }
 
     /**

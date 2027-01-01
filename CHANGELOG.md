@@ -663,6 +663,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
 - **Home-screen update widgets now show the cover set in Edit info and redraw straight away after a cover edit or a merge.**
 - **After a long press drops a collapsed group from a selection in Updates or History, the next long press selects only the row pressed.**
+- **The update notification for an adult gallery now shows its current title when the update renamed it.**
 
 ### Migration
 

@@ -319,16 +319,19 @@ class ChapterRecovery(
                 val batch = UUID.randomUUID().toString()
                 val pending = mutableListOf<Long>()
                 var held = emptyList<HeldMove>()
+                val targets = plan.moves.mapNotNullTo(hashSetOf()) { it.shadow }
                 val result = ledger.atomic {
-                    if (ledger.rows(type, owner) != before ||
-                        resolve(listing, before) != plan
-                    ) {
+                    // Checking the downloads takes long enough to read on meanwhile, which changes no release
+                    val now = ledger.rows(type, owner)
+                    fun List<ReleaseRow>.releases() = map { if (it.id in targets) it else it.apartFromReading() }
+                    if (now.releases() != before.releases() || resolve(listing, now) != plan) {
                         throw ChapterRefreshDeferred()
                     }
+                    val rows = now.associateBy { it.id }
                     // A replacement can arrive weeks after retention. The old release still
                     // owns its saved decisions even when the link now points elsewhere.
                     val reused = plan.replacements + unread
-                    for (row in before) {
+                    for (row in now) {
                         if (row.since == null) {
                             listing.changes[row.url]?.let {
                                 ledger.rememberLabel(type, row, it.name, at)

@@ -75,11 +75,11 @@ class RecoveryPreferences(private val store: PreferenceStore) {
 
     // An entry id only identifies the same title in this database. Never restore it into another library.
     private fun overrideFor(entry: EntryId) = store.getStringSet(
-        Preference.appStateKey("chapter_recovery_alerts_${entry.storedType}_${entry.rawId}"),
+        Preference.appStateKey("$ALERTS${entry.storedType}_${entry.rawId}"),
     )
 
     private fun heldMoves(type: StoredType, owner: Long) = store.getStringSet(
-        Preference.appStateKey("chapter_review_holds_${type}_$owner"),
+        Preference.appStateKey("$HOLDS${type}_$owner"),
     )
 
     internal fun held(type: StoredType, owner: Long): List<HeldMove> =
@@ -92,6 +92,19 @@ class RecoveryPreferences(private val store: PreferenceStore) {
         if (after == before) return
         val preference = heldMoves(type, owner)
         if (after.isEmpty()) preference.delete() else preference.set(after.mapTo(hashSetOf()) { it.encode() })
+    }
+
+    /**
+     * Drops what is kept for titles of [type] that [stored] does not answer: the database gives a deleted title's id to
+     * the next one added, which would take its choices over.
+     */
+    internal suspend fun forgetDeleted(type: StoredType, stored: suspend (List<Long>) -> Collection<Long>) {
+        val prefixes = listOf(ALERTS, HOLDS).map { Preference.appStateKey("$it${type}_") }
+        val ids = store.getAll().keys.mapNotNull { key ->
+            prefixes.firstOrNull(key::startsWith)?.let { key.removePrefix(it).toLongOrNull() }
+        }.distinct()
+        if (ids.isEmpty()) return
+        (ids - stored(ids).toSet()).forEach { id -> prefixes.forEach { store.getStringSet("$it$id").delete() } }
     }
 
     internal fun days() = retention.get().takeIf { it in RecoveryChoices.presets } ?: RecoveryChoices.DEFAULT_DAYS
@@ -125,5 +138,10 @@ class RecoveryPreferences(private val store: PreferenceStore) {
             choices.level == RecoveryLevel.INHERIT -> overrideFor(entry).delete()
             else -> overrideFor(entry).set(choices.encode())
         }
+    }
+
+    private companion object {
+        const val ALERTS = "chapter_recovery_alerts_"
+        const val HOLDS = "chapter_review_holds_"
     }
 }

@@ -1,10 +1,12 @@
 package reikai.domain.chapter
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
 import reikai.domain.library.ContentType
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.Preference
@@ -66,6 +68,21 @@ class RecoveryOptionsTest {
         settings.save(manga, RecoveryChoices(RecoveryLevel.INHERIT))
         allowed(manga) shouldBe all
         local.none { store.getStringSet(it).isSet() } shouldBe true
+    }
+
+    /** The database hands a deleted title's id to the next title added. */
+    @Test
+    fun `a deleted title's choices do not wait for the next title with its id`() = runTest {
+        settings.save(manga, RecoveryChoices(RecoveryLevel.QUIET))
+        settings.save(novel, RecoveryChoices(RecoveryLevel.QUIET))
+        settings.hold(manga.storedType, manga.rawId, emptySet(), listOf(HeldMove(1, 2, 0, 3)))
+
+        settings.forgetDeleted(manga.storedType) { emptyList() }
+        settings.forgetDeleted(novel.storedType) { it }
+
+        settings.read(manga).level shouldBe RecoveryLevel.INHERIT
+        settings.held(manga.storedType, manga.rawId) shouldBe emptyList()
+        settings.read(novel).level shouldBe RecoveryLevel.QUIET
     }
 
     @Test

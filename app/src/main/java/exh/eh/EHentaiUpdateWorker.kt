@@ -54,6 +54,7 @@ import tachiyomi.domain.manga.interactor.GetExhFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.InsertFlatMetadata
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import kotlin.time.Duration.Companion.days
 
@@ -95,6 +96,8 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
     @Inject private lateinit var hiddenEntries: LibraryHiddenRepository
 
     @Inject private lateinit var mangaMergeManager: MangaMergeManager
+
+    @Inject private lateinit var mangaRepository: MangaRepository
 
     private val updateErrorLog = UpdateErrorLog(context)
 
@@ -234,7 +237,14 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
             }
             if (count > 0) libraryPreferences.addNewUpdates(count)
             if (updatedManga.isNotEmpty()) {
-                libraryUpdateNotifier.showUpdateNotifications(updatedManga)
+                // A gallery can be renamed by its own update, or by the one it was merged into
+                val stored = withContext(NonCancellable) {
+                    mangaRepository.getMangaByIds(updatedManga.map { it.first.id })
+                }
+                    .associateBy { it.id }
+                libraryUpdateNotifier.showUpdateNotifications(
+                    updatedManga.map { (manga, new) -> (stored[manga.id] ?: manga) to new },
+                )
             }
             // Rewritten on every run, so a gallery that has since updated leaves the shared dump.
             val errorFile = updateErrorLog.write(UpdateErrorSection.GALLERIES, failedUpdates)

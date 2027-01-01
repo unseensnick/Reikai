@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.chapter.RecoveryPreferences
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelPreferences
@@ -31,12 +32,14 @@ import reikai.novel.install.LnPluginInstaller
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.testAppScope
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.source.interactor.GetSourcesWithNonLibraryManga
 import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.model.SourceWithCount
 
 class ClearDatabaseViewModelTest {
     private val recoveryPurge = FakeRecoveryPurge()
+    private val recoveryPreferences = RecoveryPreferences(InMemoryPreferenceStore())
 
     /** The sources whose entries were deleted. */
     private val deleted = mutableListOf<String>()
@@ -57,6 +60,7 @@ class ClearDatabaseViewModelTest {
         val model = ClearDatabaseViewModel(
             appScope = testAppScope(),
             recoveryPurge = recoveryPurge,
+            recoveryPreferences = recoveryPreferences,
             mangaRepository = mockk(),
             historyRepository = mockk(),
             novelHistoryRepository = mockk(),
@@ -78,6 +82,7 @@ class ClearDatabaseViewModelTest {
         val model = ClearDatabaseViewModel(
             appScope = testAppScope(),
             recoveryPurge = recoveryPurge,
+            recoveryPreferences = recoveryPreferences,
             mangaRepository = mockk(),
             historyRepository = mockk(),
             novelHistoryRepository = mockk(),
@@ -102,6 +107,7 @@ class ClearDatabaseViewModelTest {
         val model = ClearDatabaseViewModel(
             appScope = testAppScope(),
             recoveryPurge = recoveryPurge,
+            recoveryPreferences = recoveryPreferences,
             mangaRepository = mockk(),
             historyRepository = mockk(),
             novelHistoryRepository = mockk(),
@@ -125,6 +131,7 @@ class ClearDatabaseViewModelTest {
         val model = ClearDatabaseViewModel(
             appScope = testAppScope(),
             recoveryPurge = recoveryPurge,
+            recoveryPreferences = recoveryPreferences,
             mangaRepository = mockk(),
             historyRepository = mockk(),
             novelHistoryRepository = mockk(),
@@ -190,6 +197,7 @@ class ClearDatabaseViewModelTest {
         val model = ClearDatabaseViewModel(
             appScope = testAppScope(),
             recoveryPurge = recoveryPurge,
+            recoveryPreferences = recoveryPreferences,
             mangaRepository = mockk(),
             historyRepository = mockk(relaxed = true),
             novelHistoryRepository = mockk<NovelHistoryRepository> {
@@ -259,6 +267,7 @@ class ClearDatabaseViewModelTest {
     ) = ClearDatabaseViewModel(
         appScope = testAppScope(),
         recoveryPurge = recoveryPurge,
+        recoveryPreferences = recoveryPreferences,
         mangaRepository = mockk(relaxUnitFun = true) {
             coEvery { deleteNonLibraryManga(any(), any()) } answers {
                 deleted += firstArg<List<Long>>().map { it.toString() }

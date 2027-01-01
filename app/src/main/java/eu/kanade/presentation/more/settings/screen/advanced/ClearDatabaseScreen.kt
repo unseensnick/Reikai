@@ -47,11 +47,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.SelectAll
+import reikai.domain.chapter.RecoveryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.recovery.RecoveryPurge
@@ -63,6 +66,7 @@ import reikai.presentation.components.RecoveryPurgeWarning
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchUI
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.interactor.GetSourcesWithNonLibraryManga
@@ -316,6 +320,7 @@ class ClearDatabaseViewModel(
     private val novelHistoryRepository: NovelHistoryRepository,
     private val novelSourceManager: NovelSourceManager,
     private val recoveryPurge: RecoveryPurge,
+    private val recoveryPreferences: RecoveryPreferences,
     // RK <--
 ) : ViewModel() {
 
@@ -376,6 +381,15 @@ class ClearDatabaseViewModel(
                     novelRepository.deleteNonLibraryNovels(state.novelSelection, keepReadManga)
                 }
                 novelHistoryRepository.deleteResetNovelHistory()
+                // The titles are gone by now, so a failure here is not the clearing's
+                runCatchingCancellable {
+                    recoveryPreferences.forgetDeleted(StoredType.MANGA) { ids ->
+                        mangaRepository.getMangaByIds(ids).map { it.id }
+                    }
+                    recoveryPreferences.forgetDeleted(StoredType.NOVELS) { ids ->
+                        novelRepository.getByIds(ids).map { it.id }
+                    }
+                }.onFailure { logcat(LogPriority.WARN, it) { "Alert choices of deleted titles were not dropped" } }
                 // The screen's collector can still hold the counts from before the deletes.
                 val keptManga = state.selection.isNotEmpty() &&
                     getSourcesWithNonLibraryManga.subscribe().first().any { it.id in state.selection }

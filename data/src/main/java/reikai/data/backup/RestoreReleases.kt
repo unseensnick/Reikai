@@ -401,6 +401,9 @@ private fun List<ReleaseInput>.conflictingLabels(): Boolean {
     return rows.any { a -> rows.any { b -> !a.confirmsLabel(b) } }
 }
 
+private fun StoredRelease.resembles(label: ReleaseLabel) =
+    name.equals(label.name, ignoreCase = true) || sameSourceNumber(info.sourceNumber ?: number, label.sourceNumber)
+
 private fun ReleaseLabel.facts() = ReleaseInfo(volume = volume, number = number, language = language)
 
 private fun ReleaseInput.position(groups: List<String> = this.groups) = info.position(url, name, number, groups)
@@ -649,11 +652,23 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
         val history = history(type, listOf(owner))
         val unique = activity.groupingBy { it.key }.eachCount()
         val urlClaims = activity.groupingBy { it.url }.eachCount()
+        val addresses = updated.mapTo(hashSetOf()) { it.url } + missing.keys
         activity.forEach { record ->
             val known = byKey[record.key]
             val row = known ?: byUrl[record.url]?.takeIf {
                 it.id !in claimed && urlClaims[record.url] == 1 && !record.unsafe &&
                     record.url !in ownership.disputed
+            }
+            // A backup of History alone can name a chapter this device does not have, which contradicts nothing. One it
+            // has under another link is told, since nothing pairs the two without the chapters' own part.
+            val label = record.label
+            if (row == null && label != null && updated.none { it.resembles(label) } &&
+                record.key !in foreign &&
+                record.key !in ownership.held &&
+                !record.unsafe &&
+                record.url !in addresses && record.url !in ownership.disputed
+            ) {
+                return@forEach
             }
             if (row == null || record.key.isBlank() || unique[record.key] != 1 ||
                 record.key in foreign || record.key in ownership.rejected ||

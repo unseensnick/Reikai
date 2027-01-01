@@ -1,6 +1,7 @@
 package reikai.domain.chapter
 
 import reikai.domain.backup.ReleaseDecision
+import reikai.domain.backup.ReleaseLabel
 import reikai.domain.library.StoredType
 import kotlin.time.Instant
 
@@ -23,7 +24,8 @@ data class TombstoneSession(val endedAt: Long, val duration: Long)
  * position, [length] its page count or word count (null for a novel chapter never counted), [listenedMs]
  * a novel's read-aloud share, [historyDuration] null when the chapter had no history row and
  * [historyReadAt] null for history the user removed. [edits] says when its corrected number and copy mark last
- * changed; what they are stays in their own tables.
+ * changed; what they are stays in their own tables. [label] is how the chapter read, which a later backup of it has to
+ * match; null from before one was kept.
  */
 data class ChapterTombstone(
     val url: String,
@@ -41,6 +43,7 @@ data class ChapterTombstone(
     val flags: List<ReleaseDecision> = emptyList(),
     val releaseKey: String? = null,
     val edits: List<ReleaseDecision> = emptyList(),
+    val label: ReleaseLabel? = null,
 )
 
 /** A local refresh listed no file for these chapters, yet the files are there: the listing was short. */

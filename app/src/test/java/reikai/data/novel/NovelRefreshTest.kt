@@ -1045,6 +1045,28 @@ class NovelRefreshTest {
         kept.map { it.url }.sorted() shouldBe listOf("/c/2", "/c/3")
     }
 
+    /** The rewrite is on a page after the first, which an ordinary refresh does not open. */
+    @Test
+    fun `a chapter whose link changed on a later page keeps its row and its read mark`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val before = rowsFor(novel, "/c/3").single()
+        val source = PagedSource(
+            oneChapter,
+            mapOf(
+                "2" to listOf(chapter("/c/2", 2.0)),
+                "3" to listOf(chapter("/moved/3", 3.0), chapter("/c/4", 4.0)),
+            ),
+            totalPages = 3,
+        )
+
+        val new = refresh(novel, source, recovery = ::recovery).newChapters.map { it.url }
+
+        new shouldBe listOf("/c/4")
+        val moved = rowsFor(novel, "/moved/3").single()
+        (moved.id to moved.read) shouldBe (before.id to true)
+        rowsFor(novel, "/c/4").single().read shouldBe false
+    }
+
     @Test
     fun `a novel that shrank to one page keeps unaccounted chapters`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)

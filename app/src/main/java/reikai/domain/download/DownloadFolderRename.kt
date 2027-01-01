@@ -1,7 +1,9 @@
 package reikai.domain.download
 
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.download.DownloadProvider
 import logcat.logcat
+import tachiyomi.domain.source.service.SourceManager
 
 /**
  * Whether a title change may move an entry's download [folder] to [newName], for both types. Folders are named by
@@ -28,3 +30,11 @@ fun sharesDownloadFolder(folderName: String, otherEntryFolders: Collection<Strin
     otherEntryFolders.any { it.equals(folderName, ignoreCase = true) }
 
 private const val TAG = "DownloadFolderRename"
+
+/** The sources whose downloads are in [id]'s source folder: a source of the same name and language shares it. */
+internal suspend fun SourceManager.sharingDownloadFolder(id: Long, provider: DownloadProvider): Set<Long> {
+    val folder = provider.getSourceDirName(getOrStub(id))
+    return (getAll() + getStubSources())
+        .filter { provider.getSourceDirName(it).equals(folder, ignoreCase = true) }
+        .mapTo(hashSetOf(id)) { it.id }
+}

@@ -199,7 +199,18 @@ LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url =
 WHERE C.id IN :ids;
 
 foldMangaKey:
-INSERT OR IGNORE INTO manga_chapter_tombstone_key(manga_id, url, release_key) VALUES (?, ?, ?);
+INSERT OR IGNORE INTO manga_chapter_tombstone_key(manga_id, url, release_key, name, number, volume, exact_number, language, credit)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- One restored from a backup older than its label gets it from a later backup
+fillMangaLabel:
+UPDATE manga_chapter_tombstone_key
+SET name = :name, number = :number, volume = :volume, exact_number = :exactNumber, language = :language, credit = :credit
+WHERE manga_id = :ownerId AND url = :url AND release_key = :releaseKey AND name IS NULL;
+
+mangaLabelsOfOwners:
+SELECT manga_id, url, name, number, volume, exact_number, language, credit FROM manga_chapter_tombstone_key
+WHERE manga_id IN :ownerIds AND name IS NOT NULL AND number IS NOT NULL AND credit IS NOT NULL;
 
 moveMangaKey:
 UPDATE OR IGNORE manga_chapter_tombstone_key SET manga_id = :toOwner, url = :toUrl
@@ -259,7 +270,18 @@ LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url =
 WHERE C._id IN :ids;
 
 foldNovelKey:
-INSERT OR IGNORE INTO novel_chapter_tombstone_key(novel_id, url, release_key) VALUES (?, ?, ?);
+INSERT OR IGNORE INTO novel_chapter_tombstone_key(novel_id, url, release_key, name, number, volume, exact_number, language, credit)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- One restored from a backup older than its label gets it from a later backup
+fillNovelLabel:
+UPDATE novel_chapter_tombstone_key
+SET name = :name, number = :number, volume = :volume, exact_number = :exactNumber, language = :language, credit = :credit
+WHERE novel_id = :ownerId AND url = :url AND release_key = :releaseKey AND name IS NULL;
+
+novelLabelsOfOwners:
+SELECT novel_id, url, name, number, volume, exact_number, language, credit FROM novel_chapter_tombstone_key
+WHERE novel_id IN :ownerIds AND name IS NOT NULL AND number IS NOT NULL AND credit IS NOT NULL;
 
 moveNovelKey:
 UPDATE OR IGNORE novel_chapter_tombstone_key SET novel_id = :toOwner, url = :toUrl

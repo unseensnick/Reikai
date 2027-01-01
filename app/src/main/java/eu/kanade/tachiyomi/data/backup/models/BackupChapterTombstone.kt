@@ -9,6 +9,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
 import reikai.domain.backup.ReleaseDecision
+import reikai.domain.backup.ReleaseLabel
 import reikai.domain.backup.validHistoryDuration
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.TombstoneSession
@@ -33,6 +34,7 @@ class BackupChapterTombstone(
     @ProtoNumber(14) var flags: List<ReleaseDecision> = emptyList(),
     @ProtoNumber(15) var releaseKey: String? = null,
     @ProtoNumber(16) var edits: List<ReleaseDecision> = emptyList(),
+    @ProtoNumber(17) var label: ReleaseLabel? = null,
 ) {
     // From a file, so the progress is held to the type's own range, as a backed-up live chapter's is.
     fun toChapterTombstone(maxProgress: Long) = ChapterTombstone(
@@ -54,6 +56,7 @@ class BackupChapterTombstone(
                 !it.cleared && it.origin.isNotBlank() && it.revision > 0 && it.value == (if (state) "1" else "0")
             }
         },
+        label = label?.takeIf { it.sourceNumber.isFinite() },
         edits = listOf("number", "copy").mapNotNull { field ->
             edits.singleOrNull {
                 it.field == field
@@ -91,4 +94,5 @@ fun ChapterTombstone.toBackup(withHistory: Boolean) = BackupChapterTombstone(
     flags = flags,
     releaseKey = releaseKey,
     edits = edits,
+    label = label,
 )

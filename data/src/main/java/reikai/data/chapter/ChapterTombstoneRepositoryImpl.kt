@@ -7,6 +7,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.backup.ReleaseDecision
+import reikai.domain.backup.ReleaseLabel
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.Revival
@@ -15,6 +16,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.readinglog.isLoggableSession
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
+import tachiyomi.data.JsonStringListColumnAdapter
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -53,6 +55,11 @@ class ChapterTombstoneRepositoryImpl(
             queries.mangaFlagsOfOwners(ownerIds, ::flag)
         }.awaitAsList().groupBy({ it.first }, { it.second })
         val changed = database.tombstoneEdits(type, ownerIds)
+        val labels = if (type == StoredType.NOVELS) {
+            queries.novelLabelsOfOwners(ownerIds, ::label)
+        } else {
+            queries.mangaLabelsOfOwners(ownerIds, ::label)
+        }.awaitAsList().toMap()
         val rows = if (type == StoredType.NOVELS) {
             queries.novelOfOwners(ownerIds) {
                     owner,
@@ -104,7 +111,10 @@ class ChapterTombstoneRepositoryImpl(
             }
         }.awaitAsList()
         return rows.groupBy({ it.first }) { (owner, row) ->
-            val saved = changed[owner to row.url]?.let { row.copy(edits = it) } ?: row
+            val saved = row.copy(
+                edits = changed[owner to row.url].orEmpty(),
+                label = labels[owner to row.url],
+            )
             val edits = flags[owner to saved.url].orEmpty()
             val reading = edits.firstOrNull { it.first.field == "read" }
             val bookmark = edits.firstOrNull { it.first.field == "bookmark" }
@@ -120,6 +130,24 @@ class ChapterTombstoneRepositoryImpl(
             }
         }
     }
+
+    private fun label(
+        owner: Long,
+        url: String,
+        name: String?,
+        number: Double?,
+        volume: String?,
+        exact: String?,
+        language: String?,
+        credit: String?,
+    ) = (owner to url) to ReleaseLabel(
+        checkNotNull(name),
+        checkNotNull(number),
+        volume,
+        exact,
+        language,
+        JsonStringListColumnAdapter.decode(checkNotNull(credit)),
+    )
 
     private fun flag(
         owner: Long,
@@ -231,7 +259,19 @@ class ChapterTombstoneRepositoryImpl(
                 ownerId, url, read.toLong(), bookmark.toLong(), progress, length, listenedMs, fetch,
                 readAt, historyDuration, removedAt,
             )
-            releaseKey?.let { queries.foldNovelKey(ownerId, url, it) }
+            releaseKey?.let {
+                val credit = label?.groups?.let(JsonStringListColumnAdapter::encode)
+                queries.foldNovelKey(
+                    ownerId, url, it, label?.name, label?.sourceNumber, label?.volume, label?.number, label?.language,
+                    credit,
+                )
+                label?.let { label ->
+                    queries.fillNovelLabel(
+                        label.name, label.sourceNumber, label.volume, label.number, label.language, credit,
+                        ownerId, url, it,
+                    )
+                }
+            }
             sessions.forEach { queries.foldNovelSession(ownerId, url, it.endedAt, it.duration) }
             coverage?.let { queries.foldNovelCoverage(ownerId, url, it.value, it.origin, it.revision) }
             flags.forEach {
@@ -245,7 +285,19 @@ class ChapterTombstoneRepositoryImpl(
                 ownerId, url, read.toLong(), bookmark.toLong(), progress, length ?: 0L, fetch, readAt,
                 historyDuration, removedAt,
             )
-            releaseKey?.let { queries.foldMangaKey(ownerId, url, it) }
+            releaseKey?.let {
+                val credit = label?.groups?.let(JsonStringListColumnAdapter::encode)
+                queries.foldMangaKey(
+                    ownerId, url, it, label?.name, label?.sourceNumber, label?.volume, label?.number, label?.language,
+                    credit,
+                )
+                label?.let { label ->
+                    queries.fillMangaLabel(
+                        label.name, label.sourceNumber, label.volume, label.number, label.language, credit,
+                        ownerId, url, it,
+                    )
+                }
+            }
             sessions.forEach { queries.foldMangaSession(ownerId, url, it.endedAt, it.duration) }
             coverage?.let { queries.foldMangaCoverage(ownerId, url, it.value, it.origin, it.revision) }
             flags.forEach {

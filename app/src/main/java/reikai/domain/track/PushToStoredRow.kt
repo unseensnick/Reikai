@@ -168,8 +168,8 @@ suspend fun Tracker.pushToStoredRow(
             if (queued != null && (!format.canTrackRead(queued) || stale(queued))) {
                 // A mapping can change while refresh is in flight. Recheck the latest read too
                 // before discarding it with the higher number it was waiting behind.
-                val fresh = queue.latestRead(id)?.takeIf {
-                    it < queued && it.toFloat() > reached && format.canTrackRead(it) && !stale(it)
+                val fresh = queue.lowerReads(id).firstOrNull {
+                    it.toFloat() > reached && format.canTrackRead(it) && !stale(it)
                 }
                 queue.lower(id, fresh)
                 fresh

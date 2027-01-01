@@ -31,6 +31,7 @@ import reikai.domain.download.movesDownloadFolder // RK
 import reikai.domain.download.readerAccess // RK
 import reikai.domain.download.removableDownloads // RK
 import reikai.domain.download.sharesDownloadFolder // RK
+import reikai.domain.download.sharingDownloadFolder // RK
 import reikai.domain.download.withChapterFiles // RK
 import reikai.domain.library.StoredType // RK
 import reikai.domain.source.SourceTitlesRepository // RK
@@ -434,10 +435,7 @@ class DownloadManager(
 
     // Every other manga named into the manga's source folder, which a source of the same name and language shares
     private suspend fun otherFolderNames(manga: Manga): List<String> {
-        val folder = provider.getSourceDirName(sourceManager.getOrStub(manga.source))
-        val sharing = (sourceManager.getAll() + sourceManager.getStubSources())
-            .filter { provider.getSourceDirName(it).equals(folder, ignoreCase = true) }
-            .mapTo(hashSetOf(manga.source)) { it.id }
+        val sharing = sourceManager.sharingDownloadFolder(manga.source, provider)
         return sourceTitles.otherMangaTitles(sharing, manga.id).map(provider::getMangaDirName)
     }
 

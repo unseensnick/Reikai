@@ -132,8 +132,15 @@ open class DelayedTrackingStore(context: Context, name: String) {
         put(trackId, waiting.copy(chapter = minOf(waiting.chapter, to), isReread = isReread))
     }
 
-    /** A newer, lower read may still be valid if the edition changed during a push of a higher one. */
-    internal fun latestRead(trackId: Long): Double? = reads[trackId]?.lastOrNull()?.chapter
+    /**
+     * What was read below the highest chapter waiting, highest first. One can still be sent when a higher one cannot,
+     * as when the edition changed during its push.
+     */
+    internal fun lowerReads(trackId: Long): List<Double> {
+        val chapters = reads[trackId].orEmpty().map { it.chapter }.distinct().sortedDescending()
+        val highest = waiting(trackId)?.chapter ?: return chapters
+        return chapters.filter { it < highest }
+    }
 
     /** Leaves for [trackId] only what was read after [mark], which can be lower than what waits. */
     fun keepSince(trackId: Long, mark: Int) {

@@ -2797,6 +2797,44 @@ class ChapterSyncConformanceTest {
         ).await() shouldBe listOf(null)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `reading on while a refresh checks the downloads does not hold it back`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = (1..3).map { Listed("/old/$it", it.toDouble(), "A", "Chapter $it: Title $it") }
+        val _ = h.sync(*old.toTypedArray())
+        val reading = h.row("/old/2")
+        h.whileChecking = {
+            h.progress(reading.id, 7)
+            type.markRead(driver, "/old/1")
+        }
+
+        val _ = h.sync(*old.map { it.copy(url = it.url.replace("old", "new")) }.toTypedArray())
+
+        h.row("/new/2").id shouldBe reading.id
+        h.row("/new/2").progress shouldBe 7L
+        h.row("/new/1").read shouldBe true
+    }
+
+    /** A hand mark made meanwhile changes what the refresh decided by, so it waits for the next one. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a correction made while a refresh checks the downloads still holds it back`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = (1..3).map { Listed("/old/$it", it.toDouble(), "A", "Chapter $it: Title $it") }
+        val _ = h.sync(*old.toTypedArray())
+        h.whileChecking = {
+            ChapterNumberOverrideRepositoryImpl(database).set(type.contentType, OWNER, "/old/2", 9.0)
+        }
+
+        shouldThrow<ChapterRefreshDeferred> {
+            h.sync(*old.map { it.copy(url = it.url.replace("old", "new")) }.toTypedArray())
+        }
+        h.row("/old/2").number shouldBe 9.0
+    }
+
     private inner class RecoveryHarness(private val type: Type, bulk: Boolean = false) {
         private val format = type.contentType
         suspend fun applyWithOneScan(batch: ReviewBatch): Int {
@@ -2813,11 +2851,15 @@ class ChapterSyncConformanceTest {
         var busy = false
         var storageAvailable = true
         var collision = false
+
+        /** What happens while a refresh checks a download. */
+        var whileChecking: suspend () -> Unit = {}
         private val folder = mockk<ReleaseFiles> {
             every { readable } answers { storageAvailable }
             every { rootId } returns "storage"
-            coEvery { locate(any(), any(), any()) } answers {
+            coEvery { locate(any(), any(), any()) } coAnswers {
                 check(storageAvailable)
+                whileChecking()
                 copies[firstArg<ReleaseRow>().id]
             }
             coEvery { ensureEmpty(any(), any()) } answers { check(!collision) }

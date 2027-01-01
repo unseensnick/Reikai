@@ -59,6 +59,17 @@ data class ReleaseRow(
         extra != 0L || decisions != 0L || pending != 0L || retainedCorrection
     internal val hasOwnState get() = activity || moves != 0L || translated != 0L
     val protected get() = activity || edited || translated != 0L
+
+    /** The release itself, whatever was read of it. */
+    fun apartFromReading() = copy(
+        read = false,
+        bookmark = false,
+        progress = 0L,
+        visits = 0L,
+        sessions = 0L,
+        decisions = 0L,
+        extra = 0L,
+    )
 }
 
 data class FileBinding(val root: String, val from: String, val to: String, val proof: String)

@@ -34,6 +34,7 @@ import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
+import reikai.domain.source.SourceTitlesRepository
 import reikai.novel.download.FakeSharedPreferences
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadProvider
@@ -87,6 +88,11 @@ class MergedDuplicateDownloadsTest {
 
     private val sourceManager = mockk<SourceManager> {
         coEvery { getOrStub(SOURCE_ID) } returns StubSource(id = SOURCE_ID, lang = "en", name = "Src")
+        coEvery { getAll() } returns emptyList()
+        coEvery { getStubSources() } returns listOf(
+            StubSource(id = TWIN_ID, lang = "en", name = "Src"),
+            StubSource(id = TWIN_ID + 1, lang = "en", name = "Elsewhere"),
+        )
     }
     private val getManga = mockk<GetManga> {
         coEvery { await(SURVIVOR) } returns Manga.create().copy(id = SURVIVOR, source = SOURCE_ID, title = KEPT)
@@ -126,7 +132,18 @@ class MergedDuplicateDownloadsTest {
         novelCache = novelCache,
         novelRepository = novelRepository,
         novelChapterRepository = novelChapterRepository,
+        sourceTitles = object : SourceTitlesRepository {
+            override suspend fun otherMangaTitles(sourceIds: Collection<Long>, mangaId: Long): List<String> {
+                // A source of the same name and language has its downloads in the same folder
+                sourceIds.toSet() shouldBe setOf(SOURCE_ID, TWIN_ID)
+                return otherTitles
+            }
+            override suspend fun otherNovelTitles(sources: Collection<String>, novelId: Long) = otherTitles
+        },
     )
+
+    /** The other series on the survivor's source. */
+    private var otherTitles = emptyList<String>()
 
     @ParameterizedTest
     @EnumSource(Type::class)
@@ -193,6 +210,18 @@ class MergedDuplicateDownloadsTest {
         val _ = downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         type.read(sourceDir(type).dir(KEPT), CH2) shouldBe "old"
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a folder a series added since has the title of is not the copy's to move`(type: Type) = runTest {
+        otherTitles = listOf(OLD.uppercase())
+        val _ = type.chapter(sourceDir(type).dir(OLD), CH1, "theirs")
+
+        downloads.carryFolders(listOf(duplicate(type, OLD))) shouldBe true
+
+        sourceDir(type).names() shouldBe listOf(OLD)
+        type.read(sourceDir(type).dir(OLD), CH1) shouldBe "theirs"
     }
 
     @ParameterizedTest
@@ -616,6 +645,7 @@ class MergedDuplicateDownloadsTest {
         const val DISCARDED = 3L
         const val SURVIVOR = 7L
         const val SOURCE_ID = 1L
+        const val TWIN_ID = 9001L
         const val NOVEL_SOURCE = "src"
         const val OLD = "Old Title"
         const val OTHER = "Other Title"
