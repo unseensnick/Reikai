@@ -72,13 +72,14 @@ fun mangaRestorer(
     copyMarks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
     characters: CharacterRepository = FakeCharacterRepository(),
     translationBackup: TranslationBackup = noTranslationBackup(),
+    manualOrder: LibraryManualOrderRepository = FakeLibraryManualOrderRepository(),
 ): MangaRestorer {
     val mangas = MangaRepositoryImpl(database)
     val chapters = ChapterRepositoryImpl(database)
     return MangaRestorer(
         restoreRepository = RestoreRepositoryImpl(
             tombstones = ChapterTombstoneRepositoryImpl(database),
-            manualOrder = FakeLibraryManualOrderRepository(),
+            manualOrder = manualOrder,
             database = database,
             mangaRepository = mangas,
             chapterRepository = chapters,

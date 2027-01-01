@@ -46,6 +46,7 @@ import reikai.domain.reader.ChapterPace
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.LiveReading
 import reikai.domain.reader.ReaderProgressLook
+import reikai.domain.reader.ReaderProgressWrites
 import reikai.domain.reader.ReaderTimeLeft
 import reikai.domain.reader.chapterTimeLeft
 import reikai.domain.reader.listeningTimeLeft
@@ -130,7 +131,11 @@ class ReaderEngine(
         .mapLatest { length ->
             length?.let {
                 withIOContext {
-                    if (it.recorded) paceRepository.setLength(it.contentType, it.chapterId, it.units)
+                    if (it.recorded) {
+                        ReaderProgressWrites.savingOrLogging {
+                            paceRepository.setLength(it.contentType, it.chapterId, it.units)
+                        }
+                    }
                     val samples = paceRepository.samples(it.contentType, PACE_SAMPLE_LIMIT)
                     val unit = PaceUnit.of(it.contentType)
                     // A chapter mostly read aloud teaches the voice's pace, so the two are learned apart.

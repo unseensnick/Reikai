@@ -1041,9 +1041,11 @@ class ReaderViewModel(
     private suspend fun writeHistory(departed: Pair<Long, HistoryUpdate>, period: ReadingActivity.Period) {
         val (mangaId, update) = departed
         if (incognito.of(mangaId)) return
-        period.write {
-            upsertHistory.await(update)
-            readingLog.record(ContentType.MANGA, update.chapterId, update.readAt, update.sessionReadDuration)
+        ReaderProgressWrites.savingOrLogging {
+            period.write {
+                upsertHistory.await(update)
+                readingLog.record(ContentType.MANGA, update.chapterId, update.readAt, update.sessionReadDuration)
+            }
         }
     }
 

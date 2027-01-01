@@ -7,6 +7,7 @@ import reikai.storage.SET_ASIDE_SUFFIX
 import reikai.storage.setAsideBase
 import reikai.storage.settledName
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The rules both download indexes follow, the manga `DownloadCache` and the novel one: when an index
@@ -34,9 +35,18 @@ object DownloadIndexRules {
     /** An index never scanned (or thrown away, which resets `lastRenew` to 0) is stale whatever the interval. */
     fun isStale(lastRenew: Long, now: Long, intervalHours: Int): Boolean = when {
         lastRenew == 0L -> true
+        lastRenew < 0L -> now + lastRenew > MISSED_RETRY
         intervalHours == MANUAL -> false
         else -> now - lastRenew > intervalHours.hours.inWholeMilliseconds
     }
+
+    /**
+     * The stamp for a scan at [now]. One that did not reach the folder, such as with the card out, saw nothing and says
+     * nothing about what is on it, so it is negative: looked at again soon, a manual index included.
+     */
+    fun stamp(now: Long, reached: Boolean): Long = if (reached) now else -now
+
+    private val MISSED_RETRY = 1.minutes.inWholeMilliseconds
 
     /**
      * A half-written chapter is never counted, nor is a chapter folder a merge copied on and set aside, which would

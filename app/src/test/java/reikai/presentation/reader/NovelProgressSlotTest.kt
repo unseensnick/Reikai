@@ -99,6 +99,29 @@ class NovelProgressSlotTest {
         finishedFromStart(true)
     }
 
+    /** A full phone refused the finish. The chapter then stayed unread until a restart, however often it was finished. */
+    @Test
+    fun `a finish the phone refused is written by the next report of the end`() = runTest {
+        var isFull = true
+        coEvery { repo.setLastTextProgress(any(), any()) } answers { !isFull }
+        coEvery { finish.finish(any(), any(), any(), any(), any(), any()) } answers {
+            if (!isFull) read += firstArg<NovelChapter>().id
+        }
+        val slot = slot()
+        slot.report(1L, percent(0), settled = true, landingSettled = true, context())
+        slot.report(1L, percent(100), settled = false, landingSettled = true, context())
+        advanceUntilIdle()
+        val whileFull = 1L in read
+
+        isFull = false
+        slot.report(1L, percent(100), settled = false, landingSettled = true, context())
+        advanceUntilIdle()
+
+        listOf(whileFull, 1L in read) shouldBe listOf(false, true)
+        // Still a read from its start, which is what a tracker following rereads goes by
+        coVerify(exactly = 2) { finish.finish(any(), any(), any(), any(), true, any()) }
+    }
+
     private fun percent(whole: Int) = ChapterProgress.Percent.ofWhole(whole)
 
     /** With Keep in view off a rotation lands on the screen, not on the paragraph speech had saved. */

@@ -1663,9 +1663,11 @@ class NovelReaderViewModel(
     }
 
     private suspend fun writeHistory(chapterId: Long, now: Instant, duration: Long, period: ReadingActivity.Period) {
-        period.write {
-            upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
-            readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+        ReaderProgressWrites.savingOrLogging {
+            period.write {
+                upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
+                readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+            }
         }
     }
 

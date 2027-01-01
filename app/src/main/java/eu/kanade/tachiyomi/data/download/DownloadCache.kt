@@ -50,6 +50,7 @@ import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.DownloadReservations
 import reikai.domain.download.UnsavedIndexMark
 import reikai.domain.library.StoredType
+import reikai.storage.listOrNull
 import reikai.storage.recoverInFlightRenames
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.storage.nameWithoutExtension
@@ -431,6 +432,7 @@ class DownloadCache(
             return
         }
 
+        var reached = true // RK: whether the storage answered this scan
         renewalJob = scope.launchIO {
             // The disk index is older than this scan and would replace it if read afterwards
             initJob.join()
@@ -453,7 +455,9 @@ class DownloadCache(
                 val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory(), tracksPartials = true) // RK
 
                 // RK: a source or series folder a killed case-only rename left in flight is put back first
-                updatedRootDir.sourceDirs = recoverInFlightRenames(updatedRootDir.dir?.listFiles().orEmpty().toList())
+                val listed = updatedRootDir.dir?.listOrNull(context) // RK
+                reached = listed != null // RK
+                updatedRootDir.sourceDirs = recoverInFlightRenames(listed.orEmpty())
                     .filter { it.isDirectory && !it.name.isNullOrBlank() }
                     .flatMap { dir ->
                         val sourceDir = SourceDirectory(dir)
@@ -504,7 +508,14 @@ class DownloadCache(
                     logcat(LogPriority.ERROR, exception) { "DownloadCache: failed to create cache" }
                 }
                 // A cancelled renewal (e.g. from invalidateCache) must not hold off the one replacing it
-                if (exception !is CancellationException) lastRenew = System.currentTimeMillis()
+                // RK --> a scan the storage never answered is looked at again soon
+                if (exception !is CancellationException) {
+                    lastRenew = DownloadIndexRules.stamp(
+                        System.currentTimeMillis(),
+                        reached,
+                    )
+                }
+                // RK <--
                 // RK: stamp the tree that was just scanned, never at write time. The restore below
                 // runs in its own coroutine, so a write racing it would persist the 0 this field
                 // still holds and make the next launch re-scan for nothing.

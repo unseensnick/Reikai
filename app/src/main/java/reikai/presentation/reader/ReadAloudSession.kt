@@ -52,6 +52,7 @@ import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.Listening
 import reikai.domain.reader.ReadAloudProgress
 import reikai.domain.reader.ReadSessionClock
+import reikai.domain.reader.ReaderProgressWrites
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.source.SourceKey
@@ -532,9 +533,11 @@ class ReadAloudSession(
             appScope.launch {
                 val owner = chapterRepo.getById(chapterId)?.novelId ?: return@launch
                 if (incognito.of(owner)) return@launch
-                period.write {
-                    upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
-                    readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+                ReaderProgressWrites.savingOrLogging {
+                    period.write {
+                        upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
+                        readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+                    }
                 }
             }
         }
@@ -548,7 +551,9 @@ class ReadAloudSession(
             appScope.launch {
                 val owner = chapterRepo.getById(chapterId)?.novelId ?: return@launch
                 if (incognito.of(owner)) return@launch
-                period.write { paceRepository.addListenedTime(chapterId, ms) }
+                ReaderProgressWrites.savingOrLogging {
+                    period.write { paceRepository.addListenedTime(chapterId, ms) }
+                }
             }
         }
 
@@ -592,7 +597,9 @@ class ReadAloudSession(
                 val billing = chapterTranslation.billing?.takeIf { loaded.translation.waitsForTranslate }
                 if (billing == null) asks.remove(chapterId) else asks[chapterId] = billing
                 if (!incognito.of(row.novelId)) {
-                    paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
+                    ReaderProgressWrites.savingOrLogging {
+                        paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
+                    }
                 }
                 withContext(Dispatchers.Default) { text.paragraphs(html, baseUrl) }
             }
@@ -620,7 +627,9 @@ class ReadAloudSession(
                     // History is what a process kill reopens on, so the chapter reached is stamped now when no
                     // reader shows it; with no read time, which the clock writes on the next pause.
                     if (stampArrival && owner != null && !incognito.of(owner)) {
-                        period.write { upsertNovelHistory.await(NovelHistoryUpdate(chapterId, arrivedAt, 0L)) }
+                        ReaderProgressWrites.savingOrLogging {
+                            period.write { upsertNovelHistory.await(NovelHistoryUpdate(chapterId, arrivedAt, 0L)) }
+                        }
                     }
                     reached?.let { orderResolver.downloadAhead(it, chapterId, downloadManagerProvider()) }
                 }

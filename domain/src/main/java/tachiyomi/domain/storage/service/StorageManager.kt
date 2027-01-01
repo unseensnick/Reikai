@@ -30,13 +30,15 @@ import java.util.concurrent.ConcurrentHashMap
 class StorageManager(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val context: Context,
-    storagePreferences: StoragePreferences,
+    private val storagePreferences: StoragePreferences, // RK: kept to ask again
 ) {
 
     @Volatile
     private var baseDirLazy: Lazy<UniFile?> = lazy { getBaseDir(storagePreferences.baseStorageDirectory.get()) }
     private val baseDir: UniFile?
-        get() = baseDirLazy.value
+        // RK: asked again while missing, since a card put in after the app started would stay missing until a restart
+        get() = baseDirLazy.value ?: getBaseDir(storagePreferences.baseStorageDirectory.get())
+            ?.also { baseDirLazy = lazyOf(it) }
 
     // On SAF, createDirectory lists the whole base directory to find an existing child, so a resolved child
     // is reused while it's under the current base directory and still exists; it can be deleted outside the app

@@ -238,6 +238,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Downloads on an SD card show as downloaded again about a minute after the card goes back in, for manga and novels.** They used to stay missing until the next scheduled recheck.
 - **A manga source that changes its name can keep using its old download folder when moving it would risk other downloads.**
 - **Deleting or retitling a series no longer deletes or moves the downloads of another series sharing its download folder.** That happens when titles differ only in capitals or symbols, or, for manga, on two sources of the same name.
 - **A failed CBZ download now explains when Reikai couldn't create the archive (from Mihon).** Upstream: mihon af1cdbeb0.
@@ -443,6 +444,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The reader menu no longer hides while auto-scroll or a jump moves the page, and now also hides on a fling in novels.** Every scrolling reader uses Sensitivity for hiding menu on scroll the same way.
 - **Reading time stays right when the device's clock changes while you read, in both readers and read aloud (from Mihon).** Upstream: mihon cb58711f2.
 - **Saving a page, picture or cover on Android 9 and below now asks for storage access instead of failing (from Mihon).** Upstream: mihon 3c394bbce.
+- **Reading on a phone with no free space no longer closes the app, for manga and novels.** Your place is saved once there is room.
 
 ### Translation
 

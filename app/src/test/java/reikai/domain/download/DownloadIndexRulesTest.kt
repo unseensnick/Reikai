@@ -43,6 +43,15 @@ class DownloadIndexRulesTest {
         DownloadIndexRules.isStale(lastRenew = 1L, now = now, intervalHours = DownloadIndexRules.MANUAL) shouldBe false
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = [DownloadIndexRules.MANUAL, 1, 24])
+    @DisplayName("a scan that did not reach the storage is tried again within a minute or so, and not at once")
+    fun missedScanIsRetriedSoon(hours: Int) {
+        val missed = DownloadIndexRules.stamp(now, reached = false)
+        listOf(0L, 30_000L, 61_000L).map { DownloadIndexRules.isStale(missed, now + it, hours) } shouldBe
+            listOf(false, false, true)
+    }
+
     @Test
     @DisplayName("a chapter still being written is not counted")
     fun halfWrittenChapterIsSkipped() {

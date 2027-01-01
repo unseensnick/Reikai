@@ -6,6 +6,7 @@ import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.unmockkAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -15,6 +16,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import reikai.domain.download.DownloadIndexRules
@@ -24,6 +27,7 @@ import reikai.domain.novel.isOnDevice
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.stubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.download.service.DownloadPreferences
 import java.io.File
@@ -60,6 +64,11 @@ class NovelDownloadCacheRenewTest {
         every { listFiles() } returns arrayOf(novelDir)
     }
 
+    private fun root() = mockk<UniFile> {
+        every { uri } returns mockk(relaxed = true)
+        every { listFiles() } returns arrayOf(sourceDir)
+    }
+
     private val provider = mockk<NovelDownloadProvider> {
         every { novelDirName(any<Novel>()) } returns "Novel"
         every { sourceFolderKey(any()) } returns "src"
@@ -73,6 +82,12 @@ class NovelDownloadCacheRenewTest {
     @TempDir
     lateinit var cacheDir: File
 
+    @BeforeEach
+    fun setUp() = stubUniFileStatics()
+
+    @AfterEach
+    fun tearDown() = unmockkAll()
+
     @Test
     fun `a cold export waits for file exclusions before taking its only snapshot`() = runTest {
         val exclusions = MutableSharedFlow<DownloadReservations>()
@@ -84,7 +99,7 @@ class NovelDownloadCacheRenewTest {
             mockk {
                 every { changes } returns MutableSharedFlow()
                 every { getNovelDownloadsDirectory() } returns
-                    mockk { every { listFiles() } returns arrayOf(sourceDir) }
+                    root()
             },
             provider,
             DownloadPreferences(InMemoryPreferenceStore()),
@@ -108,7 +123,7 @@ class NovelDownloadCacheRenewTest {
             storageManager = mockk {
                 every { changes } returns MutableSharedFlow()
                 every { getNovelDownloadsDirectory() } returns
-                    mockk { every { listFiles() } returns arrayOf(sourceDir) }
+                    root()
             },
             provider = provider,
             downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
@@ -153,13 +168,46 @@ class NovelDownloadCacheRenewTest {
         indexed shouldBe true
     }
 
-    private fun index(scope: CoroutineScope, preferences: DownloadPreferences) = NovelDownloadCache(
+    /** The card was out for one scan. That scan found nothing, and the next start believed it for hours. */
+    @Test
+    fun `downloads on a card that was out for a scan are indexed once it is back`() = runTest {
+        var isIn = false
+        val root = root()
+        val preferences = DownloadPreferences(EmittingPreferenceStore())
+        val first = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val out = index(first, preferences) { root.takeIf { isIn } }
+        advanceUntilIdle()
+        val whileOut = out.isOnDevice(novel, onDisk)
+        first.cancel()
+        isIn = true
+        val saved = File(cacheDir, "novel_dl_index_v3.json")
+        // A minute later
+        saved.writeText(
+            saved.readText().replace(Regex("\"lastRenew\":-(\\d+)")) {
+                "\"lastRenew\":-${it.groupValues[1].toLong() - 61_000}"
+            },
+        )
+
+        val second = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val back = index(second, preferences) { root }
+        advanceUntilIdle()
+        val onceBack = back.isOnDevice(novel, onDisk)
+        second.cancel()
+
+        listOf(whileOut, onceBack) shouldBe listOf(false, true)
+    }
+
+    private fun index(
+        scope: CoroutineScope,
+        preferences: DownloadPreferences,
+        folder: () -> UniFile? = ::root,
+    ) = NovelDownloadCache(
         fileGuard = openDownloadGuard(),
         scope = scope,
         context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRenewTest.cacheDir },
         storageManager = mockk {
             every { changes } returns MutableSharedFlow()
-            every { getNovelDownloadsDirectory() } returns mockk { every { listFiles() } returns arrayOf(sourceDir) }
+            every { getNovelDownloadsDirectory() } answers { folder() }
         },
         provider = provider,
         downloadPreferences = preferences,

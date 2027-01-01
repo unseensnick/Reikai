@@ -46,4 +46,19 @@ class StorageFoldersOnSafTest {
 
         (downloads?.name to base.list()!!.toList()) shouldBe ("downloads" to listOf("downloads"))
     }
+
+    /** The phone started with its card out, and nothing but a restart found the folder again. */
+    @Test
+    fun `a storage folder that comes back after the app started is used`() {
+        val preferences = StoragePreferences(mockk { every { path() } returns "" }, InMemoryPreferenceStore())
+        preferences.baseStorageDirectory.set(FakeSafProvider.treeUri(base).toString())
+        val away = File(tmp.root, "away")
+        check(base.renameTo(away))
+        val storage = StorageManager(CoroutineScope(Dispatchers.Unconfined), context, preferences)
+        val missing = storage.getDownloadsDirectory()
+
+        check(away.renameTo(base))
+
+        listOf(missing?.name, storage.getDownloadsDirectory()?.name) shouldBe listOf(null, "downloads")
+    }
 }

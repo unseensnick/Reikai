@@ -202,6 +202,17 @@ class NovelProgressSlot(
     }
 
     private suspend fun writeUnwritten(id: Long, at: ChapterProgress.Percent, context: NovelWriteContext) {
+        var stored = false
+        try {
+            stored = store(id, at, context)
+        } finally {
+            // A full phone refused it, so the same place reported again is no repeat
+            if (!stored) chapters[id]?.lastSaved = null
+        }
+    }
+
+    /** False when something of it was refused, never for a place that is not to be kept. */
+    private suspend fun store(id: Long, at: ChapterProgress.Percent, context: NovelWriteContext): Boolean {
         // A newer position another reader session reported is that session's to write, by its own incognito, so this
         // write stores its own and leaves it
         val waiting = unwritten[id]
@@ -213,15 +224,18 @@ class NovelProgressSlot(
         // By the chapter's own owner, which in a window crossing a merged novel's seam may not be the
         // current chapter's.
         val owner = chapterRepo.getById(id)?.novelId
-        if (owner == null || context.incognito.of(owner)) return
-        val _ = position?.let { chapterRepo.setLastTextProgress(id, it.hundredths) }
+        if (owner == null || context.incognito.of(owner)) return true
+        val kept = position?.let { chapterRepo.setLastTextProgress(id, it.hundredths) } != false
         // Fetched before marking, so the shared interactor still sees it unread.
-        val chapter = chapterRepo.getById(id) ?: return
-        if (!completes(at)) return
+        val chapter = chapterRepo.getById(id) ?: return true
+        if (!completes(at)) return kept
         val state = chapters[id]
         val readFromStart = state?.startSeen == true
         state?.startSeen = false
         markChapterRead(chapter, context, readFromStart)
+        val finished = chapterRepo.getById(id)?.read != false
+        if (!finished && readFromStart) state?.startSeen = true
+        return kept && finished
     }
 
     private companion object {

@@ -83,6 +83,19 @@ class ReaderProgressWritesTest {
         landed shouldBe listOf(1, 2)
     }
 
+    /** A full phone refuses the first. An uncaught failure would end this test, as it ended the app. */
+    @Test
+    fun `a write that fails leaves the later ones to land`() = runTest {
+        val landed = mutableListOf<Int>()
+        val writes = ReaderProgressWrites(this)
+
+        writes.launch { error("database or disk is full") }
+        writes.launch { landed += 2 }
+        advanceUntilIdle()
+
+        landed shouldBe listOf(2)
+    }
+
     @Test
     fun `awaiting the writes returns only once the one in flight has landed`() = runTest {
         var landed = false

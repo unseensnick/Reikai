@@ -34,6 +34,7 @@ import reikai.domain.download.UnsavedIndexMark
 import reikai.domain.library.StoredType
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.storage.listOrNull
 import reikai.storage.recoverInFlightRenames
 import reikai.util.writeTextWhole
 import tachiyomi.core.common.util.system.logcat
@@ -292,11 +293,12 @@ class NovelDownloadCache(
             // Held across the scan, as Mihon's renewCache holds its lock: an edit made mid-scan waits and
             // lands on the new tree, where the swap would otherwise overwrite it with the older listing.
             val current = mutex.withLock {
-                val scanned = scan(storageManager.getNovelDownloadsDirectory())
+                val listed = storageManager.getNovelDownloadsDirectory()?.listOrNull(context)
+                val scanned = scan(listed.orEmpty())
                 // Scanned before an invalidate: the root it read may be the old one, so keep nothing.
                 if (invalidations.get() != scannedAt) return@withLock false
                 tree = scanned
-                lastRenew = System.currentTimeMillis()
+                lastRenew = DownloadIndexRules.stamp(System.currentTimeMillis(), reached = listed != null)
                 true
             }
             if (current) notifyChanges()
@@ -308,9 +310,9 @@ class NovelDownloadCache(
         if (invalidations.get() != scannedAt) scope.launch { renew() }
     }
 
-    private fun scan(root: UniFile?): Map<String, Map<String, Files>> = buildMap {
+    private fun scan(listed: List<UniFile>): Map<String, Map<String, Files>> = buildMap {
         // A source or novel folder a killed case-only rename left in flight is put back before it is read.
-        sourceFoldersById(recoverInFlightRenames(root?.listFiles().orEmpty().toList()))
+        sourceFoldersById(recoverInFlightRenames(listed))
             .forEach { (key, sourceDir) ->
                 val novels = buildMap<String, Files> {
                     recoverInFlightRenames(sourceDir.listFiles().orEmpty().toList())

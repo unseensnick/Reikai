@@ -208,6 +208,22 @@ class ReaderEngineTest {
         engine.timeLeft.value shouldBe null
     }
 
+    /** A full phone refuses it as the chapter opens, and that closed the reader over a number nobody asked for. */
+    @Test
+    fun `a length that cannot be kept leaves time left showing`() = runTest(scheduler) {
+        val provider = FakeReaderProvider()
+        paceRepository.samples[ContentType.NOVELS] =
+            List(3) { PaceSample(entryId = 1, durationMs = 500_000, units = 2_000) }
+        paceRepository.isFull = true
+        provider.showTimeLeft.value = true
+        provider.navigator.value = ReaderNavigatorState(progress = ChapterProgress.Percent(0))
+        val engine = engine(provider)
+
+        provider.chapterLength.value = length(ContentType.NOVELS, units = 2_000)
+
+        engine.timeLeft.first { it != null } shouldBe ReaderTimeLeft.Remaining(500.seconds)
+    }
+
     /** The length is kept off the test's scheduler, so the pace it learns next is what says it has run. */
     @Test
     fun `a chapter read in incognito keeps no length`() = runTest(scheduler) {
@@ -1712,10 +1728,13 @@ private class FakePaceRepository : ReadingPaceRepository {
 
     val lengths = MutableStateFlow(emptyList<KeptLength>())
 
+    var isFull = false
+
     override suspend fun samples(contentType: ContentType, limit: Int): List<PaceSample> =
         samples[contentType].orEmpty()
 
     override suspend fun setLength(contentType: ContentType, chapterId: Long, units: Long) {
+        check(!isFull) { "database or disk is full" }
         lengths.value += KeptLength(contentType, chapterId, units)
     }
 
