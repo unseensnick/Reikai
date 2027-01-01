@@ -463,7 +463,8 @@ class DownloadCache(
 
                         sourceDir.mangaDirs.values.forEach { mangaDir ->
                             val unfinished = mutableSetOf<String>() // RK
-                            val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
+                            // RK: as the folders above, for a chapter whose title changed only in letter case
+                            val chapterDirs = recoverInFlightRenames(mangaDir.dir?.listFiles().orEmpty().toList())
                                 .mapNotNull {
                                     val name = it.name ?: return@mapNotNull null // RK
                                     when {

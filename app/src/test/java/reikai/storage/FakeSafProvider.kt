@@ -174,6 +174,7 @@ class FakeSafProvider : ContentProvider() {
                 self = file,
             )
             check(file.renameTo(after)) { "could not rename $documentId" }
+            afterLanding?.invoke(after)
             return docIdFor(after)
         }
 
@@ -195,6 +196,7 @@ class FakeSafProvider : ContentProvider() {
             }
             check(!after.exists()) { "Already exists $after" }
             check(before.renameTo(after)) { "Failed to move to $after" }
+            afterLanding?.invoke(after)
             return docIdFor(after)
         }
 
@@ -322,6 +324,9 @@ class FakeSafProvider : ContentProvider() {
         var beforeCreate: (() -> Unit)? = null
         var beforeRename: (() -> Unit)? = null
 
+        /** Runs once a move or a rename has landed, with where the file now is: what it throws hides the success. */
+        var afterLanding: ((target: File) -> Unit)? = null
+
         /** Every query the provider has answered or refused since [install]. */
         var queryCount = 0
 
@@ -343,6 +348,7 @@ class FakeSafProvider : ContentProvider() {
             beforeRename = null
             listingFault = null
             onCall = null
+            afterLanding = null
             queryCount = 0
             val info = ProviderInfo().apply {
                 name = FakeSafProvider::class.java.name

@@ -17,6 +17,11 @@ import mihon.core.archive.archiveReader
 import mihon.domain.manga.model.toDomainManga
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import nl.adaptivity.xmlutil.serialization.XML
+import okio.ByteString
+import okio.HashingSource
+import okio.blackholeSink
+import okio.buffer
+import okio.source
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.insertOpenedNovel
 import reikai.data.novel.refreshNovelFromSource
@@ -68,6 +73,7 @@ import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.io.Archive
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /**
@@ -83,6 +89,10 @@ data class ImportFile(
     val identity: String? = null,
 )
 
+/** Which [names] a choice would replace, the ones held in the series; none for any other choice. */
+internal fun DuplicateChoice?.replaces(names: Map<Uri, String>): List<String> =
+    if (this == DuplicateChoice.Replace) names.values.distinct() else emptyList()
+
 /** What an import does with a file the series it joins already holds. */
 enum class DuplicateChoice { Replace, KeepBoth, Skip }
 
@@ -90,8 +100,8 @@ enum class DuplicateChoice { Replace, KeepBoth, Skip }
  * One series an import will create or add to: [files] in the order they become volumes or chapters, the
  * [type] it imports as, and [cover] for the preview. [canBeEitherType] marks an EPUB, which can be a novel
  * or, laid out as fixed pages, a comic. [existing] is the folder of a series already there that it joins,
- * unless the user made it [separate]; [duplicates] are its files that folder already holds, which
- * [onDuplicate] decides about; [newerCopies] are other versions of books there (by name), for [onNewerCopy].
+ * unless the user made it [separate]; [duplicates] are its files that folder already holds byte for byte (by the
+ * name held there), which [onDuplicate] decides about; [newerCopies] are other versions of books there (by name), for [onNewerCopy].
  * Nothing joins or replaces without the preview showing it.
  */
 data class ImportGroup(
@@ -104,7 +114,7 @@ data class ImportGroup(
     val canBeEitherType: Boolean,
     val existing: String? = null,
     val separate: Boolean = false,
-    val duplicates: Set<Uri> = emptySet(),
+    val duplicates: Map<Uri, String> = emptyMap(),
     val onDuplicate: DuplicateChoice = DuplicateChoice.KeepBoth,
     val newerCopies: Map<Uri, String> = emptyMap(),
     val onNewerCopy: DuplicateChoice? = null,
@@ -127,9 +137,13 @@ internal fun bookIdentity(identifier: String?, seriesIndex: Double?): String? =
 
 /**
  * Each of [files] that is another version of a book the folder holds, by that book's name: the same identity at
- * a different size, an exact copy being one of [duplicates] already. [held] is the folder's books by identity.
+ * different contents, an exact copy being one of [duplicates] already. [held] is the folder's books by identity.
  */
-internal fun newerCopiesOf(files: List<ImportFile>, held: Map<String, String>, duplicates: Set<Uri>): Map<Uri, String> =
+internal fun newerCopiesOf(
+    files: List<ImportFile>,
+    held: Map<String, String>,
+    duplicates: Map<Uri, String>,
+): Map<Uri, String> =
     files.filter { it.uri !in duplicates }
         .mapNotNull { file -> file.identity?.let(held::get)?.let { file.uri to it } }
         .toMap()
@@ -214,7 +228,7 @@ class LocalImport(
     /**
      * [group] with the series already there that it joins: [target]'s folder when the user picked one, else
      * the folder its title matches the way a batch groups its files. Its files that folder already holds, by
-     * size, are its duplicates, and its books that are another version of one there are its newer copies. Throws
+     * their contents, are its duplicates, and its books that are another version of one there are its newer copies. Throws
      * [FolderUnreadableException] when the root or that folder cannot be listed whole, since a short listing would
      * show a new series where one is there, or no copy where the folder holds one.
      */
@@ -237,8 +251,10 @@ class LocalImport(
             listed.firstOrNull { groupKey(it.name.orEmpty()) == groupKey(group.title) && it.isDirectory }
         }
         val present = folder?.list(context).orEmpty().filter { it.isFile }
-        val sizes = present.map { it.length() }.toSet()
-        val duplicates = group.files.filter { it.size > 0 && it.size in sizes }.map { it.uri }.toSet()
+        val bySize = present.groupBy { it.length() }
+        val duplicates = group.files.filter { it.size > 0 }.mapNotNull { file ->
+            bySize[file.size]?.firstOrNull { sameContents(file, it) }?.let { file.uri to it.name.orEmpty() }
+        }.toMap()
         val held = if (group.files.any { it.identity != null }) heldBooks(present) else emptyMap()
         group.copy(
             existing = folder?.name,
@@ -248,6 +264,18 @@ class LocalImport(
             listsUnder = folder?.name?.let { seriesListingNewFiles(group.type, it) },
         )
     }
+
+    /**
+     * Whether [file] and [held], of one size, hold the same bytes, since two books can share a size. False when either
+     * cannot be read, which keeps both.
+     */
+    private fun sameContents(file: ImportFile, held: UniFile): Boolean = runCatching {
+        val picked = context.contentResolver.openInputStream(file.uri) ?: return false
+        picked.use { it.sha256() } == held.openInputStream().use { it.sha256() }
+    }.getOrDefault(false)
+
+    private fun InputStream.sha256(): ByteString =
+        HashingSource.sha256(source()).also { it.buffer().readAll(blackholeSink()) }.hash
 
     /**
      * The series a file copied into [folder] lists under: the folder's own, or the series a row lends it to. A copy
@@ -345,7 +373,9 @@ class LocalImport(
         // A replaced book keeps its chapters' kept reading state: a newer copy is the same book by the
         // import's own match, so a chapter back in it finds its state at its address, as after any return.
         group.files.forEach { file ->
-            val exact = present.firstOrNull { file.uri in group.duplicates && it.length() == file.size }
+            // Asked again of the one file the preview named, which can have changed since
+            val exact = group.duplicates[file.uri]?.let { name -> present.firstOrNull { it.name == name } }
+                ?.takeIf { group.onDuplicate == DuplicateChoice.KeepBoth || sameContents(file, it) }
             val older = group.newerCopies[file.uri]?.let { name -> present.firstOrNull { it.name == name } }
             val duplicate = exact ?: older
             val choice = if (exact == null && older != null) group.onNewerCopy else group.onDuplicate

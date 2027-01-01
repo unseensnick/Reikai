@@ -14,6 +14,7 @@ import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.PARKED_PREFIX
 import reikai.storage.createNew
 import reikai.storage.deleteFile
+import reikai.storage.hopName
 import reikai.storage.listOrNull
 import reikai.storage.rename
 import java.io.ByteArrayOutputStream
@@ -71,7 +72,9 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
         val parts = segments(path)
         var folder = root
         for (part in parts.dropLast(1)) {
-            if (find(folder, part + IN_FLIGHT_SUFFIX) != null) return@onDisk false
+            if (find(folder, part + IN_FLIGHT_SUFFIX) != null || find(folder, hopName(part)) != null) {
+                return@onDisk false
+            }
             folder = find(folder, part) ?: return@onDisk true
         }
         find(folder, parts.last()) == null && find(folder, retiredName(path, proof)) == null

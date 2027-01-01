@@ -19,6 +19,7 @@ import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.listOrNull
 import reikai.storage.rename
+import reikai.storage.settledName
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
@@ -479,7 +480,7 @@ class ChapterFileGuard(
         if (claims.any { it.root != root.uri.toString() }) return@withIOContext null
         val folders = root.listOrNull(context) ?: return@withIOContext null
         val candidates = folders.filter {
-            val key = it.name?.removeSuffix(IN_FLIGHT_SUFFIX) ?: return@withIOContext null
+            val key = it.name?.let(::settledName) ?: return@withIOContext null
             val name = if (type == StoredType.NOVELS) key.substringBefore(" [") else key
             name.equals(sourceName, true)
         }
@@ -490,7 +491,7 @@ class ChapterFileGuard(
         if (folder.endsWith(IN_FLIGHT_SUFFIX)) return@withIOContext null
         val titles = source.listOrNull(context)?.filter {
             val name = it.name ?: return@withIOContext null
-            name.removeSuffix(IN_FLIGHT_SUFFIX).equals(folder, true)
+            settledName(name).equals(folder, true)
         } ?: return@withIOContext null
         if (titles.isEmpty() && claims.isEmpty()) return@withIOContext emptyList()
         val title = titles.singleOrNull() ?: return@withIOContext null

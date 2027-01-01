@@ -286,7 +286,7 @@ class LocalImportTest(private val type: StoredType) {
     @Test
     fun `a file the series already holds is skipped when asked`() = runTest {
         File(root, "Foo").mkdirs()
-        File(root, "Foo/old").writeText("xyz")
+        File(root, "Foo/old").writeText("abc")
         val skipping = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Skip)
 
         val _ = localImport.import(listOf(skipping), addToLibrary = false, categoryIds = emptyList())
@@ -297,7 +297,7 @@ class LocalImportTest(private val type: StoredType) {
     @Test
     fun `a series whose every file was skipped is not reported as imported`() = runTest {
         File(root, "Foo").mkdirs()
-        File(root, "Foo/old").writeText("xyz")
+        File(root, "Foo/old").writeText("abc")
         val skipping = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Skip)
 
         val result = localImport.import(listOf(skipping), addToLibrary = false, categoryIds = emptyList())
@@ -309,7 +309,7 @@ class LocalImportTest(private val type: StoredType) {
     fun `a replaced file keeps its name and takes the new contents`() = runTest {
         File(root, "Foo").mkdirs()
         File(root, "Foo/old").writeText("xyz")
-        val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
+        val replacing = replacingOld()
 
         val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
 
@@ -323,7 +323,7 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo/old").writeText("xyz")
         FakeSafProvider.install(context, context.cacheDir)
         storageRoot = FakeSafProvider.picked(context, root)
-        val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
+        val replacing = replacingOld()
         FakeSafProvider.onCall = { call, target -> if (call == "renameDocument" && target.name == "old") error("no") }
 
         val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
@@ -342,7 +342,7 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo/old").writeText("xyz")
         FakeSafProvider.install(context, context.cacheDir)
         storageRoot = FakeSafProvider.picked(context, root)
-        val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
+        val replacing = replacingOld()
         FakeSafProvider.onCall = { call, target -> if (call == "renameDocument" && target.name == "old") error("no") }
 
         val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
@@ -359,7 +359,7 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo/old").writeText("xyz")
         FakeSafProvider.install(context, context.cacheDir)
         storageRoot = FakeSafProvider.picked(context, root)
-        val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
+        val replacing = replacingOld()
         FakeSafProvider.onCall = { call, target -> if (call == "renameDocument" && target.name == "old") error("no") }
         val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
         val stranded = File(root, "Foo").list()!!.sorted()
@@ -417,11 +417,42 @@ class LocalImportTest(private val type: StoredType) {
         File(root, "Foo/old$IN_FLIGHT_SUFFIX").writeText("cut")
         FakeSafProvider.install(context, context.cacheDir)
         storageRoot = FakeSafProvider.picked(context, root)
-        val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
+        val replacing = replacingOld()
 
         val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
 
         (File(root, "Foo").list()!!.toList() to File(root, "Foo/old").readText()) shouldBe (listOf("old") to "abc")
+    }
+
+    /** Two books can share a size, and a Replace on that alone deletes one the import does not hold. */
+    @Test
+    fun `a file of the same size with other contents is no duplicate`() = runTest {
+        File(root, "Foo").mkdirs()
+        File(root, "Foo/old").writeText("xyz")
+
+        localImport.inspect(group("Foo")).duplicates shouldBe emptyMap()
+    }
+
+    @Test
+    fun `a duplicate is named by the file the series holds`() = runTest {
+        File(root, "Foo").mkdirs()
+        File(root, "Foo/other").writeText("xyz")
+        File(root, "Foo/old").writeText("abc")
+
+        localImport.inspect(group("Foo")).duplicates.values.toList() shouldBe listOf("old")
+    }
+
+    /** The preview can be minutes old, and the Replace was agreed to for the file it showed. */
+    @Test
+    fun `a duplicate changed since the preview is kept beside the copy`() = runTest {
+        File(root, "Foo").mkdirs()
+        File(root, "Foo/old").writeText("abc")
+        val replacing = localImport.inspect(group("Foo")).copy(onDuplicate = DuplicateChoice.Replace)
+        File(root, "Foo/old").writeText("xyz")
+
+        val _ = localImport.import(listOf(replacing), addToLibrary = false, categoryIds = emptyList())
+
+        File(root, "Foo").listFiles()!!.map { it.readText() }.sorted() shouldBe listOf("abc", "xyz")
     }
 
     @Test
@@ -568,6 +599,12 @@ class LocalImportTest(private val type: StoredType) {
         val volume = mapOf(StoredType.MANGA to VolumeOwner.LOOSE)[type] ?: file
         return folder to LocalGroups(owners).ownerOf(folder, volume)
     }
+
+    /** The one file, as a newer copy of "old" the user chose to replace it with. */
+    private suspend fun replacingOld() = localImport.inspect(group("Foo")).copy(
+        newerCopies = mapOf(ImportDocuments.uri("1") to "old"),
+        onNewerCopy = DuplicateChoice.Replace,
+    )
 
     private fun group(title: String) = ImportGroup(
         key = "$type:$title",

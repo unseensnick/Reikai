@@ -15,7 +15,7 @@ class NewerCopiesTest {
         newerCopiesOf(
             listOf(ImportFile(picked, "Book.epub", 10, identity = bookIdentity("urn:uuid:1", null))),
             mapOf(bookIdentity("urn:uuid:1", null)!! to "Book - Vol. 1.epub"),
-            emptySet(),
+            emptyMap(),
         ) shouldBe mapOf(picked to "Book - Vol. 1.epub")
     }
 

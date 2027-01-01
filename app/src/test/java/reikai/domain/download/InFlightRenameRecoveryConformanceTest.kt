@@ -27,6 +27,7 @@ import reikai.domain.novel.model.Novel
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
+import reikai.storage.hopName
 import reikai.util.resetVirtualDispatchers
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
@@ -69,7 +70,7 @@ class InFlightRenameRecoveryConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
     fun `the index scan reads a series folder a killed rename left in flight`(half: RecoveryHalf) = runTest {
-        half.chapter(root, "src", "Series$IN_FLIGHT_SUFFIX")
+        half.chapter(root, "src", hopName("Series"))
 
         half.awaitIndexed(root, cacheDir) shouldBe true
     }
@@ -77,7 +78,7 @@ class InFlightRenameRecoveryConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
     fun `the index scan reads a source folder a killed rename left in flight`(half: RecoveryHalf) = runTest {
-        half.chapter(root, "src$IN_FLIGHT_SUFFIX", "Series")
+        half.chapter(root, hopName("src"), "Series")
 
         half.awaitIndexed(root, cacheDir) shouldBe true
     }
@@ -85,7 +86,7 @@ class InFlightRenameRecoveryConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
     fun `the folder lookup finds a series folder a killed rename left in flight`(half: RecoveryHalf) = runTest {
-        half.chapter(root, "src", "Series$IN_FLIGHT_SUFFIX")
+        half.chapter(root, "src", hopName("Series"))
 
         half.findSeriesDir(root)?.name shouldBe "Series"
     }
@@ -93,7 +94,7 @@ class InFlightRenameRecoveryConformanceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
     fun `the folder lookup finds a source folder a killed rename left in flight`(half: RecoveryHalf) = runTest {
-        half.chapter(root, "src$IN_FLIGHT_SUFFIX", "Series")
+        half.chapter(root, hopName("src"), "Series")
 
         half.findSeriesDir(root)?.name shouldBe "Series"
     }
@@ -102,11 +103,34 @@ class InFlightRenameRecoveryConformanceTest {
     @MethodSource("halves")
     fun `a folder in flight whose own name is taken stays in flight`(half: RecoveryHalf) = runTest {
         half.chapter(root, "src", "Series")
-        File(root, "src/series$IN_FLIGHT_SUFFIX").mkdirs()
+        File(root, "src/" + hopName("series")).mkdirs()
 
         val _ = half.awaitIndexed(root, cacheDir)
 
-        File(root, "src").list()!!.toSet() shouldBe setOf("Series", "series$IN_FLIGHT_SUFFIX")
+        File(root, "src").list()!!.toSet() shouldBe setOf("Series", hopName("series"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("halves")
+    fun `the index scan reads a chapter a killed rename left in flight`(half: RecoveryHalf) = runTest {
+        half.chapter(root, "src", "Series")
+        val folder = File(root, "src/Series")
+        val chapter = folder.listFiles()!!.single()
+        chapter.renameTo(File(folder, hopName(chapter.name))) shouldBe true
+
+        half.awaitIndexed(root, cacheDir) shouldBe true
+    }
+
+    /** A title can end in the downloaders' own suffix, and its folder is not one a rename left. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("halves")
+    fun `a series folder whose title ends like an in-flight name keeps its name`(half: RecoveryHalf) = runTest {
+        half.chapter(root, "src", "Series$IN_FLIGHT_SUFFIX")
+
+        val _ = half.awaitIndexed(root, cacheDir)
+        val _ = half.findSeriesDir(root)
+
+        File(root, "src").list()!!.toList() shouldBe listOf("Series$IN_FLIGHT_SUFFIX")
     }
 
     @ParameterizedTest(name = "{0}")

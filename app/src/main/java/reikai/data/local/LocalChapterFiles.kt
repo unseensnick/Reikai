@@ -55,7 +55,14 @@ class LocalChapterFiles(
         /** Whether the file the chapter at [url] is read from is in its folder, by that folder's trusted listing. */
         suspend fun present(type: StoredType, url: String): Boolean = withIOContext {
             val (parent, name) = place(type, url) ?: return@withIOContext false
-            entriesOf(type, parent)?.containsKey(name) == true
+            val found = entriesOf(type, parent)?.get(name) ?: return@withIOContext false
+            // A loose book's name held by a folder: the book is the one inside it
+            if (parent.isEmpty() &&
+                found.isDirectory
+            ) {
+                return@withIOContext name in entriesOf(type, listOf(name)).orEmpty()
+            }
+            true
         }
 
         /** The folder at [path] under the type's root as name to file, or null when a listing above shows it absent. */

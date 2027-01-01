@@ -29,6 +29,8 @@ import reikai.source.local.localChapterUnit
 import reikai.source.local.localChapterUrl
 import reikai.storage.MoveOutcome
 import reikai.storage.createNew
+import reikai.storage.hopName
+import reikai.storage.isHopName
 import reikai.storage.listOrNull
 import reikai.storage.moveTo
 import reikai.storage.parkIfSpent
@@ -88,7 +90,9 @@ class LocalOrganizer(
         val landed = cut?.let { landed(root, it) ?: return block(type, id, plan) }
         val at = if (landed == true) plan.copy(done = plan.done + 1).also { journal.update(id, it) } else plan
         val result = carryOn(type, id, at, root)
-        if (result is LocalMoveResult.Failed) logcat(LogPriority.WARN, result.error) { "Organize $id left for later" }
+        if (result is LocalMoveResult.Failed) {
+            logcat(LogPriority.WARN) { "Organize $id left for later: ${result.error.javaClass.simpleName}" }
+        }
     }
 
     private suspend fun carryOn(type: StoredType, id: Long, plan: Organize, root: UniFile): LocalMoveResult {
@@ -106,7 +110,10 @@ class LocalOrganizer(
                     is FileStep.Rows -> writeRows(type, plan, step.forward) { journal.update(id, next) }
                     is FileStep.Rename -> {
                         val document = renamed(root, step)
-                        if (document?.rename(step.to) != true) {
+                        // With no name to read, the provider may have renamed it and failed only to say so
+                        if (document?.rename(step.to) != true &&
+                            !(document?.name == null && wentThrough(root, step))
+                        ) {
                             // The provider can dodge a taken name and then the put back onto another, leaving a
                             // third name; noted as a landed step, so the putting back and every retry find it.
                             val now = document?.name
@@ -117,7 +124,7 @@ class LocalOrganizer(
                                 )
                                 journal.update(id, at)
                             }
-                            error("Could not $step")
+                            failed(step)
                         }
                     }
                     is FileStep.Move -> when (val outcome = move(root, step, named)) {
@@ -126,12 +133,19 @@ class LocalOrganizer(
                         is MoveOutcome.Strayed -> {
                             at = at.strayed(step, outcome)
                             journal.update(id, at)
-                            error("Could not $step")
+                            failed(step)
                         }
-                        MoveOutcome.Stayed -> error("Could not $step")
+                        MoveOutcome.Unknown -> {
+                            if (!wentThrough(root, step)) failed(step)
+                            named.remove(step.into)
+                        }
+                        MoveOutcome.Stayed -> failed(step)
                     }
-                    else -> check(apply(root, step)) { "Could not $step" }
+                    else -> if (!apply(root, step)) failed(step)
                 }
+            } catch (e: UnknownStepException) {
+                // Going on or putting back would each be wrong for one of the two answers, as in [replay]
+                return blocked(type, id, at, e)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 return putBack(type, id, at, e, root)
@@ -150,6 +164,29 @@ class LocalOrganizer(
         journal.delete(id)
         return LocalMoveResult.Moved
     }
+
+    // Without the step's own paths, since the message is logged and they name the series
+    private fun failed(step: FileStep): Nothing = error("Could not run ${step.javaClass.simpleName}")
+
+    /**
+     * Whether [step] landed though its provider call failed. A document still at its old name did not move, even
+     * where the new name is taken; one that cannot be told throws [UnknownStepException].
+     */
+    private fun wentThrough(root: UniFile, step: FileStep): Boolean {
+        val path = when (step) {
+            is FileStep.Rename -> step.path
+            is FileStep.Move -> step.path
+            else -> error("$step moves no document")
+        }
+        val stillThere = holds(root, path.dropLast(1), path.last()) ?: throw UnknownStepException()
+        // Halfway through a change of letter case: put back, nothing would ever name it, where the retry goes on with it
+        if (step is FileStep.Rename && holds(root, path.dropLast(1), hopName(step.to)) != false) {
+            throw UnknownStepException()
+        }
+        return !stillThere && (landed(root, step) ?: throw UnknownStepException())
+    }
+
+    private class UnknownStepException : Exception("A step's outcome cannot be told")
 
     private suspend fun putBack(
         type: StoredType,
@@ -176,7 +213,8 @@ class LocalOrganizer(
         return LocalMoveResult.Failed(failure)
     }
 
-    private fun block(type: StoredType, id: Long, plan: Organize) = holdUntilRepaired(type, id, plan.folders()) {
+    /** Refuses the folders [plan], journal row [id], names until a retry has finished it or put it back. */
+    fun block(type: StoredType, id: Long, plan: Organize) = holdUntilRepaired(type, id, plan.folders()) {
         val left = it as? Organize ?: return@holdUntilRepaired
         locks.repairing(type, left.folders()) { if (stillReads(id, left)) replay(type, id, left) }
     }
@@ -262,9 +300,9 @@ class LocalOrganizer(
         ) { organizedUrl(type, it, rules, from, to) }
     }
 
-    // A case-only rename a kill cut off waits at its in-flight name.
+    // A case-only rename a kill cut off waits at its hop name.
     private fun renamed(root: UniFile, step: FileStep.Rename): UniFile? =
-        resolve(root, step.path) ?: resolve(root, step.path.dropLast(1) + step.to.inFlightName())
+        resolve(root, step.path) ?: resolve(root, step.path.dropLast(1) + hopName(step.to))
 
     private fun apply(root: UniFile, step: FileStep): Boolean = when (step) {
         is FileStep.Rows, is FileStep.Rename, is FileStep.Move -> error("$step is not a plain file step")
@@ -300,9 +338,9 @@ class LocalOrganizer(
         is FileStep.MakeFolder -> holds(root, step.path.dropLast(1), step.path.last())
         is FileStep.Rename -> {
             val parent = step.path.dropLast(1)
-            // A case-only rename a kill cut off waits at its in-flight name, which the step itself takes up.
+            // A case-only rename a kill cut off waits at its hop name, which the step itself takes up.
             moved(root, parent, step.path.last(), parent, step.to) ?: false.takeIf {
-                holds(root, parent, step.to.inFlightName()) == true
+                holds(root, parent, hopName(step.to)) == true
             }
         }
         is FileStep.Move -> moved(root, step.path.dropLast(1), step.path.last(), step.into, step.path.last())
@@ -417,6 +455,6 @@ internal fun UniFile.holdsOnlyDetails(): Boolean {
     return isFile && (
         name.startsWith("cover.", ignoreCase = true) ||
             name.equals(LocalNovelSource.DETAILS_FILE, ignoreCase = true) ||
-            name == COMIC_INFO_FILE || name.startsWith(".")
+            name == COMIC_INFO_FILE || (name.startsWith(".") && !isHopName(name))
         )
 }

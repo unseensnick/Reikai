@@ -22,6 +22,7 @@ import reikai.storage.deleteIfEmpty // RK
 import reikai.storage.findFolderRecovering
 import reikai.storage.findOrMakeFolder
 import reikai.storage.folderRecovering
+import reikai.storage.hopName
 import reikai.storage.listOrNull
 import reikai.storage.rename
 import tachiyomi.core.common.i18n.stringResource
@@ -242,7 +243,7 @@ class DownloadProvider(
             if (folder != null) {
                 if (!folder.isDirectory || !allowed(before, after)) return false
                 if (folders.any { it !== folder && it.name.equals(after, true) } || !folder.rename(after)) return false
-            } else if (folders.any { it.name.equals(before + Downloader.TMP_DIR_SUFFIX, true) }) {
+            } else if (folders.any { it.name.equals(hopName(before), true) }) {
                 return false
             }
         }

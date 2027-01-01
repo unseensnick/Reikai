@@ -202,11 +202,10 @@ class NovelDownloadProvider(
     }
 
     /**
-     * [novelDir]'s files, with a chapter a [writeChapter] killed between its two renames put back from where it was set
-     * aside, under the lock that write takes, so a recovery never meets a write halfway through its swap.
+     * [novelDir]'s files, with a chapter a [writeChapter] or a letter-case rename killed between its two renames put back, under the lock that write takes, so a recovery never meets a write halfway through its swap.
      */
     fun recoveredFiles(novelDir: UniFile): List<UniFile> = synchronized(folderLock) {
-        recoverSetAside(novelDir.listFiles().orEmpty().toList())
+        recoverSetAside(recoverInFlightRenames(novelDir.listFiles().orEmpty().toList()))
     }
 
     /** Deletes [chapters]' files, all [novel]'s, each the first of its names found, as Mihon's findChapterDirs picks. */
@@ -215,9 +214,9 @@ class NovelDownloadProvider(
         chapters.forEach { chapter -> val _ = validChapterFileNames(chapter).firstNotNullOfOrNull(find)?.deleteFile() }
     }
 
-    /** Deletes the novel's folder, then its source's folder once a trusted listing shows it empty, as manga's does. */
-    fun deleteNovel(novel: Novel) {
-        val _ = findNovelDir(novel)?.deleteTree()
+    /** Deletes [folder], the novel's as the caller found and checked it, then its source's folder once a trusted listing shows it empty, as manga's does. */
+    fun deleteNovel(novel: Novel, folder: UniFile?) {
+        val _ = folder?.deleteTree()
         deleteSourceDirIfEmpty(novel.source)
     }
 

@@ -5,6 +5,8 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
 import reikai.storage.IN_FLIGHT_SUFFIX
+import reikai.storage.createNew
+import reikai.storage.deleteFile
 import reikai.storage.list
 import reikai.storage.rename
 import tachiyomi.core.common.i18n.stringResource
@@ -40,9 +42,14 @@ object FinishedChapterFolder {
         if (listed != pageCount) throw IOException("Listed $listed of $pageCount pages of $name")
 
         val zipName = "$name.cbz$IN_FLIGHT_SUFFIX"
-        mangaDir.findFile(zipName)?.delete()
-        val zip = mangaDir.createFile(zipName)
-            ?: throw IOException(context.stringResource(MR.strings.download_cbz_create_error))
+        // A file only, and never one handed back: another chapter can be named like the archive, and then this is the
+        // folder its pages are downloading into
+        val _ = mangaDir.findFile(zipName)?.deleteFile()
+        val zip = try {
+            mangaDir.createNew(context, zipName)
+        } catch (e: IOException) {
+            throw IOException(context.stringResource(MR.strings.download_cbz_create_error), e)
+        }
         try {
             // In reading order, so the archive reads sequentially (mihonapp/mihon#4208)
             archive(

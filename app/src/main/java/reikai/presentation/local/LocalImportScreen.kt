@@ -75,6 +75,7 @@ import reikai.data.local.DuplicateChoice
 import reikai.data.local.ImportGroup
 import reikai.data.local.ImportProblem
 import reikai.data.local.LocalImport
+import reikai.data.local.replaces
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.library.contentType
@@ -430,6 +431,7 @@ internal fun GroupCard(
             DuplicateChoices(
                 pluralStringResource(MR.plurals.local_import_duplicates, group.duplicates.size, group.duplicates.size),
                 group.onDuplicate,
+                group.onDuplicate.replaces(group.duplicates),
                 enabled,
                 onDuplicateChoice,
             )
@@ -444,6 +446,7 @@ internal fun GroupCard(
                     group.newerCopies.size,
                 ),
                 group.onNewerCopy,
+                group.onNewerCopy.replaces(group.newerCopies),
                 enabled,
                 onNewerCopyChoice,
             )
@@ -502,11 +505,15 @@ private fun JoinLine(group: ImportGroup, enabled: Boolean, onSeparate: (Boolean)
     }
 }
 
-/** Files the series it joins already holds in some form, as [notice] says, and whether to replace, keep both or skip them. */
+/**
+ * Files the series it joins already holds in some form, as [notice] says, and whether to replace, keep both or skip
+ * them, with the files a Replace takes the place of ([replaced]) named.
+ */
 @Composable
 private fun DuplicateChoices(
     notice: String,
     selected: DuplicateChoice?,
+    replaced: List<String>,
     enabled: Boolean,
     onChoice: (DuplicateChoice) -> Unit,
 ) {
@@ -525,6 +532,13 @@ private fun DuplicateChoices(
                     label = { Text(stringResource(choice.label())) },
                 )
             }
+        }
+        replaced.forEach { name ->
+            Text(
+                text = stringResource(MR.strings.local_import_replaces, name),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

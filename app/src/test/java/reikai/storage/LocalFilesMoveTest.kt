@@ -42,13 +42,13 @@ class LocalFilesMoveTest {
     }
 
     @Test
-    fun `a move onto a name the target holds is refused and leaves both where they were`() {
+    fun `a move onto a name the target holds fails untold and leaves both where they were`() {
         File(root, "B/Vol 1").mkdirs()
         val a = tree().findFile("A")!!
 
         val moved = a.findFile("Vol 1")!!.moveTo(context, a, tree().findFile("B")!!)
 
-        (moved to File(root, "A/Vol 1/Ch 1/001.jpg").exists()) shouldBe (MoveOutcome.Stayed to true)
+        (moved to File(root, "A/Vol 1/Ch 1/001.jpg").exists()) shouldBe (MoveOutcome.Unknown to true)
     }
 
     /** Nothing could find it under the dodged name, so it goes back to where it was. */
@@ -62,6 +62,15 @@ class LocalFilesMoveTest {
 
         (moved to File(root, "A/Vol 1/Ch 1/001.jpg").exists() to File(root, "B").list()!!.toList()) shouldBe
             (MoveOutcome.Stayed to true to listOf("Vol 1"))
+    }
+
+    /** Read as not moved, the caller would put its rows back while the file stays in the target. */
+    @Test
+    fun `a move that lands and then fails is not answered as one that stayed`() {
+        FakeSafProvider.afterLanding = { error("provider died") }
+        val a = tree().findFile("A")!!
+
+        a.findFile("Vol 1")!!.moveTo(context, a, tree().findFile("B")!!) shouldBe MoveOutcome.Unknown
     }
 
     @Test

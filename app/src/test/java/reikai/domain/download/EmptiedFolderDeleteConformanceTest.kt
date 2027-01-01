@@ -132,6 +132,23 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
         (File(sourceFolder, "Title").exists() to File(sourceFolder, "Other").exists()) shouldBe (false to true)
     }
 
+    /** The check whose folder it is and the delete are one look: a second could find what the first one missed. */
+    @Test
+    fun `deleting a series whose folder the first look misses keeps another entry's chapters`() = runTest {
+        half.chapter(downloads, "Ch 2")
+        val folder = File(downloads, "${half.sourceFolder}/Title")
+        var looks = 0
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "queryDocument" && target == folder && ++looks == 1) error("provider died")
+        }
+
+        half.deleteSeries(context, picked(), otherTitles = listOf("TITLE"))
+        FakeSafProvider.onCall = null
+
+        (looks > 0) shouldBe true
+        half.hasChapter(downloads, "Ch 2") shouldBe true
+    }
+
     // Folders are named by sanitized title and found ignoring case, so "TITLE" lands in Title's folder.
     @Test
     fun `deleting a series whose folder another entry is named onto keeps that entry's chapters`() = runTest {

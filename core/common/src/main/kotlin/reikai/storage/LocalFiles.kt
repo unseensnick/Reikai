@@ -76,6 +76,21 @@ fun freeName(name: String, taken: MutableSet<String>): String =
 const val IN_FLIGHT_SUFFIX = "_tmp"
 
 /**
+ * Starts the name a [rename] changing only the letter case goes through. A title or a chapter cannot give it, since
+ * a file name made from one never starts with a dot, so a folder of that name is always one of ours.
+ */
+private const val HOP_PREFIX = ".hop-"
+
+/** The name a letter-case [rename] to [name] goes through, which a kill can leave a file or folder at. */
+fun hopName(name: String): String = HOP_PREFIX + name + IN_FLIGHT_SUFFIX
+
+/** Whether [name] is a [hopName]: hidden like a marker file, yet holding a file or folder of the user's. */
+fun isHopName(name: String): Boolean = name.startsWith(HOP_PREFIX) && name.endsWith(IN_FLIGHT_SUFFIX)
+
+/** The name an unfinished entry [name] is meant to take: a download's or a write's in flight, or a [hopName]'s. */
+fun settledName(name: String): String = name.removePrefix(HOP_PREFIX).removeSuffix(IN_FLIGHT_SUFFIX)
+
+/**
  * A new, empty file or folder named [name] in this folder. Refused with [FileExistsException] when a trusted listing
  * holds the name in any letter case, and when the provider hands back a document that is not fresh: one holding
  * bytes or entries (some providers answer a taken name with the existing document) or one under a dodged
@@ -278,7 +293,7 @@ fun replaceFile(old: UniFile, replacement: UniFile, name: String, aside: String)
 
 /**
  * Renames this file or folder to [newName], true only when it holds exactly that name afterwards. A change of
- * letter case alone goes through an in-flight name, since a case-blind disk finds the file itself under [newName]
+ * letter case alone goes through its [hopName], since a case-blind disk finds the file itself under [newName]
  * and the provider would dodge to "name (1)"; a rename the provider dodged that way, or one that failed after the
  * hop, is put back under the old name. False never says where the file is: a put back onto an old name another
  * writer took meanwhile is dodged in turn, so a caller that needs the name reads it from the file again.
@@ -287,7 +302,7 @@ fun UniFile.rename(newName: String): Boolean {
     val from = name ?: return false
     if (from == newName) return true
     val hop = from.equals(newName, ignoreCase = true)
-    if (hop && !renameTo(newName + IN_FLIGHT_SUFFIX)) return false
+    if (hop && !renameTo(hopName(newName))) return false
     if (!renameTo(newName)) {
         if (hop) renameTo(from)
         return false
@@ -300,16 +315,15 @@ fun UniFile.rename(newName: String): Boolean {
 }
 
 /**
- * [listed], one folder's listing, with each folder a [rename] killed between its two letter-case steps left under
- * its in-flight name renamed back, where no entry holds its own name in any letter case. Only for a level whose
- * folders are renamed whole (the download root, a source's folder): inside a series' folder an in-flight name is a
- * chapter the downloader has not finished, and the downloader deletes or resumes it.
+ * [listed], one folder's listing, with each file or folder a [rename] killed between its two letter-case steps left under
+ * its [hopName] renamed back, where no entry holds its own name in any letter case. A name that only ends in
+ * [IN_FLIGHT_SUFFIX] is left, since a title can end in it too.
  */
 fun recoverInFlightRenames(listed: List<UniFile>): List<UniFile> {
     val names = listed.mapNotNullTo(HashSet()) { it.name?.lowercase() }
     listed.forEach { file ->
-        val own = file.name?.removeSuffix(IN_FLIGHT_SUFFIX)?.takeIf { it.isNotEmpty() && it != file.name }
-        if (own != null && own.lowercase() !in names && file.isDirectory) {
+        val own = file.name?.takeIf(::isHopName)?.let(::settledName)?.takeIf { it.isNotEmpty() }
+        if (own != null && own.lowercase() !in names) {
             val _ = file.rename(own)
         }
     }
@@ -319,7 +333,7 @@ fun recoverInFlightRenames(listed: List<UniFile>): List<UniFile> {
 /** This folder's subfolder [name], recovered by [recoverInFlightRenames] when a killed rename left it in flight. */
 fun UniFile.findFolderRecovering(name: String): UniFile? {
     findFile(name)?.let { return it }
-    findFile(name + IN_FLIGHT_SUFFIX) ?: return null
+    findFile(hopName(name)) ?: return null
     return recoverInFlightRenames(listFiles().orEmpty().toList()).firstOrNull { it.name == name }
 }
 
@@ -351,7 +365,7 @@ fun UniFile.findOrMakeFolder(context: Context, name: String): UniFile? {
  */
 fun List<UniFile>.folderRecovering(name: String): UniFile? {
     fun named(wanted: String) = firstOrNull { it.name.equals(wanted, ignoreCase = true) }
-    if (named(name) == null && named(name + IN_FLIGHT_SUFFIX) != null) {
+    if (named(name) == null && named(hopName(name)) != null) {
         val _ = recoverInFlightRenames(this)
     }
     return named(name)
@@ -379,8 +393,11 @@ sealed interface MoveOutcome {
     /** In the target under its own name. */
     data object Moved : MoveOutcome
 
-    /** Where it was under its own name, or somewhere no name could be read for. */
+    /** Where it was under its own name. */
     data object Stayed : MoveOutcome
+
+    /** The provider failed or gave no answer, so it may be in either folder: ask their listings. */
+    data object Unknown : MoveOutcome
 
     /** Under [name] instead, in the target when [inTarget] and otherwise back in its own folder. */
     data class Strayed(val name: String, val inTarget: Boolean) : MoveOutcome
@@ -401,7 +418,7 @@ fun UniFile.moveTo(context: Context, from: UniFile, into: UniFile): MoveOutcome 
         DocumentsContract.moveDocument(context.contentResolver, uri, from.uri, into.uri)
     } catch (e: Exception) {
         null
-    } ?: return MoveOutcome.Stayed
+    } ?: return MoveOutcome.Unknown
     val dodged = UniFile.fromUri(context, moved)?.name
     if (dodged == name) return MoveOutcome.Moved
     val back = try {
@@ -409,10 +426,14 @@ fun UniFile.moveTo(context: Context, from: UniFile, into: UniFile): MoveOutcome 
             ?.let { UniFile.fromUri(context, it) }
     } catch (e: Exception) {
         null
-    } ?: return dodged?.let { MoveOutcome.Strayed(it, inTarget = true) } ?: MoveOutcome.Stayed
+    } ?: return dodged?.let { MoveOutcome.Strayed(it, inTarget = true) } ?: MoveOutcome.Unknown
     // It goes back under the dodged name it carries now, so it takes its own name again there.
     val now = if (back.rename(name)) name else back.name
-    return if (now == null || now == name) MoveOutcome.Stayed else MoveOutcome.Strayed(now, inTarget = false)
+    return when (now) {
+        null -> MoveOutcome.Unknown
+        name -> MoveOutcome.Stayed
+        else -> MoveOutcome.Strayed(now, inTarget = false)
+    }
 }
 
 /**
@@ -453,8 +474,10 @@ fun UniFile.deleteIfEmpty(context: Context): Boolean {
     return left.all(isHiddenMarker) && delete()
 }
 
-/** A hidden file such as `.nomedia`, which a folder's tidy does not count as content. */
-private val isHiddenMarker: (UniFile) -> Boolean = { it.isFile && it.name.orEmpty().startsWith('.') }
+/** A hidden file such as `.nomedia`, which a folder's tidy does not count as content; a [hopName] is content. */
+private val isHiddenMarker: (UniFile) -> Boolean = {
+    it.isFile && it.name.orEmpty().startsWith('.') && !isHopName(it.name.orEmpty())
+}
 
 /** The hidden name a moved folder is set aside under; every listing skips a dot-named entry. */
 const val PARKED_PREFIX = ".moved-"

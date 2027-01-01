@@ -176,7 +176,7 @@ class LocalImportViewModel(
     fun setType(key: String, type: StoredType) {
         val group = state.value.groups.firstOrNull { it.key == key } ?: return
         if (!group.canBeEitherType || group.type == type) return
-        updateGroup(key) { it.copy(type = type, existing = null, duplicates = emptySet(), listsUnder = null) }
+        updateGroup(key) { it.copy(type = type, existing = null, duplicates = emptyMap(), listsUnder = null) }
         reinspect(key, auto = true)
     }
 

@@ -13,6 +13,7 @@ import reikai.domain.local.LocalFileJournalPlan
 import reikai.domain.local.LocalSeriesLocks
 import reikai.storage.deleteFile
 import reikai.storage.freeName
+import reikai.storage.list
 import reikai.storage.rename
 import tachiyomi.core.common.util.system.logcat
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,7 +42,10 @@ class LocalFileJournalReplay(
                     replay(entry)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    logcat(LogPriority.ERROR, e) { "Replaying local file journal row ${entry.id} failed" }
+                    // Its message can name the file
+                    logcat(LogPriority.ERROR) {
+                        "Replaying local file journal row ${entry.id} failed: ${e.javaClass.simpleName}"
+                    }
                 }
             }
         } finally {
@@ -60,7 +64,14 @@ class LocalFileJournalReplay(
                 throw e
             }
             is LocalFileJournalPlan.Organize -> locks.locked(entry.type, plan.folders()) {
-                organizer.replay(entry.type, entry.id, plan)
+                try {
+                    organizer.replay(entry.type, entry.id, plan)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    // Open, a refresh would list the half-done state
+                    organizer.block(entry.type, entry.id, plan)
+                    throw e
+                }
             }
         }
     }
@@ -78,16 +89,21 @@ internal suspend fun replayReplace(
 ) {
     val folder = UniFile.fromUri(context, Uri.parse(plan.folder))?.takeIf { it.exists() }
         ?: error("The folder of ${plan.name} cannot be reached")
-    val name = folder.findFile(plan.name)
-    val part = folder.findFile(plan.part)?.takeIf { it.uri.toString() == plan.partUri }
-    val aside = folder.findFile(plan.aside)
+    // One trusted listing for all three: a lookup that failed reads as absent, and the book would be deleted on it
+    val listed = folder.list(context).associateBy { it.name }
+    val name = listed[plan.name]
+    val part = listed[plan.part]?.takeIf { it.uri.toString() == plan.partUri }
+    val aside = listed[plan.aside]
     when {
         // Another writer took the name while the old book stood aside, so the replace never finished: the old
         // book and the copy both list beside that file, at free names as an import's Keep both gives them.
         name != null && part != null && aside != null -> {
-            val taken = folder.listFiles().orEmpty().mapNotNullTo(HashSet()) { it.name }
+            val taken = listed.keys.filterNotNullTo(HashSet())
             check(aside.rename(freeName(plan.name, taken))) { "Could not keep ${plan.aside}" }
-            check(part.rename(freeName(plan.name, taken))) { "Could not keep ${plan.part}" }
+            // Noted with the old book kept, or a retry would find the copy beside a taken name and delete it as unused
+            val kept = freeName(plan.name, taken)
+            journal.update(id, plan.copy(name = kept))
+            check(part.rename(kept)) { "Could not keep ${plan.part}" }
         }
         name != null -> {
             val _ = part?.deleteFile()

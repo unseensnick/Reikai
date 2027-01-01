@@ -128,8 +128,15 @@ class LocalChapterMoveRepositoryImpl(
             }
         }
         if (moved.chapters.isEmpty()) return
-        movedFiles.landed(type, moved.chapters)
-        replayCarries()
+        // The rows have moved, so a failure here must not read as a move that did not happen, which the caller would
+        // put back; what is still to carry is recorded, and the next start takes it up.
+        try {
+            movedFiles.landed(type, moved.chapters)
+            replayCarries()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR) { "Carrying files after a local move failed: ${e.javaClass.simpleName}" }
+        }
     }
 
     // What a move carried, and where each source series' chapters were keyed, null where that could not be read

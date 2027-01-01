@@ -41,7 +41,6 @@ import reikai.domain.local.isChildName
 import reikai.domain.local.localGroupKey
 import reikai.domain.local.localGroupUnit
 import reikai.domain.local.localShownVolumeKey
-import reikai.domain.local.localVolumeContainer
 import reikai.domain.local.localVolumeKey
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
@@ -60,6 +59,7 @@ import reikai.presentation.novel.browse.NovelLibraryAdder
 import reikai.source.local.localChapterFile
 import reikai.source.local.localChapterUrl
 import reikai.storage.canMoveAndRename
+import reikai.storage.deleteFile
 import reikai.storage.deleteTree
 import reikai.storage.freeName
 import reikai.storage.listOrNull
@@ -846,7 +846,9 @@ class CombineLocalVolumes(
                 if (gone.isEmpty() && !recoveryPurge.purge()) {
                     return@withSeries LocalMoveResult.Failed(LocalMoveResult.RecoveryBlocked())
                 }
-                if (!target.deleteTree()) break
+                // A book is a file, and its folder can be found under the same name; only a manga volume is a folder.
+                val deleted = if (type == StoredType.NOVELS) target.deleteFile() else target.deleteTree()
+                if (!deleted) break
                 gone += key
             }
             val failed = keys.getOrNull(gone.size)
@@ -940,7 +942,7 @@ class CombineLocalVolumes(
     }
 
     private fun containerOf(type: StoredType, parent: UniFile, folder: String, volume: String): UniFile? =
-        localVolumeContainer(type, folder, volume).fold(parent as UniFile?) { dir, name ->
+        parent.volumeContainer(type, folder, volume)?.fold(parent as UniFile?) { dir, name ->
             dir?.findFile(name)?.takeUnless { it.isFile }
         }
 
@@ -1052,7 +1054,7 @@ class CombineLocalVolumes(
             if (type != StoredType.NOVELS && volume == VolumeOwner.LOOSE && folder == own && !multi) continue
             val inPlace = folder == own && !needsFolder && volume == asked
             val name = if (inPlace) asked else freeName(asked, taken)
-            val container = localVolumeContainer(type, folder, volume)
+            val container = root.volumeContainer(type, folder, volume) ?: return null
             if (type != StoredType.NOVELS && volume == VolumeOwner.LOOSE) {
                 steps += FileStep.MakeFolder(base + name)
                 // One by one, each with its own address rule: a chapter the listing hid stays, and so does its row.

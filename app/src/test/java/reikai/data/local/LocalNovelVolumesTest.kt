@@ -348,6 +348,28 @@ class LocalNovelVolumesTest {
         (result is LocalMoveResult.Failed) to root.walkTopDown().map { it.path }.toList() shouldBe (true to before)
     }
 
+    /** A folder can carry its book's own file name, and a book of its series' name is otherwise a loose one. */
+    @Test
+    fun `deleting a book from a folder of the same name keeps the folder's other books`() = runTest {
+        book("Saga.epub/Saga.epub")
+        book("Saga.epub/Saga 2.epub")
+        addSeries(LONE, "Saga.epub")
+        refresh(LONE)
+
+        val _ = onApp { combine.deleteVolumes(StoredType.NOVELS, LONE, listOf("Saga.epub")) }
+
+        File(root, "Saga.epub").list()!!.toList() shouldBe listOf("Saga 2.epub")
+    }
+
+    /** A failed query reads as no folder, and the folder itself would then be renamed and moved as its book. */
+    @Test
+    fun `a book whose folder cannot be told from a loose book has no container`() {
+        book("Saga.epub/Saga.epub")
+        FakeSafProvider.failingDocuments += File(root, "Saga.epub")
+
+        FakeSafProvider.picked(context, root).volumeContainer(StoredType.NOVELS, "Saga.epub", "Saga.epub") shouldBe null
+    }
+
     /** Its listing would fail on an empty folder and keep every row, so the delete drops them and the series leaves. */
     @Test
     fun `deleting every book drops its chapters and takes the series out of the library`() = runTest {

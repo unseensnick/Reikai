@@ -403,6 +403,7 @@
     <string name="local_import_keep_separate">Keep separate</string>
     <string name="local_import_add_to_it">Add to it</string>
     <string name="local_import_replace">Replace</string>
+    <string name="local_import_replaces">Replaces %1$s</string>
     <string name="local_import_keep_both">Keep both</string>
     <string name="local_import_skip">Skip</string>
     <string name="local_import_this_import">In this import</string>

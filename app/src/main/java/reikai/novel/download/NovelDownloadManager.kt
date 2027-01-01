@@ -495,10 +495,14 @@ class NovelDownloadManager(
             synchronized(storeLock) { store.persisted() }.filter { it.entryId == novel.id }.mapTo(ids) { it.chapterId }
             dequeue(ids)
             withChapterFiles(StoredType.NOVELS, fileGuard.titleFolder(novel.title)) {
-                if (folderIsShared(novel) || fileGuard.protectedFolder(StoredType.NOVELS, novel.downloadOwner())) {
+                // Asked and deleted as one folder: a second lookup could find what the first one missed, unchecked
+                val folder = provider.findNovelDir(novel)
+                if (folderIsShared(novel, folder?.name) ||
+                    fileGuard.protectedFolder(StoredType.NOVELS, novel.downloadOwner())
+                ) {
                     deleteChapterFiles(novel, chapterRepo.getByNovelId(novel.id))
                 } else {
-                    provider.deleteNovel(novel)
+                    provider.deleteNovel(novel, folder)
                     cache.removeNovel(novel)
                 }
             }
@@ -506,10 +510,8 @@ class NovelDownloadManager(
     }
 
     // As DownloadManager.deleteManga asks: a folder another novel is named onto holds its downloads.
-    private suspend fun folderIsShared(novel: Novel): Boolean {
-        val folder = provider.findNovelDir(novel)?.name ?: return false
-        return sharesDownloadFolder(folder, otherFolderNames(novel))
-    }
+    private suspend fun folderIsShared(novel: Novel, folder: String?): Boolean =
+        folder != null && sharesDownloadFolder(folder, otherFolderNames(novel))
 
     // Every other novel named into the novel's source folder, which holds that one source alone
     private suspend fun otherFolderNames(novel: Novel): List<String> =

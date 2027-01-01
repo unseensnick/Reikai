@@ -303,7 +303,7 @@ class NovelEmptiedQueueHalf : EmptiedQueueHalf {
                         every { parentFile } returns null
                     }
                     every { novelDirName("New") } returns "New"
-                    every { deleteNovel(novel) } answers { folderDeleted = true }
+                    every { deleteNovel(novel, any()) } answers { folderDeleted = true }
                 },
                 cache = mockk(relaxed = true) { coEvery { indexedChapterIds(novel, any()) } returns emptySet() },
                 chapterRepo = mockk { chapters.forEach { ch -> coEvery { getById(ch.id) } returns ch } },

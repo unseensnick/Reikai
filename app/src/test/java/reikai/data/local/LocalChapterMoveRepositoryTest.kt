@@ -90,6 +90,22 @@ class LocalChapterMoveRepositoryTest {
         landed shouldBe listOf("B/c1")
     }
 
+    /** The caller puts a failed move back, which for rows already moved would leave them naming files elsewhere. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a move whose rows landed does not fail for the files it carries after them`(type: Type) = runTest {
+        type.seed.forEach { val _ = exec(it) }
+        val files = object : MovedChapterFiles {
+            override suspend fun carry(type: StoredType, moved: List<MovedChapter>) = true
+            override suspend fun landed(type: StoredType, moved: List<MovedChapter>) = error("the disk is full")
+        }
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database), files)
+
+        moves.regroup(type.storedType, SERIES, emptyList(), listOf(B_IN_A), emptyList(), ::localChapterUnit)
+
+        rows(type.ownerAndUrl) shouldBe listOf("1|B/c1")
+    }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a regroup moves every chapter of the volumes it names and none of another folder`(type: Type) = runTest {

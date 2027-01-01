@@ -384,6 +384,15 @@ class LocalFilesPrimitivesTest {
         (picked().deleteIfEmpty(context) to series.exists()) shouldBe (true to false)
     }
 
+    /** Hidden like a marker, but it is a chapter a killed rename left, and the delete is recursive. */
+    @Test
+    fun `deleteIfEmpty keeps a folder holding a file a killed rename left at its hop name`() {
+        File(series, "a.cbz").renameTo(File(series, hopName("A.cbz")))
+        File(series, "b.cbz").delete()
+
+        (picked().deleteIfEmpty(context) to series.exists()) shouldBe (false to true)
+    }
+
     // copyVerified
 
     @Test

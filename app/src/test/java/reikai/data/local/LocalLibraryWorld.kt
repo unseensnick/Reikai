@@ -826,6 +826,8 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         val id = "$counter"
         ImportDocuments.documents[id] = ImportDocuments.Document(name, token.length.toLong(), null, token.toByteArray())
         val uri = ImportDocuments.uri(id)
+        val replaced = File(local, joins.orEmpty()).listFiles().orEmpty()
+            .firstOrNull { replace && it.isFile && it.length() == token.length.toLong() }
         val group = ImportGroup(
             key = id,
             type = StoredType.MANGA,
@@ -835,8 +837,8 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             files = listOf(ImportFile(uri, name, token.length.toLong())),
             canBeEitherType = false,
             existing = joins,
-            duplicates = if (replace) setOf(uri) else emptySet(),
-            onDuplicate = DuplicateChoice.Replace,
+            newerCopies = replaced?.let { mapOf(uri to it.name) }.orEmpty(),
+            onNewerCopy = DuplicateChoice.Replace,
         )
         // A Replace takes the place of a picture of the same size the folder holds, which the user chose.
         val replaceable = if (replace) {

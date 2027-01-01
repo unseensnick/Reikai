@@ -21,6 +21,7 @@ import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.library.StoredType
 import reikai.domain.local.GatedLocalFileJournal
 import reikai.domain.local.InMemoryLocalFileJournal
+import reikai.domain.local.LocalFileJournal
 import reikai.domain.local.LocalFileJournalPlan
 import reikai.domain.local.LocalSeriesBlockedException
 import reikai.domain.local.LocalSeriesLocks
@@ -120,6 +121,28 @@ class LocalFileJournalReplayTest(private val type: StoredType) {
         )
     }
 
+    /** The old book is kept first, so a retry finds the copy alone beside the taken name. */
+    @Test
+    fun `a replace that kept only the old book keeps the copy too on its next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = FakeSafProvider.picked(context, old.parentFile)
+        val partUri = folder.findFile(part.name)!!.uri.toString()
+        journal.insert(
+            type,
+            LocalFileJournalPlan.Replace(folder.uri.toString(), old.name, aside.name, part.name, partUri),
+        )
+        old.renameTo(aside)
+        File(old.parentFile, old.name).writeText("theirs")
+        var renames = 0
+        FakeSafProvider.onCall = { call, _ -> if (call == "renameDocument" && ++renames == 2) error("provider died") }
+
+        replay().replay()
+        FakeSafProvider.onCall = null
+        replay().replay()
+
+        old.parentFile.listFiles()!!.map { it.readText() }.sorted() shouldBe listOf("newer", "older", "theirs")
+    }
+
     @Test
     fun `a replace whose folder cannot be reached keeps its row for a later start`() = runTest {
         val id = journaled(folder = uri(File(old.parentFile.parentFile, "Gone")))
@@ -127,6 +150,48 @@ class LocalFileJournalReplayTest(private val type: StoredType) {
         replay().replay()
 
         journal.entries.map { it.id } shouldBe listOf(id)
+    }
+
+    /** Each name was looked up on its own, and lookups that failed read as files that are gone. */
+    @Test
+    fun `a replace whose folder fails to list at start keeps its row and the old book`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = FakeSafProvider.picked(context, old.parentFile).uri.toString()
+        val id = journal.insert(type, LocalFileJournalPlan.Replace(folder, old.name, aside.name, part.name, uri(part)))
+        old.renameTo(aside)
+        FakeSafProvider.listingFault = { FakeSafProvider.ChildListingFault.Throw }
+
+        replay().replay()
+        FakeSafProvider.listingFault = null
+
+        (journal.entries.map { it.id } to aside.readText()) shouldBe (listOf(id) to "older")
+    }
+
+    /** An organize whose note cannot be written is half done, and a refresh must not list it. */
+    @Test
+    fun `an organize that fails at start holds its series for a repair`() = runTest {
+        File(tmp.root, "To").mkdirs()
+        val plan = LocalFileJournalPlan.Organize(
+            entryId = 1L,
+            root = uri(tmp.root),
+            fromSeries = "From",
+            toSeries = "To",
+            volumeKeys = emptyMap(),
+            urls = emptyList(),
+            ownersBefore = emptyList(),
+            ownersAfter = emptyList(),
+            steps = listOf(LocalFileJournalPlan.FileStep.Rename(listOf("From"), "To")),
+        )
+        val _ = journal.insert(type, plan)
+        val failing = object : LocalFileJournal by journal {
+            override suspend fun update(id: Long, plan: LocalFileJournalPlan): Unit = error("the disk is full")
+        }
+        val organizer =
+            LocalOrganizer(context, failing, mockk(), locks, CoroutineScope(StandardTestDispatcher(retries)))
+
+        LocalFileJournalReplay(context, failing, locks, organizer).replay()
+
+        locks.isBlocked(type, listOf("From", "To")) shouldBe true
     }
 
     /** Left as it is, the old book is in no listing, so the series waits on a repair as an organize's does. */

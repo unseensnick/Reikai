@@ -62,6 +62,7 @@ class LocalOrganizerTest(private val type: StoredType) {
     @After
     fun tearDown() {
         FakeSafProvider.onCall = null
+        FakeSafProvider.afterLanding = null
     }
 
     private fun renaming(from: String, to: String) = Organize(
@@ -116,6 +117,63 @@ class LocalOrganizerTest(private val type: StoredType) {
             listOf(File(local, "From/Vol 1 (1)").isDirectory, held, locks.isBlocked(type, listOf("From"))) shouldBe
                 listOf(true, listOf(listOf("From", "Vol 1 (1)")), true)
         }
+
+    /** The provider's process can die between moving the file and answering, and the file is where it was asked to go. */
+    @Test
+    fun `a move that landed though its call failed is finished`() = runTest {
+        File(local, "From/Vol 1").mkdirs()
+        File(local, "To").mkdirs()
+        FakeSafProvider.afterLanding = { error("provider died") }
+
+        val result = organizer.run(type, movingVolume())
+
+        listOf(result, File(local, "To/Vol 1").isDirectory, journal.entries) shouldBe
+            listOf(LocalMoveResult.Moved, true, emptyList<Any>())
+    }
+
+    @Test
+    fun `a rename that landed though its call failed is finished`() = runTest {
+        FakeSafProvider.afterLanding = { error("provider died") }
+
+        val result = organizer.run(type, renaming("From", "To"))
+
+        listOf(result, File(local, "To/page.jpg").exists(), journal.entries) shouldBe
+            listOf(LocalMoveResult.Moved, true, emptyList<Any>())
+    }
+
+    /** A change of letter case is two renames, and a folder left between them has a hidden name no listing shows. */
+    @Test
+    fun `a letter-case rename that fails halfway is finished by its retry`() = runTest {
+        val retries = TestCoroutineScheduler()
+        val organizer =
+            LocalOrganizer(context, journal, mockk(), locks, CoroutineScope(StandardTestDispatcher(retries)))
+        FakeSafProvider.afterLanding = {
+            FakeSafProvider.afterLanding = null
+            error("provider died")
+        }
+
+        val _ = organizer.run(type, renaming("From", "FROM"))
+        retries.advanceUntilIdle()
+
+        local.list()!!.toList() shouldBe listOf("FROM")
+        journal.entries shouldBe emptyList<Any>()
+    }
+
+    /** Going on or putting back would each be wrong for one of the two answers, so the series waits for a retry. */
+    @Test
+    fun `a failed move whose folders cannot be read after it holds the series`() = runTest {
+        File(local, "From/Vol 1").mkdirs()
+        File(local, "To").mkdirs()
+        FakeSafProvider.afterLanding = {
+            FakeSafProvider.listingFault = { FakeSafProvider.ChildListingFault.Throw }
+            error("provider died")
+        }
+
+        val _ = organizer.run(type, movingVolume())
+        FakeSafProvider.listingFault = null
+
+        (journal.entries.size to locks.isBlocked(type, listOf("From", "To"))) shouldBe (1 to true)
+    }
 
     /** The provider dodged the move's name and then failed the move back, so the volume waits in the target. */
     @Test

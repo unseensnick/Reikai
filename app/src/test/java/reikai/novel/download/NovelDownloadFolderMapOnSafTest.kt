@@ -68,7 +68,7 @@ class NovelDownloadFolderMapOnSafTest {
     @Test
     fun `deleting a source's last series reads the root again at the next lookup`() {
         val _ = provider.writeChapter(first, chapter, "<p>one</p>")
-        provider.deleteNovel(first)
+        provider.deleteNovel(first, provider.findNovelDir(first))
         var rootListings = 0
         FakeSafProvider.onCall =
             { call, target -> if (call == "queryChildDocuments" && target == downloads) rootListings++ }

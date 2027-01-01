@@ -98,6 +98,19 @@ class FinishedChapterFolderTest {
         series.list()!!.toList() shouldBe listOf("Ch 1.cbz")
     }
 
+    /** A chapter can be titled like another's archive, and its pages wait under the name the archive is written to. */
+    @Test
+    fun `archiving keeps the pages of a chapter named like the archive`() {
+        val other = File(series, "Ch 1.cbz_tmp/001.jpg")
+        other.parentFile!!.mkdirs()
+        other.writeText("page")
+
+        val _ = shouldThrow<IOException> { place() }
+
+        other.exists() shouldBe true
+        pages.exists() shouldBe true
+    }
+
     @Test
     fun `without an archive the folder takes the chapter's name`() {
         place(archive = null)

@@ -5,6 +5,7 @@ import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.PARKED_PREFIX
 import reikai.storage.SET_ASIDE_SUFFIX
 import reikai.storage.setAsideBase
+import reikai.storage.settledName
 import kotlin.time.Duration.Companion.hours
 
 /**
@@ -16,7 +17,7 @@ object DownloadIndexRules {
 
     /** The guard treats a shared legacy name as occupied even during a write or a replacement. */
     internal fun unfinishedBase(name: String): String? = when {
-        name.endsWith(IN_FLIGHT_SUFFIX) -> name.removeSuffix(IN_FLIGHT_SUFFIX)
+        name.endsWith(IN_FLIGHT_SUFFIX) -> settledName(name)
         name.endsWith(SET_ASIDE_SUFFIX) -> setAsideBase(name)
         else -> null
     }
