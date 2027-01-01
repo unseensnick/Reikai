@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import reikai.domain.chapter.ArrivingChapter
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterNumberOverride
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.LocalChapterTombstones
@@ -160,7 +161,7 @@ private suspend fun syncUnlocked(
     // A number the user corrected replaces the source's, by the rule the manga sync applies too.
     val overrides = numberOverrides.getByOwner(StoredType.NOVELS, novelId)
     val overridden = overrides.appliedTo(
-        numbered(novel.title, listed),
+        numbered(novel.title, listed, overrides),
         urlOf = { it.url },
         numberOf = { it.chapterNumber },
         withNumber = { chapter, number -> chapter.copy(chapterNumber = number) },
@@ -250,7 +251,9 @@ private suspend fun syncUnlocked(
                 rawChapterNumber = sourceChapter.rawChapterNumber,
             )
         }.withLanguageOf(sourceChapter)
-        if (updated != dbChapter || sourceChapter.details.differsFrom(dbChapter.details)) {
+        // A number first learned is no change, or the first refresh after an update would mark every series as updated
+        val known = dbChapter.copy(rawChapterNumber = dbChapter.rawChapterNumber ?: updated.rawChapterNumber)
+        if (updated != known || sourceChapter.details.differsFrom(dbChapter.details)) {
             toChange.add(updated.copy(details = sourceChapter.details))
             // A re-titled chapter changes its stable-name download path; queue its file rename below.
             if (dbChapter.name != updated.name) downloadRenames += dbChapter to updated
@@ -267,8 +270,16 @@ private suspend fun syncUnlocked(
         }
     }
 
+    val learned = buildMap {
+        for (chapter in sourceChapters) {
+            val stored = dbByUrl[chapter.url] ?: continue
+            if (remote?.holds(chapter.url) == true) continue
+            if (stored.rawChapterNumber == null) chapter.rawChapterNumber?.let { put(chapter.url, it) }
+        }
+    }
     if (toAdd.isEmpty() && toDelete.isEmpty() && toChange.isEmpty() && remote?.changed != true) {
         numberOverrides.updateSourceNumbers(StoredType.NOVELS, novelId, corrections)
+        novelChapterRepository.keepRawNumbers(novelId, learned)
         return NovelChapterSyncResult.UNCHANGED
     }
 
@@ -383,6 +394,7 @@ private suspend fun syncUnlocked(
         result
     }
     val insertedChapters = revived.result
+    novelChapterRepository.keepRawNumbers(novelId, learned)
     changedOrDuplicateReadUrls += revived.urls
 
     // novels.last_update tracks the last time the chapter list changed at all; only on a real change.
@@ -462,13 +474,20 @@ private fun List<ChapterItem>.toDrafts(
         )
     }
 
-/** [chapters] numbered from the whole list: oldest first as plugins list them, reversed for the recognizer. */
-private fun numbered(novelTitle: String, chapters: List<NovelChapter>): List<NovelChapter> =
+/**
+ * [chapters] numbered from the whole list: oldest first as plugins list them, reversed for the recognizer. One whose
+ * source number is unknown starts from the number it shows, or from the one its correction in [overrides] replaced.
+ */
+private fun numbered(
+    novelTitle: String,
+    chapters: List<NovelChapter>,
+    overrides: Map<String, ChapterNumberOverride> = emptyMap(),
+): List<NovelChapter> =
     recognizeChapterNumbers(
         novelTitle,
         chapters.asReversed(),
         nameOf = { it.name },
-        numberOf = { it.rawChapterNumber ?: it.chapterNumber },
+        numberOf = { it.rawChapterNumber ?: overrides[it.url]?.sourceNumber ?: it.chapterNumber },
         withNumber = { chapter, number -> chapter.copy(chapterNumber = number) },
     ).asReversed()
 

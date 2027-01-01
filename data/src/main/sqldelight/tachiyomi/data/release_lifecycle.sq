@@ -218,6 +218,13 @@ relabelManga:
 UPDATE chapter SET remote_name = ?, name_folded = ?, remote_chapter_number = ?
 WHERE id = ? AND manga_id = ?;
 
+-- The number a link's source gave is no evidence for the chapter once it leaves that link
+forgetMangaSuppliedNumber:
+UPDATE chapter SET remote_supplied_number = NULL WHERE id = ? AND manga_id = ?;
+
+forgetNovelRawNumber:
+UPDATE novel_chapters SET raw_chapter_number = NULL WHERE _id = ? AND novel_id = ?;
+
 relabelNovel:
 UPDATE novel_chapters SET name = ?, name_folded = ?, chapter_number = ?, raw_chapter_number = ?
 WHERE _id = ? AND novel_id = ?;

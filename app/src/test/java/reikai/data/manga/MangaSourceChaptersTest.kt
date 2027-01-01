@@ -41,6 +41,7 @@ class MangaSourceChaptersTest {
         var added = emptyList<Chapter>()
         val repository = mockk<ChapterRepository> {
             coEvery { getChapterByMangaId(any(), any()) } returns emptyList()
+            coEvery { keepSuppliedNumbers(any(), any()) } returns Unit
             coEvery { updateFromRemote(any(), any(), any()) } answers { secondArg<List<Chapter>>().also { added = it } }
         }
         val _ = SyncChaptersWithSource(
@@ -90,6 +91,20 @@ class MangaSourceChaptersTest {
     fun `a number the prepare hook sets is the one stored`() = runTest {
         val source = preparing { it.chapter_number = 42f }
         stored(listOf(chapter("/a", "Extra")), source).single().chapterNumber shouldBe 42.0
+    }
+
+    @Test
+    fun `the source's own number is told apart from one read or guessed`() = runTest {
+        val source = preparing { if (it.url == "/tenth") it.chapter_number = 10.1f }
+        val raw = listOf(
+            chapter("/c11", "Chapter 11"),
+            chapter("/tenth", "Extra"),
+            chapter("/guess", "Interlude"),
+            chapter("/c9", "Chapter 9"),
+        )
+
+        stored(raw, source).associate { it.url to it.suppliedNumber } shouldBe
+            mapOf("/c11" to -1.0, "/tenth" to 10.1, "/guess" to -1.0, "/c9" to -1.0)
     }
 
     @Test

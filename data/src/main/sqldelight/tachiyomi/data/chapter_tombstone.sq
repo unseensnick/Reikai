@@ -107,6 +107,34 @@ CREATE TABLE novel_chapter_tombstone_flag(
     FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
 );
 
+-- The value of a corrected number or a copy mark stays in its own table, keyed by address. This is when it was last set or
+-- cleared, so a backup can be told older or newer.
+CREATE TABLE manga_chapter_tombstone_edit(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('number', 'copy')),
+    cleared INTEGER NOT NULL CHECK (cleared IN (0, 1)),
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, url, field),
+    CHECK (cleared = 0 OR value IS NULL),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_edit(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('number', 'copy')),
+    cleared INTEGER NOT NULL CHECK (cleared IN (0, 1)),
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, url, field),
+    CHECK (cleared = 0 OR value IS NULL),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
+);
+
 -- Earlier tombstones have no evidence of the release that issued their decisions.
 CREATE TABLE manga_chapter_tombstone_key(
     manga_id INTEGER NOT NULL,
@@ -177,7 +205,8 @@ moveMangaKey:
 UPDATE OR IGNORE manga_chapter_tombstone_key SET manga_id = :toOwner, url = :toUrl
 WHERE manga_id = :fromOwner AND url = :fromUrl
 AND NOT EXISTS (SELECT 1 FROM manga_chapter_tombstone_flag WHERE manga_id = :toOwner AND url = :toUrl)
-AND NOT EXISTS (SELECT 1 FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl);
+AND NOT EXISTS (SELECT 1 FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl)
+AND NOT EXISTS (SELECT 1 FROM manga_chapter_tombstone_edit WHERE manga_id = :toOwner AND url = :toUrl);
 
 applyMangaKey:
 INSERT OR IGNORE INTO manga_release_reference(chapter_id, release_key)
@@ -236,7 +265,8 @@ moveNovelKey:
 UPDATE OR IGNORE novel_chapter_tombstone_key SET novel_id = :toOwner, url = :toUrl
 WHERE novel_id = :fromOwner AND url = :fromUrl
 AND NOT EXISTS (SELECT 1 FROM novel_chapter_tombstone_flag WHERE novel_id = :toOwner AND url = :toUrl)
-AND NOT EXISTS (SELECT 1 FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl);
+AND NOT EXISTS (SELECT 1 FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl)
+AND NOT EXISTS (SELECT 1 FROM novel_chapter_tombstone_edit WHERE novel_id = :toOwner AND url = :toUrl);
 
 applyNovelKey:
 INSERT OR IGNORE INTO novel_release_reference(chapter_id, release_key)
@@ -725,3 +755,83 @@ JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = :url AND C.unavaila
 WHERE T.novel_id = :ownerId AND T.url = :tombstoneUrl
 ON CONFLICT(chapter_id, field) DO UPDATE SET value = excluded.value, revision = excluded.revision
 WHERE origin = excluded.origin AND revision < excluded.revision;
+
+captureMangaEdits:
+INSERT OR REPLACE INTO manga_chapter_tombstone_edit(manga_id, url, field, cleared, value, origin, revision)
+SELECT C.manga_id, C.remote_url, D.field, D.cleared, D.value, D.origin, D.revision
+FROM chapter C JOIN manga_release_decision D ON D.chapter_id = C.id
+WHERE C.id IN :ids AND D.field IN ('number', 'copy');
+
+-- What this device recorded wins: the value it is about is this device's too.
+foldMangaEdit:
+INSERT OR IGNORE INTO manga_chapter_tombstone_edit(manga_id, url, field, cleared, value, origin, revision)
+VALUES (:ownerId, :url, :field, :cleared, :value_, :origin, :revision);
+
+moveMangaEdits:
+INSERT OR IGNORE INTO manga_chapter_tombstone_edit(manga_id, url, field, cleared, value, origin, revision)
+SELECT :toOwner, :toUrl, field, cleared, value, origin, revision FROM manga_chapter_tombstone_edit T
+WHERE T.manga_id = :fromOwner AND T.url = :fromUrl
+AND NOT EXISTS (
+    SELECT 1 FROM chapter C JOIN manga_release_decision D ON D.chapter_id = C.id
+    WHERE C.manga_id = :toOwner AND C.remote_url = :toUrl AND C.unavailable_at IS NULL AND D.field = T.field
+);
+
+mangaEditsOfOwners:
+SELECT manga_id, url, field, cleared, value, origin, revision FROM manga_chapter_tombstone_edit WHERE manga_id IN :ownerIds;
+
+-- Only an edit that still tells what is stored at the address. A file restored elsewhere, or one that came back
+-- under another address, can lack the value the edit set.
+applyMangaEdits:
+INSERT OR IGNORE INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+SELECT C.id, T.field, T.cleared, T.value, T.origin, T.revision
+FROM manga_chapter_tombstone_edit T
+JOIN chapter C ON C.manga_id = T.manga_id AND C.remote_url = :url AND C.unavailable_at IS NULL
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url
+LEFT JOIN manga_chapter_copy_mark M ON M.manga_id = C.manga_id AND M.url = C.remote_url
+WHERE T.manga_id = :ownerId AND T.url = :tombstoneUrl
+AND CASE
+    WHEN T.field = 'number' AND T.cleared = 1 THEN O.url IS NULL
+    WHEN T.field = 'number' THEN O.number = CAST(T.value AS REAL)
+    WHEN T.cleared = 1 THEN M.url IS NULL
+    ELSE M.url IS NOT NULL AND M.copy_group IS CAST(T.value AS INTEGER)
+END;
+
+captureNovelEdits:
+INSERT OR REPLACE INTO novel_chapter_tombstone_edit(novel_id, url, field, cleared, value, origin, revision)
+SELECT C.novel_id, C.url, D.field, D.cleared, D.value, D.origin, D.revision
+FROM novel_chapters C JOIN novel_release_decision D ON D.chapter_id = C._id
+WHERE C._id IN :ids AND D.field IN ('number', 'copy');
+
+-- What this device recorded wins: the value it is about is this device's too.
+foldNovelEdit:
+INSERT OR IGNORE INTO novel_chapter_tombstone_edit(novel_id, url, field, cleared, value, origin, revision)
+VALUES (:ownerId, :url, :field, :cleared, :value_, :origin, :revision);
+
+moveNovelEdits:
+INSERT OR IGNORE INTO novel_chapter_tombstone_edit(novel_id, url, field, cleared, value, origin, revision)
+SELECT :toOwner, :toUrl, field, cleared, value, origin, revision FROM novel_chapter_tombstone_edit T
+WHERE T.novel_id = :fromOwner AND T.url = :fromUrl
+AND NOT EXISTS (
+    SELECT 1 FROM novel_chapters C JOIN novel_release_decision D ON D.chapter_id = C._id
+    WHERE C.novel_id = :toOwner AND C.url = :toUrl AND C.unavailable_at IS NULL AND D.field = T.field
+);
+
+novelEditsOfOwners:
+SELECT novel_id, url, field, cleared, value, origin, revision FROM novel_chapter_tombstone_edit WHERE novel_id IN :ownerIds;
+
+-- Only an edit that still tells what is stored at the address. A file restored elsewhere, or one that came back
+-- under another address, can lack the value the edit set.
+applyNovelEdits:
+INSERT OR IGNORE INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+SELECT C._id, T.field, T.cleared, T.value, T.origin, T.revision
+FROM novel_chapter_tombstone_edit T
+JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = :url AND C.unavailable_at IS NULL
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url
+LEFT JOIN novel_chapter_copy_mark M ON M.novel_id = C.novel_id AND M.url = C.url
+WHERE T.novel_id = :ownerId AND T.url = :tombstoneUrl
+AND CASE
+    WHEN T.field = 'number' AND T.cleared = 1 THEN O.url IS NULL
+    WHEN T.field = 'number' THEN O.number = CAST(T.value AS REAL)
+    WHEN T.cleared = 1 THEN M.url IS NULL
+    ELSE M.url IS NOT NULL AND M.copy_group IS CAST(T.value AS INTEGER)
+END;

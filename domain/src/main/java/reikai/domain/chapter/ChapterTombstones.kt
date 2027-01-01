@@ -22,7 +22,8 @@ data class TombstoneSession(val endedAt: Long, val duration: Long)
  * A removed local chapter's whole reading state, whole for a backup: [progress] is the type's resume
  * position, [length] its page count or word count (null for a novel chapter never counted), [listenedMs]
  * a novel's read-aloud share, [historyDuration] null when the chapter had no history row and
- * [historyReadAt] null for history the user removed.
+ * [historyReadAt] null for history the user removed. [edits] says when its corrected number and copy mark last
+ * changed; what they are stays in their own tables.
  */
 data class ChapterTombstone(
     val url: String,
@@ -39,6 +40,7 @@ data class ChapterTombstone(
     val coverage: ReleaseDecision? = null,
     val flags: List<ReleaseDecision> = emptyList(),
     val releaseKey: String? = null,
+    val edits: List<ReleaseDecision> = emptyList(),
 )
 
 /** A local refresh listed no file for these chapters, yet the files are there: the listing was short. */

@@ -1,0 +1,41 @@
+-- When a local file goes, its chapter's corrected number and copy mark stay, keyed by address, but the order of the
+-- edits went with the row: an older backup could then bring back one the reader had cleared. Kept with the rest of
+-- what the chapter leaves behind.
+CREATE TABLE manga_chapter_tombstone_edit(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('number', 'copy')),
+    cleared INTEGER NOT NULL CHECK (cleared IN (0, 1)),
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, url, field),
+    CHECK (cleared = 0 OR value IS NULL),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_edit(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('number', 'copy')),
+    cleared INTEGER NOT NULL CHECK (cleared IN (0, 1)),
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, url, field),
+    CHECK (cleared = 0 OR value IS NULL),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
+);
+
+-- The number the source itself gave: -1 for none, NULL until the next refresh, since what is stored may be a guess from
+-- the chapters around it. Novels have had one since 63.sqm.
+ALTER TABLE chapter ADD COLUMN remote_supplied_number REAL;
+
+-- 63.sqm and a restore stored the shown number there, which can be such a guess. Numbering starts from the shown one
+-- where this is unknown, or from what a correction kept as the source's, and a refresh fills in the source's own.
+UPDATE novel_chapters SET raw_chapter_number = NULL
+WHERE raw_chapter_number > 0 AND (raw_chapter_number = chapter_number OR EXISTS (
+    SELECT 1 FROM novel_chapter_number_override O
+    WHERE O.novel_id = novel_chapters.novel_id AND O.url = novel_chapters.url
+    AND O.source_number = novel_chapters.raw_chapter_number
+));

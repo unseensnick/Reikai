@@ -18,6 +18,9 @@ interface ChapterRepository {
         updated: List<ChapterRemoteUpdate>,
     ): List<Chapter>
 
+    /** RK: Stores the source's own [numbers] by address. Learning one is no change to the chapter or its series. */
+    suspend fun keepSuppliedNumbers(mangaId: Long, numbers: Map<String, Double>)
+
     suspend fun getChapterByMangaId(mangaId: Long, applyScanlatorFilter: Boolean = false): List<Chapter>
 
     // RK: Migration includes unavailable originals while ordinary lists only show live releases.

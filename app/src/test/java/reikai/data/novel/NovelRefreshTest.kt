@@ -22,8 +22,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseTransfers
+import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.InMemoryChapterCopyMarks
@@ -503,7 +505,7 @@ class NovelRefreshTest {
         val _ = refresh(novel, PagedSource(listOf(item)))
         val original = rowsFor(novel, "/a").single().copy(read = true)
         val restored = original.toBackupNovelChapter().toChapterImpl(novel.id)
-        restored.rawChapterNumber shouldBe 1.0
+        restored.rawChapterNumber shouldBe null
         chapters.update(restored.copy(id = original.id)) shouldBe true
 
         refresh(novel, PagedSource(listOf(item))).newChapters shouldBe emptyList()
@@ -655,14 +657,19 @@ class NovelRefreshTest {
     private suspend fun syncPage(novel: Novel, source: PagedSource, page: String) =
         syncPage(novel, source.parsePage(novel.url, page).chapters!!, page)
 
-    private suspend fun syncPage(novel: Novel, items: List<ChapterItem>, page: String) = syncChaptersWithNovelSource(
+    private suspend fun syncPage(
+        novel: Novel,
+        items: List<ChapterItem>,
+        page: String,
+        overrides: ChapterNumberOverrideRepository = NoChapterNumberOverrides,
+    ) = syncChaptersWithNovelSource(
         items,
         novels.getById(novel.id)!!,
         chapters,
         novels,
         libraryPreferences,
         NovelChapterSyncRules(
-            NoChapterNumberOverrides,
+            overrides,
             InMemoryChapterCopyMarks(),
             NoChapterTombstones,
             noHiddenCarry(),
@@ -670,6 +677,22 @@ class NovelRefreshTest {
         page = page,
         novelDownloadManager = mockk(relaxed = true),
     )
+
+    /** Its source number is unknown until its own page is read again, which a sync of another page does not do. */
+    @Test
+    fun `a sync of another page keeps the number a correction replaced`() = runTest {
+        val novel = storedNovel(totalPages = 2L)
+        storedChapter(novel, "/c/1", 1.0, read = false, page = "1")
+        storedChapter(novel, "/c/2", 30.0, read = false, page = "2")
+        chapters.update(rowsFor(novel, "/c/2").single().copy(name = "Finale")) shouldBe true
+        val overrides = ChapterNumberOverrideRepositoryImpl(database)
+        overrides.set(StoredType.NOVELS, novel.id, "/c/2", 31.0)
+
+        val _ = syncPage(novel, listOf(chapter("/c/1", 1.0), chapter("/c/new", 2.0)), "1", overrides)
+
+        overrides.getByOwner(StoredType.NOVELS, novel.id).getValue("/c/2").sourceNumber shouldBe 30.0
+        rowsFor(novel, "/c/2").single().chapterNumber shouldBe 31.0
+    }
 
     @Test
     fun `a chapter pushed off the first page keeps its row and read state`() = runTest {

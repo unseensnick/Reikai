@@ -88,8 +88,8 @@ class DuplicateTrackMatchConformanceTest {
                     "'Alpha', 0, 0, 0, 0, 0, 0, 0, 0, '', '{}'), (2, 1, 'b', 'Beta', 0, 0, 0, 0, 0, " +
                     "0, 0, 0, '', '{}')",
                 "INSERT INTO manga_track(manga_id, tracker_id, remote_id, title, last_chapter_read, " +
-                    "total_chapters, status, score, remote_url, start_date, finish_date) VALUES (1, 1, $remoteId, " +
-                    "'t', 0, 0, 0, 0, '', 0, 0), (2, $secondTracker, $remoteId, 't', 0, 0, 0, 0, '', 0, 0)",
+                    "total_chapters, status, score, remote_url) VALUES (1, 1, $remoteId, " +
+                    "'t', 0, 0, 0, 0, ''), (2, $secondTracker, $remoteId, 't', 0, 0, 0, 0, '')",
             )
 
             override suspend fun duplicatesOfFirst(database: Database, title: String) =
@@ -100,8 +100,8 @@ class DuplicateTrackMatchConformanceTest {
                 "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, " +
                     "favorite_at) VALUES (1, 'src', 'a', 'Alpha', 0, 0, 0, 0), (2, 'src', 'b', 'Beta', 0, 0, 0, 0)",
                 "INSERT INTO novel_tracks(novel_id, sync_id, remote_id, title, last_chapter_read, total_chapters, " +
-                    "status, score, remote_url, start_date, finish_date) VALUES " +
-                    "(1, 1, $remoteId, 't', 0, 0, 0, 0, '', 0, 0), (2, $secondTracker, $remoteId, 't', 0, 0, 0, 0, '', 0, 0)",
+                    "status, score, remote_url) VALUES " +
+                    "(1, 1, $remoteId, 't', 0, 0, 0, 0, ''), (2, $secondTracker, $remoteId, 't', 0, 0, 0, 0, '')",
             )
 
             override suspend fun duplicatesOfFirst(database: Database, title: String) =

@@ -43,7 +43,7 @@ class RawChapterNumberMigrationTest {
 
     @Test
     fun `a stored chapter takes its stored number as its raw number`() = runTest {
-        migrate()
+        migrate(to = BEFORE + 1)
 
         doubles("SELECT raw_chapter_number FROM novel_chapters ORDER BY _id") shouldBe listOf(5.5, -1.0)
     }
@@ -72,8 +72,10 @@ class RawChapterNumberMigrationTest {
     }
 
     /** One transaction, as the production driver migrates. Returns what the foreign-key check reports. */
-    private suspend fun migrate(): List<Double?> = DatabaseBindings.providesDatabase(driver).transactionWithResult {
-        Database.Schema.migrate(driver, BEFORE, Database.Schema.version).await()
+    private suspend fun migrate(
+        to: Long = Database.Schema.version,
+    ): List<Double?> = DatabaseBindings.providesDatabase(driver).transactionWithResult {
+        Database.Schema.migrate(driver, BEFORE, to).await()
         doubles("SELECT rowid FROM pragma_foreign_key_check")
     }
 

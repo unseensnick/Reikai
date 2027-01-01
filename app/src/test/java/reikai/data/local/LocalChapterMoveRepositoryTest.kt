@@ -305,6 +305,47 @@ class LocalChapterMoveRepositoryTest {
         rows(type.tombstoneUrls) shouldBe emptyList()
     }
 
+    /** Under its old key, an old backup of the arriving file could outrank the correction that stays. */
+    @ParameterizedTest
+    @CsvSource("MANGA,true", "NOVEL,true", "MANGA,false", "NOVEL,false")
+    fun `a file landing on a removed one's corrected number takes its key and edit`(type: Type, edited: Boolean) =
+        runTest {
+            val _ = exec("PRAGMA foreign_keys = ON")
+            type.seed.forEach { val _ = exec(it) }
+            val url = "B/c1"
+            val _ = exec(type.unreadChapter(20, 1, url))
+            val prefix = if (type == Type.MANGA) "manga" else "novel"
+            val table = "${prefix}_chapter_number_override"
+            val _ = exec("INSERT INTO ${prefix}_release_reference VALUES (10, 'arriving'), (20, 'destination')")
+            val _ = exec("DELETE FROM $table")
+            val _ = exec("INSERT INTO $table VALUES (2, '$url', 5.0, 1.0), (1, '$url', 9.0, 1.0)")
+            val _ = exec("INSERT INTO ${prefix}_release_decision VALUES (10, 'number', 0, '5.0', 'device', 5)")
+            // One corrected before edits were kept has the number alone
+            if (edited) {
+                val _ = exec("INSERT INTO ${prefix}_release_decision VALUES (20, 'number', 0, '9.0', 'device', 1)")
+            }
+            val _ = ChapterTombstoneRepositoryImpl(database).capturing(type.storedType, 1, listOf(20L), emptyList()) {
+                when (type) {
+                    Type.MANGA -> database.local_moveQueries.deleteMangaChapter(20)
+                    Type.NOVEL -> database.local_moveQueries.deleteNovelChapter(20)
+                }
+            }
+
+            // Nor did such a file leave a key
+            if (!edited) {
+                val _ = exec("DELETE FROM ${prefix}_chapter_tombstone_key WHERE ${prefix}_id = 1 AND url = '$url'")
+            }
+
+            regroup(type.storedType)
+
+            rows("SELECT release_key FROM ${prefix}_release_reference WHERE chapter_id = 10") shouldBe
+                listOfNotNull("destination".takeIf { edited })
+            one("SELECT number FROM $table WHERE ${prefix}_id = 1 AND url = '$url'") shouldBe "9.0"
+            rows(
+                "SELECT value || ':' || revision FROM ${prefix}_release_decision WHERE chapter_id = 10",
+            ) shouldBe if (edited) listOf("9.0:1") else emptyList()
+        }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `an arriving bookmark does not prevent a missing destination from retaining its read identity`(type: Type) =

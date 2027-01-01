@@ -89,6 +89,9 @@ internal class RemoteRefresh(
 
     private val sources by lazy(LazyThreadSafetyMode.NONE) { listing.arrivals.associate { it.url to it.number } }
 
+    /** Whether the stored chapter at [url] is not, or not yet, the one listed there, so nothing of the listing is its. */
+    fun holds(url: String) = skip(url) || replace(url) || keepLabel(url)
+
     fun sourceNumber(url: String) = listing.conflicts[url]?.number
         ?: if (replace(url) || skip(url)) sources[url] else null
 
@@ -175,7 +178,8 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             (groups(previous) != credits || credit(previous) != credit(chapter))
         val releaseChanged = creditChanged || name(previous) != name(chapter) ||
             number(previous) != number(chapter) || key in updates ||
-            (rawNumber != null && rawNumber(previous) != rawNumber(chapter))
+            // One not known before is learned, not changed
+            rawNumber?.invoke(previous)?.let { it != rawNumber(chapter) } == true
         if (releaseChanged && recovery != null) {
             if (manager == null) {
                 manager = recovery()

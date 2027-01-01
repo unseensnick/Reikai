@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import reikai.domain.chapter.distinctChapters
 import reikai.domain.chapter.recognizeChapterNumbers
+import reikai.domain.chapter.sameSourceNumber
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -35,9 +36,15 @@ fun List<SChapter>.toSourceChapters(
         }
         // The hook may rewrite a url onto another chapter's; the first one listed keeps it.
         .distinctChapters({ it.url }, { it.chapterNumber }, conflicts, stored) { it.name }
+        // As novels: only a number above zero is the source's. Many leave 0 or -1 where they know none.
+        .map {
+            it.copy(suppliedNumber = it.chapterNumber.takeIf { number -> number.isFinite() && number > 0.0 } ?: -1.0)
+        }
         .let { chapters ->
             recognizeChapterNumbers(manga.title, chapters, { it.name }, { it.chapterNumber }) { chapter, number ->
-                chapter.copy(chapterNumber = number)
+                // The source's own is a widened float, and the recognized one is rounded
+                val supplied = chapter.suppliedNumber?.let { if (sameSourceNumber(it, number)) number else it }
+                chapter.copy(chapterNumber = number, suppliedNumber = supplied)
             }
         }
 

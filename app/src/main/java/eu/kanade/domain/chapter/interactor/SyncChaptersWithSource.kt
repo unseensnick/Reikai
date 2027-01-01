@@ -138,6 +138,14 @@ class SyncChaptersWithSource(
                 // Its number is read from the label that lost a part of it
                 remote?.keepLabel(it.url) == true
         }
+        // Learned apart from the changes below, or the first refresh after an update would mark every series as updated
+        val supplied = buildMap {
+            for (chapter in sourceChapters) {
+                val number = chapter.suppliedNumber ?: continue
+                if (remote?.holds(chapter.url) == true) continue
+                if (dbChaptersByUrl[chapter.url]?.suppliedNumber != number) put(chapter.url, number)
+            }
+        }
         // RK <--
 
         val newChapters = mutableListOf<Chapter>()
@@ -216,6 +224,7 @@ class SyncChaptersWithSource(
             remote?.changed != true
         ) {
             chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, corrections)
+            chapterRepository.keepSuppliedNumbers(manga.id, supplied)
             // RK <--
             // RK: the re-predict rule is ReleaseInterval's, which the novel sync calls too
             if (ReleaseInterval.needsPrediction(manualFetch, manga.fetchInterval, manga.nextUpdate, fetchWindow)) {
@@ -319,6 +328,7 @@ class SyncChaptersWithSource(
             result
         }
         val added = revived.result
+        chapterRepository.keepSuppliedNumbers(manga.id, supplied)
         changedOrDuplicateReadUrls += revived.urls
         // RK <--
 

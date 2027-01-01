@@ -68,10 +68,10 @@ class NovelChapterRowWriteTest {
     }
 
     @Test
-    fun `a chapter written without a raw number, as a restore writes one, starts from its stored number`() = runTest {
+    fun `a chapter written without a raw number, as an older backup restores one, keeps it unknown`() = runTest {
         val id = repository.insert(blank.copy(chapterNumber = 7.0, rawChapterNumber = null))!!
 
-        repository.getById(id)?.rawChapterNumber shouldBe 7.0
+        repository.getById(id)?.rawChapterNumber shouldBe null
     }
 
     @Test

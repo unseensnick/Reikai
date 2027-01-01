@@ -19,10 +19,8 @@ CREATE TABLE novel_tracks(
     status INTEGER NOT NULL,
     score REAL NOT NULL,
     remote_url TEXT NOT NULL,
-    start_date INTEGER AS Instant,
-    finish_date INTEGER AS Instant,
     private INTEGER AS Boolean NOT NULL DEFAULT 0,
-    -- The dates above as a day or an exact time; nothing reads or writes the old pair any more
+    -- A day or an exact time, beside where the older columns were (96.sqm, 99.sqm)
     started_on TEXT AS TrackDate,
     finished_on TEXT AS TrackDate,
     UNIQUE (novel_id, sync_id) ON CONFLICT REPLACE,

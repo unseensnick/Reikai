@@ -37,6 +37,9 @@ CREATE TABLE chapter(
     remote_thumbnail TEXT AS ChapterThumbnail,
     remote_stats TEXT AS ChapterStats NOT NULL DEFAULT '{}',
     remote_has_music INTEGER AS Boolean NOT NULL DEFAULT 0,
+-- RK: the number the source itself gave, -1 for none, NULL until a refresh tells it (98.sqm). remote_chapter_number can be
+-- one guessed from the chapters around it.
+    remote_supplied_number REAL,
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
 );
@@ -58,7 +61,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -72,7 +75,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -91,7 +94,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, CASE WHEN C.unavailable_at IS NULL THEN O.number ELSE F.source_number END AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -113,7 +116,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number
 FROM chapter C
 WHERE C.manga_id IN :mangaIds
 ORDER BY C.manga_id, C.remote_url;
@@ -144,7 +147,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -160,7 +163,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -176,7 +179,7 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
+    C.remote_content_access, C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.remote_supplied_number,
     F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -267,3 +270,12 @@ WHERE id = :id;
 setLanguage:
 INSERT INTO manga_release_facts(chapter_id, language) VALUES (:id, :language)
 ON CONFLICT(chapter_id) DO UPDATE SET language = excluded.language;
+
+-- RK: kept apart from updateRemote, since learning it is no change to the chapter
+keepSuppliedNumber:
+UPDATE chapter SET remote_supplied_number = :number
+WHERE manga_id = :mangaId AND remote_url = :url AND unavailable_at IS NULL
+AND remote_supplied_number IS NOT :number;
+
+restoreSuppliedNumber:
+UPDATE chapter SET remote_supplied_number = :number WHERE id = :id AND remote_supplied_number IS NULL;

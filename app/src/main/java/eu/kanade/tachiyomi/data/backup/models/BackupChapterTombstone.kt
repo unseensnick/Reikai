@@ -32,6 +32,7 @@ class BackupChapterTombstone(
     @ProtoNumber(13) var coverage: ReleaseDecision? = null,
     @ProtoNumber(14) var flags: List<ReleaseDecision> = emptyList(),
     @ProtoNumber(15) var releaseKey: String? = null,
+    @ProtoNumber(16) var edits: List<ReleaseDecision> = emptyList(),
 ) {
     // From a file, so the progress is held to the type's own range, as a backed-up live chapter's is.
     fun toChapterTombstone(maxProgress: Long) = ChapterTombstone(
@@ -53,7 +54,18 @@ class BackupChapterTombstone(
                 !it.cleared && it.origin.isNotBlank() && it.revision > 0 && it.value == (if (state) "1" else "0")
             }
         },
+        edits = listOf("number", "copy").mapNotNull { field ->
+            edits.singleOrNull {
+                it.field == field
+            }?.takeIf { it.origin.isNotBlank() && it.revision > 0 && it.isEdit() }
+        },
     )
+}
+
+private fun ReleaseDecision.isEdit() = when {
+    cleared -> value == null
+    field == "number" -> value?.toDoubleOrNull()?.isFinite() == true
+    else -> value == null || value?.toLongOrNull() != null
 }
 
 @Serializable
@@ -78,4 +90,5 @@ fun ChapterTombstone.toBackup(withHistory: Boolean) = BackupChapterTombstone(
     coverage = coverage,
     flags = flags,
     releaseKey = releaseKey,
+    edits = edits,
 )

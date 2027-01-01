@@ -52,6 +52,7 @@ class ChapterTombstoneRepositoryImpl(
         } else {
             queries.mangaFlagsOfOwners(ownerIds, ::flag)
         }.awaitAsList().groupBy({ it.first }, { it.second })
+        val changed = database.tombstoneEdits(type, ownerIds)
         val rows = if (type == StoredType.NOVELS) {
             queries.novelOfOwners(ownerIds) {
                     owner,
@@ -102,7 +103,8 @@ class ChapterTombstoneRepositoryImpl(
                 )
             }
         }.awaitAsList()
-        return rows.groupBy({ it.first }) { (owner, saved) ->
+        return rows.groupBy({ it.first }) { (owner, row) ->
+            val saved = changed[owner to row.url]?.let { row.copy(edits = it) } ?: row
             val edits = flags[owner to saved.url].orEmpty()
             val reading = edits.firstOrNull { it.first.field == "read" }
             val bookmark = edits.firstOrNull { it.first.field == "bookmark" }
@@ -145,6 +147,7 @@ class ChapterTombstoneRepositoryImpl(
                 queries.captureNovelSessions(removedIds)
                 queries.captureNovelCoverage(removedIds)
                 queries.captureNovelFlags(removedIds)
+                queries.captureNovelEdits(removedIds)
             } else {
                 queries.captureManga(now, removedIds)
                 queries.captureMangaKey(removedIds)
@@ -152,6 +155,7 @@ class ChapterTombstoneRepositoryImpl(
                 queries.captureMangaSessions(removedIds)
                 queries.captureMangaCoverage(removedIds)
                 queries.captureMangaFlags(removedIds)
+                queries.captureMangaEdits(removedIds)
             }
         }
         val result = write()
@@ -167,12 +171,14 @@ class ChapterTombstoneRepositoryImpl(
             queries.moveNovelSessions(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveNovelCoverage(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveNovelFlags(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveNovelEdits(toOwner, toUrl, fromOwner, fromUrl)
         } else {
             queries.moveManga(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveMangaKey(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveMangaSessions(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveMangaCoverage(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveMangaFlags(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveMangaEdits(toOwner, toUrl, fromOwner, fromUrl)
         }
         consume(type, fromOwner, fromUrl)
     }
@@ -231,6 +237,9 @@ class ChapterTombstoneRepositoryImpl(
             flags.forEach {
                 queries.foldNovelFlag(ownerId, url, it.field, checkNotNull(it.value), it.origin, it.revision, progress)
             }
+            edits.forEach {
+                queries.foldNovelEdit(ownerId, url, it.field, it.cleared.toLong(), it.value, it.origin, it.revision)
+            }
         } else {
             queries.foldManga(
                 ownerId, url, read.toLong(), bookmark.toLong(), progress, length ?: 0L, fetch, readAt,
@@ -241,6 +250,9 @@ class ChapterTombstoneRepositoryImpl(
             coverage?.let { queries.foldMangaCoverage(ownerId, url, it.value, it.origin, it.revision) }
             flags.forEach {
                 queries.foldMangaFlag(ownerId, url, it.field, checkNotNull(it.value), it.origin, it.revision, progress)
+            }
+            edits.forEach {
+                queries.foldMangaEdit(ownerId, url, it.field, it.cleared.toLong(), it.value, it.origin, it.revision)
             }
         }
     }
@@ -258,6 +270,7 @@ class ChapterTombstoneRepositoryImpl(
             queries.applyNovelWords(url, ownerId, tombstoneUrl)
             queries.applyNovelSessions(url, ownerId, tombstoneUrl)
             queries.applyNovelCoverage(url, ownerId, tombstoneUrl)
+            queries.applyNovelEdits(url, ownerId, tombstoneUrl)
             database.release_referenceQueries.resumeNovelImports(ownerId, tombstoneUrl)
         } else {
             queries.applyMangaKey(url, ownerId, tombstoneUrl)
@@ -266,6 +279,7 @@ class ChapterTombstoneRepositoryImpl(
             queries.applyMangaHistory(url, ownerId, tombstoneUrl)
             queries.applyMangaSessions(url, ownerId, tombstoneUrl)
             queries.applyMangaCoverage(url, ownerId, tombstoneUrl)
+            queries.applyMangaEdits(url, ownerId, tombstoneUrl)
             database.release_referenceQueries.resumeMangaImports(ownerId, tombstoneUrl)
         }
         if (pause) database.release_referenceQueries.endRestore()
@@ -281,4 +295,24 @@ class ChapterTombstoneRepositoryImpl(
             queries.consumeManga(ownerId, url)
         }
     }
+}
+
+/** When each removed file's number correction and copy mark was last set or cleared, by owner and address. */
+internal suspend fun Database.tombstoneEdits(
+    type: StoredType,
+    owners: List<Long>,
+): Map<Pair<Long, String>, List<ReleaseDecision>> {
+    fun edit(
+        owner: Long,
+        url: String,
+        field: String,
+        cleared: Long,
+        value: String?,
+        origin: String,
+        revision: Long,
+    ) = (owner to url) to ReleaseDecision(field, cleared != 0L, value, origin, revision)
+    return when (type) {
+        StoredType.NOVELS -> chapter_tombstoneQueries.novelEditsOfOwners(owners, ::edit)
+        StoredType.MANGA -> chapter_tombstoneQueries.mangaEditsOfOwners(owners, ::edit)
+    }.awaitAsList().groupBy({ it.first }, { it.second })
 }

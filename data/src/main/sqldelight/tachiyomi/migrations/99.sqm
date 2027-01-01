@@ -1,0 +1,17 @@
+-- 96.sqm copied these into started_on and finished_on, and nothing has read or written them since
+ALTER TABLE manga_track DROP COLUMN start_date;
+ALTER TABLE manga_track DROP COLUMN finish_date;
+ALTER TABLE novel_tracks DROP COLUMN start_date;
+ALTER TABLE novel_tracks DROP COLUMN finish_date;
+
+-- As 47.sqm: a DROP COLUMN makes SQLite rewrite the double-quoted strings of every trigger, which would leave this one
+-- differing from a fresh install's. Recreated verbatim from data/category.sq.
+DROP TRIGGER IF EXISTS system_category_delete_trigger;
+
+CREATE TRIGGER IF NOT EXISTS system_category_delete_trigger BEFORE DELETE
+ON category
+BEGIN SELECT CASE
+    WHEN old.id <= 0 THEN
+        RAISE(ABORT, "System category can't be deleted")
+    END;
+END;

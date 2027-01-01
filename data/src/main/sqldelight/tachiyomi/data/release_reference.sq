@@ -238,7 +238,8 @@ WHERE C.manga_id IN :owners AND R.chapter_id IS NULL;
 mangaReleases:
 SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.unavailable_at, C.user_read, C.user_bookmark, C.user_last_page_read, C.remote_chapter_number,
        R.release_key, F.volume, F.exact_number, F.language, F.source_number,
-       O.number, O.source_number AS original, M.url AS marked, M.copy_group, C.remote_scanlators, C.remote_scanlator
+       O.number, O.source_number AS original, M.url AS marked, M.copy_group, C.remote_scanlators, C.remote_scanlator,
+       C.remote_supplied_number
 FROM chapter C
 LEFT JOIN manga_release_reference R ON R.chapter_id = C.id
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -322,7 +323,8 @@ WHERE C.novel_id IN :owners AND R.chapter_id IS NULL;
 novelReleases:
 SELECT C.novel_id, C._id, C.url, C.name, C.unavailable_at, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
        R.release_key, F.volume, F.exact_number, F.language, F.source_number,
-       O.number, O.source_number AS original, M.url AS marked, M.copy_group, C.scanlators, C.scanlator
+       O.number, O.source_number AS original, M.url AS marked, M.copy_group, C.scanlators, C.scanlator,
+       C.raw_chapter_number
 FROM novel_chapters C
 LEFT JOIN novel_release_reference R ON R.chapter_id = C._id
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id

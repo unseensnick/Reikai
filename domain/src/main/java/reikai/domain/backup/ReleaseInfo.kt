@@ -19,6 +19,8 @@ data class ReleaseInfo(
     @ProtoNumber(9) val sourceNumber: Double? = null,
     @ProtoNumber(10) val copyMark: Long? = null,
     @ProtoNumber(11) val fileAddress: String? = null,
+    /** The number the source itself gave, -1 for none. Null when unknown: the chapter's own may be a guess. */
+    @ProtoNumber(12) val rawNumber: Double? = null,
 )
 
 @Serializable

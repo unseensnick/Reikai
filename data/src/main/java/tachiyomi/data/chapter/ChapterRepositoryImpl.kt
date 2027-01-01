@@ -58,6 +58,15 @@ class ChapterRepositoryImpl(
         partialUpdate(*chapterUpdates.toTypedArray())
     }
 
+    // RK -->
+    override suspend fun keepSuppliedNumbers(mangaId: Long, numbers: Map<String, Double>) {
+        if (numbers.isEmpty()) return
+        database.transaction {
+            numbers.forEach { (url, number) -> database.chapterQueries.keepSuppliedNumber(number, mangaId, url) }
+        }
+    }
+    // RK <--
+
     override suspend fun updateFromRemote(
         removedIds: List<Long>,
         added: List<Chapter>,
@@ -247,6 +256,7 @@ class ChapterRepositoryImpl(
         thumbnail: ChapterThumbnail?,
         stats: ChapterStats,
         hasMusic: Boolean,
+        suppliedNumber: Double?,
         exactNumber: String? = null,
         volume: String? = null,
         language: String? = null,
@@ -272,5 +282,6 @@ class ChapterRepositoryImpl(
         pageCount = pageCount, // RK: page count column
         match = mapChapterMatch(exactNumber, volume, language, coverage, readDecision, correction), // RK
         details = mapChapterDetails(contentAccess, unlockAt, note, thumbnail, stats, hasMusic), // RK
+        suppliedNumber = suppliedNumber, // RK
     )
 }

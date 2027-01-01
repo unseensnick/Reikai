@@ -193,14 +193,18 @@ class NovelRestorer(
                 titleUrl = restored.url,
                 insertRetained = { index, at -> releases.retainNovel(decoded[index], at) },
             ) { selection ->
-                val numbers = selection.returningNumbers(StoredType.NOVELS, novelId, chapterNumberOverrides)
+                val numbers = selection.returningNumbers(
+                    StoredType.NOVELS,
+                    novelId,
+                    inputs,
+                    chapterNumberOverrides,
+                )
                 val active = selection.active.map { (index, url) ->
                     val chapter = decoded[index]
                     chapter.copy(
                         url = url,
                         chapterNumber = numbers[index] ?: chapter.chapterNumber,
-                        rawChapterNumber = inputs[index].info.sourceNumber?.takeIf { it.isFinite() }
-                            ?: chapter.rawChapterNumber,
+                        rawChapterNumber = inputs[index].info.rawNumber?.takeIf { it.isFinite() },
                     )
                 }
                 val restoredChapters = restoreChapters(novelId, active)

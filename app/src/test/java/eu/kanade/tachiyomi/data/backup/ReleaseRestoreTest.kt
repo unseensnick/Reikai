@@ -318,7 +318,7 @@ class ReleaseRestoreTest {
             info.key shouldBe key
             number(id) shouldBe 1.5
             if (type == StoredType.NOVELS) {
-                NovelChapterRepositoryImpl(device.database).getById(id)?.rawChapterNumber shouldBe 1.5
+                NovelChapterRepositoryImpl(device.database).getById(id)?.rawChapterNumber shouldBe null
             }
             info.sourceNumber shouldBe null
             info.copyMark shouldBe null
@@ -1602,6 +1602,134 @@ class ReleaseRestoreTest {
             saved.decisions.toSet() shouldBe fresh.decisions.toSet()
         }
 
+    /** The file of a chapter whose correction and mark were cleared goes and returns, then an older backup still has both. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an older backup cannot bring back an edit cleared before its file went and returned`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            val older = Row(edited(true, 1).copy(key = RETURNING), true)
+            val cleared = edited(false, 3).copy(key = RETURNING)
+            restore(listOf(older), local = true)
+            restore(listOf(Row(cleared)), local = true)
+
+            for (input in listOf(older, older.copy(info = older.info?.copy(key = "")))) {
+                val _ = removeLocal(export().keys.single())
+                repeat(2) {
+                    restore(listOf(input), local = true)
+                    val (id, info) = export().entries.single()
+                    number(id) shouldBe 1.5
+                    info.sourceNumber shouldBe null
+                    info.copyMark shouldBe null
+                    info.decisions.toSet() shouldBe cleared.decisions.toSet()
+                }
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a newer backup's correction is taken after the file went and returned`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            restore(listOf(Row(edited(true, 2).copy(key = RETURNING), true)), local = true)
+            val _ = removeLocal(export().keys.single())
+            val newer = edited(true, 3).let { info ->
+                info.copy(
+                    key = RETURNING,
+                    decisions = info.decisions.map { if (it.field == "number") it.copy(value = "7.0") else it },
+                )
+            }
+
+            conflicts = 0
+            restore(listOf(Row(newer, true, number = 7.0)), local = true)
+
+            number(export().keys.single()) shouldBe 7.0
+            conflicts shouldBe 0
+        }
+
+    /** As above from another phone, whose edits are only told apart by having been taken here before. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `another phone's newer correction is taken after the file went and returned`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            fun remote(set: Boolean, revision: Long) = edited(set, revision).let { info ->
+                info.copy(
+                    key = "r:fedcba9876543210fedcba9876543210",
+                    decisions = info.decisions.filter { it.field == "number" || it.field == "copy" },
+                )
+            }
+            restore(listOf(Row(current.copy(key = RETURNING))), local = true)
+            restore(listOf(Row(remote(false, 3))), local = true)
+            val _ = removeLocal(export().keys.single())
+
+            conflicts = 0
+            restore(listOf(Row(remote(true, 4))), local = true)
+
+            number(export().keys.single()) shouldBe 5.0
+            conflicts shouldBe 0
+        }
+
+    /** The removed file is in this backup too, so a fresh device knows the edit was cleared when the file comes. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a backup of a removed file carries when its edits were cleared`(type: StoredType) = checkRestore(type) {
+        val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+        val other = Row(ReleaseInfo("r:fedcba9876543210fedcba9876543210"), url = "d", name = "Other", number = 2.0)
+        restore(listOf(Row(edited(false, 3).copy(key = RETURNING)), other), local = true)
+        val _ = removeLocal(export().entries.single { it.value.key == RETURNING }.key)
+        val backup = backupChapters()
+        MangaRestoreHarness.create().use { fresh ->
+            with(Device(type, fresh, scope)) {
+                restore(backup)
+                // A backup from before chapters had keys: one with a key waits for the file's label
+                restore(listOf(Row(edited(true, 1).copy(key = ""), true)))
+                val (id, info) = export().entries.single { it.value.key == RETURNING }
+                number(id) shouldBe 1.5
+                info.sourceNumber shouldBe null
+            }
+        }
+    }
+
+    /** The backup has no value for a removed file's correction, so its edit alone may not claim there is one. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a removed file's correction is not claimed where its number did not come along`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            val other = Row(ReleaseInfo("r:fedcba9876543210fedcba9876543210"), url = "d", name = "Other", number = 2.0)
+            restore(listOf(Row(edited(true, 3).copy(key = RETURNING), true), other), local = true)
+            val _ = removeLocal(export().entries.single { it.value.key == RETURNING }.key)
+            val backup = backupChapters()
+            MangaRestoreHarness.create().use { fresh ->
+                with(Device(type, fresh, scope)) {
+                    restore(backup)
+                    restore(listOf(Row(current.copy(key = ""))))
+                    val (id, info) = export().entries.single { it.value.key == RETURNING }
+                    number(id) shouldBe 1.5
+                    info.decisions.map { it.field }.toSet() shouldBe setOf("read", "bookmark")
+                }
+            }
+        }
+
+    /** What the source itself gave travels apart from the shown number, which can be guessed from its neighbours. */
+    @ParameterizedTest
+    @CsvSource("MANGA,,", "NOVELS,,", "MANGA,-1,-1", "NOVELS,-1,-1", "MANGA,1.5,1.5", "NOVELS,1.5,1.5")
+    fun `a restored number counts as the source's only when the backup says so`(
+        type: StoredType,
+        saved: Double?,
+        expected: Double?,
+    ) = checkRestore(type) {
+        restore(listOf(Row(ReleaseInfo(RETURNING, rawNumber = saved))))
+
+        val (id, info) = export().entries.single()
+        number(id) shouldBe 1.5
+        info.rawNumber shouldBe expected
+        // One the device knows is not replaced by another device's
+        restore(listOf(Row(ReleaseInfo(RETURNING, rawNumber = 9.0))))
+        export().values.single().rawNumber shouldBe (expected ?: 9.0)
+    }
+
     private fun keyedRows() = List(1_003) { index ->
         Row(ReleaseInfo("r:" + index.toString(16).padStart(32, '0')), url = "chapter/$index")
     }
@@ -1819,5 +1947,9 @@ class ReleaseRestoreTest {
                 else -> error("Unexpected backup type")
             }
         }
+    }
+
+    private companion object {
+        const val RETURNING = "r:0123456789abcdef0123456789abcdef"
     }
 }

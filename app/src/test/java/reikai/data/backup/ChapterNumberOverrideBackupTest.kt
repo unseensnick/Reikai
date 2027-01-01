@@ -112,9 +112,9 @@ class ChapterNumberOverrideBackupTest {
     }
 
     @Test
-    fun `a corrected novel chapter restores with the source's number for recognition to start from`() = runTest {
-        // A later page sync reads a stored row's raw number as the plugin's; the corrected one would
-        // pass for the source's number moving. Manga stores no raw number, so this is novels only.
+    fun `a corrected novel chapter never takes the corrected number as the source's`() = runTest {
+        // A later page sync reads a stored row's raw number as the plugin's, so an older backup, which cannot say what
+        // that was, leaves it unknown. Recognition then starts from the number the correction replaced.
         driver.execute(null, Type.NOVEL.statements.first(), 0).await()
 
         Type.NOVEL.restore(database)
@@ -124,7 +124,9 @@ class ChapterNumberOverrideBackupTest {
             "SELECT raw_chapter_number FROM novel_chapters WHERE url = '/c5'",
             { cursor -> QueryResult.Value(cursor.next().value.let { cursor.getDouble(0) }) },
             0,
-        ).await() shouldBe 5.0
+        ).await() shouldBe null
+        ChapterNumberOverrideRepositoryImpl(database).getByOwner(StoredType.NOVELS, 1L)
+            .getValue("/c5").sourceNumber shouldBe 5.0
     }
 
     /** The fields an app that predates the source number reads, so it skips the new one. */

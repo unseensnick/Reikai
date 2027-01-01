@@ -128,8 +128,6 @@ object DatabaseBindings {
                 // RK <--
             ),
             manga_trackAdapter = Manga_track.Adapter(
-                start_dateAdapter = InstantColumnAdapter,
-                finish_dateAdapter = InstantColumnAdapter,
                 started_onAdapter = TrackDateColumnAdapter,
                 finished_onAdapter = TrackDateColumnAdapter,
             ),
@@ -162,8 +160,6 @@ object DatabaseBindings {
                 last_readAdapter = InstantColumnAdapter,
             ),
             novel_tracksAdapter = Novel_tracks.Adapter(
-                start_dateAdapter = InstantColumnAdapter,
-                finish_dateAdapter = InstantColumnAdapter,
                 started_onAdapter = TrackDateColumnAdapter,
                 finished_onAdapter = TrackDateColumnAdapter,
             ),

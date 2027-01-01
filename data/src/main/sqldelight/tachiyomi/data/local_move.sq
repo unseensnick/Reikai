@@ -41,6 +41,9 @@ WHERE chapter_id = :arriving AND EXISTS (
     SELECT 1 FROM manga_chapter_tombstone_key WHERE manga_id = :toOwner AND url = :toUrl
     UNION ALL SELECT 1 FROM manga_chapter_tombstone_flag WHERE manga_id = :toOwner AND url = :toUrl
     UNION ALL SELECT 1 FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM manga_chapter_tombstone_edit WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM manga_chapter_number_override WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM manga_chapter_copy_mark WHERE manga_id = :toOwner AND url = :toUrl
 );
 
 yieldMangaDecisions:
@@ -48,6 +51,10 @@ DELETE FROM manga_release_decision
 WHERE chapter_id = :arriving AND field IN (
     SELECT field FROM manga_chapter_tombstone_flag WHERE manga_id = :toOwner AND url = :toUrl
     UNION ALL SELECT 'coverage' FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl
+    -- The owner's own number and mark at the address win over what arrives, so the arriving edit is not theirs
+    UNION ALL SELECT field FROM manga_chapter_tombstone_edit WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 'number' FROM manga_chapter_number_override WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 'copy' FROM manga_chapter_copy_mark WHERE manga_id = :toOwner AND url = :toUrl
 );
 
 adoptMangaMoveKey:
@@ -77,6 +84,9 @@ WHERE chapter_id = :arriving AND EXISTS (
     SELECT 1 FROM novel_chapter_tombstone_key WHERE novel_id = :toOwner AND url = :toUrl
     UNION ALL SELECT 1 FROM novel_chapter_tombstone_flag WHERE novel_id = :toOwner AND url = :toUrl
     UNION ALL SELECT 1 FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM novel_chapter_tombstone_edit WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM novel_chapter_number_override WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM novel_chapter_copy_mark WHERE novel_id = :toOwner AND url = :toUrl
 );
 
 yieldNovelDecisions:
@@ -84,6 +94,10 @@ DELETE FROM novel_release_decision
 WHERE chapter_id = :arriving AND field IN (
     SELECT field FROM novel_chapter_tombstone_flag WHERE novel_id = :toOwner AND url = :toUrl
     UNION ALL SELECT 'coverage' FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl
+    -- The owner's own number and mark at the address win over what arrives, so the arriving edit is not theirs
+    UNION ALL SELECT field FROM novel_chapter_tombstone_edit WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 'number' FROM novel_chapter_number_override WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 'copy' FROM novel_chapter_copy_mark WHERE novel_id = :toOwner AND url = :toUrl
 );
 
 adoptNovelMoveKey:

@@ -47,7 +47,8 @@ class InstantDatesMigrationTest {
     @ParameterizedTest
     @MethodSource("unknownDates")
     fun `a date stored as 0 reads as unknown`(query: String) = runTest {
-        migrate()
+        // Up to 99.sqm, which drops the tracker's old dates
+        migrate(to = 99L)
 
         nullableLongs(query) shouldBe listOf(null)
     }

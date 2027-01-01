@@ -614,6 +614,10 @@ class ReleaseLedger(private val db: Database) {
         if (shadow != null) {
             check(shadow.owner == row.owner && shadow.url == row.url && shadow.since != null)
         }
+        when (type) {
+            StoredType.MANGA -> queries.forgetMangaSuppliedNumber(row.id, row.owner)
+            StoredType.NOVELS -> queries.forgetNovelRawNumber(row.id, row.owner)
+        }
         if (state.number != null && !keepTitle) relabel(type, row, state)
         if (occupied && row.url != record.old_address) {
             val _ = labels.followLabel(record.old_address, row.id, type == StoredType.MANGA)

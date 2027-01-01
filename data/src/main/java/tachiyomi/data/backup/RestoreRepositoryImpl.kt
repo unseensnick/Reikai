@@ -120,7 +120,12 @@ class RestoreRepositoryImpl(
                 }
             },
         ) { selection ->
-            val numbers = selection.returningNumbers(StoredType.MANGA, manga.id, chapterNumberOverrides)
+            val numbers = selection.returningNumbers(
+                StoredType.MANGA,
+                manga.id,
+                entry.releases,
+                chapterNumberOverrides,
+            )
             val active = selection.active.map { (index, url) ->
                 val chapter = entry.chapters[index]
                 chapter.copy(url = url, chapterNumber = numbers[index] ?: chapter.chapterNumber)

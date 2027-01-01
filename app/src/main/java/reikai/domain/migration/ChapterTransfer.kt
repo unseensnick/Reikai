@@ -39,7 +39,9 @@ internal class MigrationChapter(
 }
 
 internal fun Chapter.forMigration(language: ChapterLanguage) =
-    MigrationChapter(id, url, name, chapterNumber, match, read, bookmark, dateFetch, scanlators, language.code)
+    MigrationChapter(
+        id, url, name, chapterNumber, match, read, bookmark, dateFetch, scanlators, language.code, suppliedNumber,
+    )
 
 internal fun NovelChapter.forMigration(language: ChapterLanguage) =
     MigrationChapter(

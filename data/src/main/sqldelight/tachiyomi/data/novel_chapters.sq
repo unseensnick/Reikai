@@ -13,7 +13,7 @@ import kotlin.time.Instant;
 --    sources whose chapter lists span multiple endpoints; empty when the source doesn't expose it.
 -- `scanlator` is the translation group the source names, as on manga's table (53.sqm).
 -- `raw_chapter_number` is what number recognition starts from: the plugin's own number, -1 for none.
--- A row stored before it was recorded holds its stored number until its page syncs again (63.sqm).
+-- NULL means unknown until its page syncs again (98.sqm), when recognition starts from the stored number.
 CREATE TABLE novel_chapters(
     _id INTEGER NOT NULL PRIMARY KEY,
     novel_id INTEGER NOT NULL,
@@ -231,3 +231,11 @@ WHERE _id = :id;
 setLanguage:
 INSERT INTO novel_release_facts(chapter_id, language) VALUES (:id, :language)
 ON CONFLICT(chapter_id) DO UPDATE SET language = excluded.language;
+
+-- As manga's keepSuppliedNumber: only where none is known, which is no change to the chapter
+keepRawNumber:
+UPDATE novel_chapters SET raw_chapter_number = :number
+WHERE novel_id = :novelId AND url = :url AND unavailable_at IS NULL AND raw_chapter_number IS NULL;
+
+restoreRawNumber:
+UPDATE novel_chapters SET raw_chapter_number = :number WHERE _id = :id AND raw_chapter_number IS NULL;

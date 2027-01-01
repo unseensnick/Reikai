@@ -149,6 +149,13 @@ class NovelChapterRepositoryImpl(
         false
     }
 
+    override suspend fun keepRawNumbers(novelId: Long, numbers: Map<String, Double>) {
+        if (numbers.isEmpty()) return
+        database.transaction {
+            numbers.forEach { (url, number) -> database.novel_chaptersQueries.keepRawNumber(number, novelId, url) }
+        }
+    }
+
     override suspend fun updateFromRemote(
         removedIds: List<Long>,
         added: List<NovelChapter>,
@@ -242,8 +249,7 @@ class NovelChapterRepositoryImpl(
             page = chapter.page,
             scanlator = chapter.scanlator,
             scanlators = chapter.scanlators,
-            // A row written without one (a restore) starts from its stored number, as 63.sqm backfilled.
-            rawChapterNumber = chapter.rawChapterNumber ?: chapter.chapterNumber,
+            rawChapterNumber = chapter.rawChapterNumber,
         )
         val id = database.novel_chaptersQueries.selectLastInsertedRowId().awaitAsOne()
         if (chapter.details != ChapterDetails.NONE || chapter.match.language != null) storeDetails(id, chapter)

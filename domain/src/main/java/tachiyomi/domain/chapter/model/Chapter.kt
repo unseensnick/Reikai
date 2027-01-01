@@ -27,6 +27,9 @@ data class Chapter(
     val scanlators: List<String> = chapterGroups(emptyList(), scanlator), // RK: retain the download label separately
     val match: ChapterMatch = ChapterMatch.Empty, // RK: exact evidence is separate from the sort number
     val details: ChapterDetails = ChapterDetails.NONE, // RK
+    // RK: the number the source itself gave, -1 for none and null until a refresh tells it. [chapterNumber] can be one
+    // guessed from the chapters around it.
+    val suppliedNumber: Double? = null,
 ) {
     val isRecognizedNumber: Boolean
         get() = isRecognizedChapterNumber(chapterNumber) // RK: the one rule novels read too

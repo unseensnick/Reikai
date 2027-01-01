@@ -118,10 +118,20 @@ private class CheckedUpgrade(
         val baseline = maxOf(oldVersion, 90L)
         if (baseline > oldVersion) Database.Schema.migrate(driver, oldVersion, baseline).await()
         // Migration 93 invalidates only the disposable mappings. Still compare every release and user edit.
-        val expected = if (93L in baseline..<newVersion) {
+        val unmapped = if (93L in baseline..<newVersion) {
             preserved - "merged_chapter_unit" - "merged_novel_chapter_unit"
         } else {
             preserved
+        }
+        // Migration 98 forgets a novel chapter's source number where it may be a guess, and only there.
+        val forgetsNumbers = 98L in baseline..<newVersion
+        val expected = if (forgetsNumbers) {
+            val fields = preserved.getValue("novel_chapters").replace(", raw_chapter_number", "")
+            val sql = "CREATE TEMP TABLE before_numbers AS SELECT _id, raw_chapter_number FROM novel_chapters"
+            val _ = driver.execute(null, sql, 0).await()
+            unmapped + ("novel_chapters" to fields)
+        } else {
+            unmapped
         }
         checkReleaseState(driver, expected, "before") {
             // The group conversion can rewrite labels. Once converted, the rebuild must keep
@@ -130,6 +140,15 @@ private class CheckedUpgrade(
             checkReleaseState(driver, credits, "credited") {
                 Database.Schema.migrate(driver, maxOf(baseline, 93L), newVersion, *callbacks).await()
             }
+        }
+        if (forgetsNumbers) {
+            driver.requireEmpty(
+                "SELECT 1 FROM novel_chapters c LEFT JOIN before_numbers b ON b._id = c._id " +
+                    "WHERE c.raw_chapter_number IS NOT b.raw_chapter_number AND " +
+                    "(c.raw_chapter_number IS NOT NULL OR (b.raw_chapter_number IS NOT c.chapter_number AND " +
+                    "NOT EXISTS (SELECT 1 FROM novel_chapter_number_override o WHERE o.novel_id = c.novel_id " +
+                    "AND o.url = c.url AND o.source_number = b.raw_chapter_number))) LIMIT 1",
+            )
         }
         if (oldVersion <= 93L) {
             driver.requireEmpty("SELECT 1 FROM chapter WHERE unavailable_at IS NOT NULL LIMIT 1")

@@ -48,6 +48,9 @@ interface NovelChapterRepository {
 
     /** Novels owning a chapter whose name contains [name], for the library's `chapter:` search term. */
     suspend fun getNovelIdsWithChapterNameLike(name: String): Set<Long>
+
+    /** Stores the source's own [numbers] by address where none is known, as manga's `keepSuppliedNumbers` does. */
+    suspend fun keepRawNumbers(novelId: Long, numbers: Map<String, Double>)
     suspend fun getById(id: Long): NovelChapter?
     suspend fun getByUrlAndNovelId(url: String, novelId: Long): NovelChapter?
     suspend fun insert(chapter: NovelChapter): Long?

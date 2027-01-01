@@ -1,5 +1,6 @@
 package reikai.domain.chapter
 
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
@@ -2737,6 +2738,65 @@ class ChapterSyncConformanceTest {
         h.review.moves().first().size shouldBe 2
     }
 
+    /** After the update that adds it every row is without one, and learning them all is no news about the series. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a refresh learns the source's own numbers without calling the series changed`(type: Type) = runTest {
+        type.seed(driver)
+        val list = listOf(Listed("/c3", 3.0), Listed("/c2", -1.0, name = "Interlude"), Listed("/c1", 1.0))
+            .map { it.copy(date = 1_000) }.toTypedArray()
+        val (table, number, url) = when (type) {
+            Type.MANGA -> Triple("chapter", "remote_supplied_number", "remote_url")
+            Type.NOVEL -> Triple("novel_chapters", "raw_chapter_number", "url")
+        }
+        suspend fun numbers() = driver.executeQuery(
+            null,
+            "SELECT $number FROM $table ORDER BY $url",
+            { cursor -> QueryResult.Value(buildList { while (cursor.next().value) add(cursor.getDouble(0)) }) },
+            0,
+        ).await()
+        val _ = type.sync(database, *list)
+        numbers() shouldBe listOf(1.0, -1.0, 3.0)
+        type.sync(database, *list).changed shouldBe false
+        driver.execute(null, "UPDATE $table SET $number = NULL", 0).await()
+
+        val relearned = type.sync(
+            database,
+            *list,
+            recovery = { error("No chapter changed") },
+            recoveryPreferences = recoverySettings,
+        )
+
+        relearned.changed shouldBe false
+
+        numbers() shouldBe listOf(1.0, -1.0, 3.0)
+    }
+
+    /** The next link's source numbered it as this one was guessed, which an undo must not leave as this one's proof. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an undone link takes the number its source gave along`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val _ = h.sync(old)
+        val _ = h.sync(old.copy(url = "/new/ch5"))
+        val move = h.review.moves().first().single()
+
+        h.review.undo(move)
+
+        val number = when (type) {
+            Type.MANGA -> "SELECT remote_supplied_number FROM chapter WHERE remote_url = '${old.url}'"
+            Type.NOVEL -> "SELECT raw_chapter_number FROM novel_chapters WHERE url = '${old.url}'"
+        }
+        driver.executeQuery(
+            null,
+            number,
+            { cursor -> QueryResult.Value(buildList { while (cursor.next().value) add(cursor.getDouble(0)) }) },
+            0,
+        ).await() shouldBe listOf(null)
+    }
+
     private inner class RecoveryHarness(private val type: Type, bulk: Boolean = false) {
         private val format = type.contentType
         suspend fun applyWithOneScan(batch: ReviewBatch): Int {
@@ -2917,10 +2977,20 @@ class ChapterSyncConformanceTest {
         val memo: JsonObject = JsonObject(emptyMap()),
         val language: String? = null,
         val details: ChapterDetails = ChapterDetails.NONE,
+        /** Manga only, whose sync takes a chapter without one as changed on every refresh. */
+        val date: Long = 0,
     )
 
     /** What a sync reports: whether it found a release, and the urls of the chapters it calls new. */
-    data class Synced(val foundRelease: Boolean, val newUrls: List<String>)
+    data class Synced(val foundRelease: Boolean, val newUrls: List<String>) {
+        /** Whether the sync took the series' list as changed, which moves its last update. */
+        var changed = false
+            private set
+
+        constructor(foundRelease: Boolean, newUrls: List<String>, changed: Boolean) : this(foundRelease, newUrls) {
+            this.changed = changed
+        }
+    }
 
     enum class Type(val contentType: StoredType, val source: String) {
         MANGA(StoredType.MANGA, "1") {
@@ -2977,6 +3047,7 @@ class ChapterSyncConformanceTest {
                             chapter_number = listed.number.toFloat()
                             scanlator = listed.scanlator
                             memo = listed.memo
+                            date_upload = listed.date
                             putDetails(listed.details, listed.language)
                         }
                     },
@@ -2985,7 +3056,7 @@ class ChapterSyncConformanceTest {
                 )
                 // An unchanged listing only updates the interval, so it cannot announce a release.
                 check(found.isCaptured || new.isEmpty())
-                return Synced(found.isCaptured && found.captured, new.map { it.url })
+                return Synced(found.isCaptured && found.captured, new.map { it.url }, found.isCaptured)
             }
 
             override suspend fun markRead(driver: JdbcSqliteDriver, url: String) {
@@ -3045,7 +3116,7 @@ class ChapterSyncConformanceTest {
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )
-                return Synced(result.foundRelease, result.newChapters.map { it.url })
+                return Synced(result.foundRelease, result.newChapters.map { it.url }, result.changed)
             }
 
             override suspend fun markRead(driver: JdbcSqliteDriver, url: String) {

@@ -5,6 +5,7 @@ import app.cash.sqldelight.async.coroutines.awaitAsOne
 import kotlinx.serialization.json.Json
 import reikai.data.MAX_SQL_IDS_PER_QUERY
 import reikai.data.chapter.ReleaseLedger
+import reikai.data.chapter.tombstoneEdits
 import reikai.data.chapterNameFold
 import reikai.data.entry.storeDetails
 import reikai.data.readInChunks
@@ -89,6 +90,7 @@ class ReleaseSelection internal constructor(
     suspend fun returningNumbers(
         type: StoredType,
         owner: Long,
+        inputs: List<ReleaseInput>,
         overrides: ChapterNumberOverrideRepository,
     ): Map<Int, Double> {
         if (missing.isEmpty()) return emptyMap()
@@ -96,7 +98,11 @@ class ReleaseSelection internal constructor(
         if (returning.isEmpty()) return emptyMap()
         val local = overrides.getByOwner(type, owner)
         return buildMap {
-            for ((index, url) in returning) local[url]?.let { put(index, it.number) }
+            for ((index, url) in returning) {
+                val number = local[url]?.number
+                    ?: inputs[index].info.sourceNumber?.takeIf { !canRestore(url, "number") && it.isFinite() }
+                if (number != null) put(index, number)
+            }
         }
     }
 
@@ -131,7 +137,9 @@ class ReleaseSelection internal constructor(
         )
     }
 
-    private fun canRestore(url: String, field: String) = protected[url]?.contains(field) != true
+    // A correction or mark cleared here must not be written back before the merge has compared when each was made
+    private fun canRestore(url: String, field: String) = protected[url]?.contains(field) != true &&
+        missing[url]?.edits.orEmpty().none { it.field == field && it.cleared }
 }
 
 internal class MissingFile(
@@ -139,6 +147,7 @@ internal class MissingFile(
     val key: String?,
     val edited: Boolean,
     private val label: ReleaseLabel?,
+    val edits: List<ReleaseDecision> = emptyList(),
 ) {
     // A path can be reused while a file is absent. Require the original label and never
     // use a different key to settle an explicit local decision or an unlabelled old backup.
@@ -340,7 +349,9 @@ private class Ownership(
                 val edited = url in protected || prior?.edited == true
                 val invalid = when {
                     urls[url] != 1 || url in activeClaims -> true
-                    key == null -> edited && (file.flags.isNotEmpty() || file.coverage != null)
+                    key == null ->
+                        edited &&
+                            (file.flags.isNotEmpty() || file.coverage != null || file.edits.isNotEmpty())
                     key in foreignKeys || key in claims || key in historyKeys || counts[key] != 1 -> true
                     key in keyed && keyed[key]?.url != url -> true
                     key in held && held[key] != url -> true
@@ -485,6 +496,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     val queries = database.release_referenceQueries
     queries.beginRestore()
     val stored = rows(type, listOf(owner))
+    val removedEdits = database.tombstoneEdits(type, listOf(owner))
     val missing = database.chapter_tombstoneQueries.run {
         fun unstamped(
             url: String,
@@ -513,7 +525,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
                 null
             }
             val edited = reading != null || bookmark != null || coverage != null
-            return url to MissingFile(state, key, edited, label)
+            return url to MissingFile(state, key, edited, label, removedEdits[owner to url].orEmpty())
         }
         when (type) {
             StoredType.MANGA -> unstampedMangaActivity(owner, ::unstamped)
@@ -560,7 +572,10 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     val byUrl = updated.filter { it.info.unavailableAt == null }.associateBy { it.url }
     val byKey = updated.filter { it.info.key.isNotEmpty() }.associateBy { it.info.key }.toMutableMap()
     val compare = ownership.matches.mapNotNull { match ->
-        val prior = match.device ?: return@mapNotNull null
+        // A returned file's own edits settled onto its new row just now, with what they were imported from
+        val prior = match.device
+            ?: byUrl[match.url]?.takeIf { !match.retained && !missing[match.url]?.edits.isNullOrEmpty() }
+            ?: return@mapNotNull null
         prior.id.takeIf {
             prior.info.decisions.isNotEmpty() && match.input.info.decisions.isNotEmpty() &&
                 match.input.info.differentKey(prior.info.key)
@@ -747,6 +762,13 @@ private class ReleaseWriter(
         val id = row.id
         val incoming = match.input.info
         val local = match.device?.info
+        incoming.rawNumber?.takeIf { it.isFinite() && row.info.rawNumber == null }?.let {
+            if (manga) {
+                db.chapterQueries.restoreSuppliedNumber(it, id)
+            } else {
+                db.novel_chaptersQueries.restoreRawNumber(it, id)
+            }
+        }
         if (incoming.key.isNotEmpty() && row.canTakeKey && local?.decisions.isNullOrEmpty()) {
             putKey(id, incoming.key)
         }
@@ -775,7 +797,7 @@ private class ReleaseWriter(
         var state = if (match.retained) row.state.foldBackup(match.input.state) else row.state
         val edits = local?.decisions.orEmpty().associateBy { it.field }.toMutableMap()
         // Restoring a local file can settle newer decisions after the initial snapshot.
-        row.info.decisions.filter { it.field in setOf("coverage", "read", "bookmark") }.forEach { edits[it.field] = it }
+        row.info.decisions.forEach { edits[it.field] = it }
         // A newly inserted row may already have inherited a different release's decisions.
         val sameRelease = incoming.key.isNotEmpty() && row.info.key == incoming.key
         for ((field, choices) in incoming.decisions.groupBy { it.field }) {

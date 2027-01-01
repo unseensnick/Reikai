@@ -39,6 +39,7 @@ import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import kotlin.time.Instant
 
@@ -202,6 +203,36 @@ class MigrateNovelUseCaseTest {
         val carried = computeChapterMigration(matches, target)
         carried.any { it.id == 11L && it.read } shouldBe expected
         carried.any { it.id == 12L && it.read } shouldBe true
+    }
+
+    /** As above for manga, which kept no number of the source's own, so a move between languages lost these reads. */
+    @ParameterizedTest
+    @CsvSource(
+        "1,1,Matin,true",
+        "1,-1,Chapter 1,true",
+        "-1,1,Matin,false",
+        ",1,Matin,false",
+        "1,,Matin,false",
+        "2,1,Matin,false",
+        "1,1,Chapter 2,false",
+    )
+    fun `manga aligns translated captions by the same numbers`(
+        original: Double?,
+        translated: Double?,
+        caption: String,
+        expected: Boolean,
+    ) {
+        fun chapter(id: Long, number: Double, name: String, supplied: Double?) = Chapter.create()
+            .copy(id = id, url = "/$id", name = name, chapterNumber = number, suppliedNumber = supplied)
+
+        val matches = matchedSourceChapters(
+            listOf(chapter(1, 1.0, "Morning", original), chapter(2, 2.0, "Night", 2.0))
+                .map { it.copy(read = true).forMigration(ChapterLanguage("en")) },
+            listOf(chapter(11, 1.0, caption, translated), chapter(12, 2.0, "Nuit", 2.0))
+                .map { it.forMigration(ChapterLanguage("fr")) },
+        )
+
+        matches.filter { it.read }.map { it.to.id } shouldBe listOfNotNull(11L.takeIf { expected }, 12L)
     }
 
     @Test

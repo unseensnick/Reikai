@@ -160,11 +160,12 @@ class ReleaseBackupStore(internal val database: Database) {
                         group,
                         groups,
                         legacy,
+                        raw,
                     ->
                     row(
                         owner, id, url, name, gone, RestoredChapterState(read, mark, page.toLong()), number, key,
                         volume, exact, language, source, corrected, original, marked, group,
-                        chapterGroups(groups, legacy),
+                        chapterGroups(groups, legacy), raw,
                     )
                 }
                 StoredType.NOVELS -> queries.novelReleases(ids) {
@@ -188,11 +189,12 @@ class ReleaseBackupStore(internal val database: Database) {
                         group,
                         groups,
                         legacy,
+                        raw,
                     ->
                     row(
                         owner, id, url, name, gone, RestoredChapterState(read, mark, progress), number, key,
                         volume, exact, language, source, corrected, original, marked, group,
-                        chapterGroups(groups, legacy),
+                        chapterGroups(groups, legacy), raw,
                     )
                 }
             }.awaitAsList()
@@ -250,6 +252,7 @@ class ReleaseBackupStore(internal val database: Database) {
         marked: String?,
         group: Long?,
         groups: List<String>,
+        raw: Double?,
     ) = StoredRelease(
         owner,
         id,
@@ -265,6 +268,7 @@ class ReleaseBackupStore(internal val database: Database) {
             language = language,
             sourceNumber = if (gone != null) source else original.takeIf { corrected != null },
             copyMark = if (marked == null) null else group ?: 0L,
+            rawNumber = raw,
         ),
         groups,
     )
