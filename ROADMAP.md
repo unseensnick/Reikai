@@ -6,7 +6,7 @@ Forward plan only: what is left to build, in what order. Shipped work is in [CHA
 
 The owner's gate list for 0.6.0: the cut waits for each of these.
 
-- **Finish the release audit** `[M]` - waves 4b and 9, then a quick audit of every commit since the run's pinned head, the translation rework included, with a minified nightly run of each translation surface.
+- **Finish the release audit** `[M]` - check the 50 findings of the outside audit (pinned at `8930b32a0c`) against today's code and fix what still holds, then waves 4b and 9, then a quick audit of every commit since the run's pinned head, the translation rework included, with a minified nightly run of each translation surface.
 
 ## Next batch
 

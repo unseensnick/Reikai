@@ -1,6 +1,6 @@
 # Extension API 1.7 and the tracker dates
 
-**Status (2026-12-31):** the owner wants it, tested first. The database trial passed; building has started. Everything in the sync that needs no database change is in.
+**Status (2027-01-01):** built, tested on the A22 and merged into the local `feat/0.6.0`. Only step 7 is left, the cleanup migration.
 
 Mihon added the tachiyomix 1.7 API in mihon f8d0357e2 (103 files), and hundreds of extensions already fill it when the app has it. They check for its methods at run time, so they still install as 1.6.
 

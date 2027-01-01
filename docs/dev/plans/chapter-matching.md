@@ -8,7 +8,7 @@ Keep reading progress, history and downloads safe when sources change. Show conf
 
 A number can repeat across volumes, lose a suffix or represent list position. The old refresh could give a different release a bookmark and then delete the original's history. Rebuild the matching core around the existing reader, source ranking and storage. Series membership and merge suggestions stay out of scope.
 
-**Resume at step 8, validate before release, on `rework/chapter-matching`**, based on `sync/mihon-2026-12` at `3f899a1ef9`. Keep work local. Nightly r5581 includes migrations through 89. Keep that published chain intact. The approved unpublished chain starts at 90 and ends at 94 (schema version 95). Ask before adding another migration.
+**Resume at step 8, validate before release.** The rework is merged into the local `feat/0.6.0` (`aa36bf380d`). Published nightlies include migrations through 89, so keep that chain intact. The unpublished steps run from 90 to 96. Ask before adding another migration.
 
 ## Approach
 
