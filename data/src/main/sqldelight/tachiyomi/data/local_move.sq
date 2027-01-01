@@ -1,6 +1,7 @@
 -- A chapter a local move carried whose stored translation, kept outside the database by its owner's and its own
 -- address, has still to follow it: written with the rows' move, removed once carried, so a kill between the two is
--- carried at the next start. Replayed in the order written, as a later move may start where this one ends.
+-- carried at the next start. Replayed in the order written, as a later move may start where this one ends. to_tell is
+-- 1 until its hidden mark, kept in the settings, has followed it, which waits for no folder.
 CREATE TABLE local_move_pending(
     _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     content_type INTEGER NOT NULL,
@@ -9,15 +10,23 @@ CREATE TABLE local_move_pending(
     from_url TEXT NOT NULL,
     to_owner INTEGER NOT NULL,
     to_series TEXT NOT NULL,
-    to_url TEXT NOT NULL
+    to_url TEXT NOT NULL,
+    to_tell INTEGER NOT NULL DEFAULT 0
 );
 
 addPendingCarry:
-INSERT INTO local_move_pending(content_type, from_owner, from_series, from_url, to_owner, to_series, to_url)
-VALUES (:contentType, :fromOwner, :fromSeries, :fromUrl, :toOwner, :toSeries, :toUrl);
+INSERT INTO local_move_pending(content_type, from_owner, from_series, from_url, to_owner, to_series, to_url, to_tell)
+VALUES (:contentType, :fromOwner, :fromSeries, :fromUrl, :toOwner, :toSeries, :toUrl, 1);
 
 pendingCarries:
 SELECT * FROM local_move_pending ORDER BY _id;
+
+toldPendingCarries:
+UPDATE local_move_pending SET to_tell = 0 WHERE _id IN :ids;
+
+-- As forgetPendingCarries, for a translation deleted outright: a row whose mark has still to follow is its only record.
+dropPendingCarries:
+DELETE FROM local_move_pending WHERE _id IN :ids AND to_tell = 0;
 
 forgetPendingCarries:
 DELETE FROM local_move_pending WHERE _id IN :ids;

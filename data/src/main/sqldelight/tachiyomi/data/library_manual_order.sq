@@ -11,6 +11,18 @@ CREATE TABLE library_manual_order(
     ON DELETE CASCADE
 );
 
+-- A deleted series takes its rows with it, as a foreign key would. A migration rebuilding manga or novels must create
+-- these again.
+CREATE TRIGGER library_manual_order_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM library_manual_order WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER library_manual_order_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM library_manual_order WHERE content_type = 1 AND entry_id = old._id;
+END;
+
 -- The sort a category showed when it was switched to Manual, which Reset rebuilds its order from.
 CREATE TABLE library_manual_order_base(
     category_id INTEGER NOT NULL PRIMARY KEY,

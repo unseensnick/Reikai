@@ -131,7 +131,6 @@ class LocalChapterMoveRepositoryImpl(
         // The rows have moved, so a failure here must not read as a move that did not happen, which the caller would
         // put back; what is still to carry is recorded, and the next start takes it up.
         try {
-            movedFiles.landed(type, moved.chapters)
             replayCarries()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -149,9 +148,54 @@ class LocalChapterMoveRepositoryImpl(
 
     override suspend fun replayCarries() = replaying.withLock {
         val pending = queries.pendingCarries().awaitAsList()
-        // In the order written, a run of one pair of folders at a time, since a later move may start where an earlier one
-        // ends; a row goes only once its carry held. No run lands where it starts, so one carried twice, a kill having
-        // cut off its rows' delete, finds nothing left to move
+        // Every hidden mark first, since a mark waits for no folder; where one could not follow, neither the rest of its
+        // move nor a later one from the same places goes on, as each row is the only record of it
+        val untold = HashSet<Pair<Long, String>>()
+        runsOf(pending.filter { it.to_tell != 0L }).forEach { rows ->
+            val places = placesOf(rows)
+            if (places.any(untold::contains) || !told(rows)) untold += places
+        }
+        // The series addresses a run that failed leaves or lands in, whose later ones wait for it, as they may go on
+        // from where it lands
+        val waiting = untold
+        for (rows in runsOf(pending)) {
+            val places = placesOf(rows)
+            if (places.any(waiting::contains)) {
+                waiting += places
+                continue
+            }
+            val carried = try {
+                movedFiles.carry(typeOf(rows), rows.map { it.toMoved() })
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // Never the move's own result: its rows have moved, and an Undo must still be built from them
+                logcat(LogPriority.ERROR, e) { "A local move's stored translations could not be carried" }
+                false
+            }
+            if (carried) queries.forgetPendingCarries(rows.map { it._id }) else waiting += places
+        }
+    }
+
+    private suspend fun told(rows: List<Local_move_pending>): Boolean = try {
+        movedFiles.landed(typeOf(rows), rows.map { it.toMoved() })
+        queries.toldPendingCarries(rows.map { it._id })
+        true
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        logcat(LogPriority.ERROR) { "A local move's hidden marks could not follow: ${e.javaClass.simpleName}" }
+        false
+    }
+
+    private fun typeOf(rows: List<Local_move_pending>) =
+        StoredType.entries.first { it.toDbValue() == rows.first().content_type }
+
+    private fun placesOf(rows: List<Local_move_pending>) =
+        rows.first().let { listOf(it.content_type to it.from_series, it.content_type to it.to_series) }
+
+    // In the order written, a run of one pair of folders at a time, since a later move may start where an earlier one
+    // ends; a row goes only once its carry held. No run lands where it starts, so one carried twice, a kill having
+    // cut off its rows' delete, finds nothing left to move
+    private fun runsOf(pending: List<Local_move_pending>): List<List<Local_move_pending>> {
         val runs = mutableListOf<MutableList<Local_move_pending>>()
         val starts = HashSet<String>()
         val landings = HashSet<String>()
@@ -166,28 +210,7 @@ class LocalChapterMoveRepositoryImpl(
             starts += row.from_url
             landings += row.to_url
         }
-        // The series addresses a run that failed leaves or lands in, whose later ones wait for it, as they may go on
-        // from where it lands
-        val waiting = HashSet<Pair<Long, String>>()
-        for (rows in runs) {
-            val dbType = rows.first().content_type
-            val places = rows.first().let { listOf(dbType to it.from_series, dbType to it.to_series) }
-            if (places.any(waiting::contains)) {
-                waiting += places
-                continue
-            }
-            val type = StoredType.entries.first { it.toDbValue() == dbType }
-            val moves = rows.map { it.toMoved() }
-            val carried = try {
-                movedFiles.carry(type, moves)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                // Never the move's own result: its rows have moved, and an Undo must still be built from them
-                logcat(LogPriority.ERROR, e) { "A local move's stored translations could not be carried" }
-                false
-            }
-            if (carried) queries.forgetPendingCarries(rows.map { it._id }) else waiting += places
-        }
+        return runs
     }
 
     private fun Local_move_pending.samePlaces(other: Local_move_pending) =

@@ -34,8 +34,9 @@ fun interface MovedChapterFiles {
     suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean
 
     /**
-     * [moved] has committed, told once and before any [carry]: for what needs no folder, which a carry waiting on one
-     * would bring again over whatever has since taken the old address.
+     * [moved] has committed, told before any [carry]: for what needs no folder, which a carry waiting on one would bring
+     * again over whatever has since taken the old address. Told again only where this failed or the app was killed
+     * before it was noted.
      */
     suspend fun landed(type: StoredType, moved: List<MovedChapter>) = Unit
 

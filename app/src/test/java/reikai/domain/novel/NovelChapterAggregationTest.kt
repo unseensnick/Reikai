@@ -826,6 +826,33 @@ class NovelChapterAggregationTest {
             setOf(setOf("Chapter 1", "Chapter 1: Alpha"), setOf("Chapter 1: Bravo"))
     }
 
+    /** A shared chapter after the run folds it by position, which once let a second title into the same chapter. */
+    @Test
+    fun `different titles never fold into one chapter that shows none though a shared chapter closes the run`() {
+        val around = { middle: String -> listOf("Chapter 1: Start", middle, "Chapter 3: End") }
+
+        rowsOf(around("Chapter 2"), around("Chapter 2: Alpha"), around("Chapter 2: Bravo")) shouldBe setOf(
+            setOf("Chapter 1: Start"),
+            setOf("Chapter 2", "Chapter 2: Alpha"),
+            setOf("Chapter 2: Bravo"),
+            setOf("Chapter 3: End"),
+        )
+    }
+
+    /** The first one named the row it folded into, which the second then matched by title over its own number. */
+    @Test
+    fun `a source repeating a title never folds both of its chapters into one`() {
+        rowsOf(
+            listOf("Chapter 1: Start", "Chapter 2", "Chapter 3: End", "Chapter 4"),
+            listOf("Chapter 1: Start", "Chapter 2: Reunion", "Chapter 3: End", "Chapter 4: Reunion"),
+        ) shouldBe setOf(
+            setOf("Chapter 1: Start"),
+            setOf("Chapter 2", "Chapter 2: Reunion"),
+            setOf("Chapter 3: End"),
+            setOf("Chapter 4", "Chapter 4: Reunion"),
+        )
+    }
+
     @Test
     fun `chapters of different volumes do not fold by number`() {
         val trunk = titles(1..4).map { "Volume 1 $it" }

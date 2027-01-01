@@ -25,7 +25,7 @@ class PendingCarriesImpl(private val database: Database) : PendingCarries {
     }
 
     override suspend fun drop(carries: List<PendingCarry>) {
-        if (carries.isNotEmpty()) queries.forgetPendingCarries(carries.map { it.id })
+        if (carries.isNotEmpty()) queries.dropPendingCarries(carries.map { it.id })
     }
 
     override suspend fun chapterAt(type: StoredType, owner: Long, url: String) =

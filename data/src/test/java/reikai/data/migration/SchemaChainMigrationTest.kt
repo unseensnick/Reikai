@@ -252,6 +252,53 @@ class SchemaChainMigrationTest {
         longs("SELECT count(*) FROM ${type.categoryTableNow}") shouldBe listOf(1L)
     }
 
+    /** Novel 5, manga 6, and places and volume picks for both, beside some left by series no longer there. */
+    private suspend fun placedBeforeTheSweep() {
+        migrate(to = 97)
+        exec(
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags) " +
+                "VALUES (5, 's', 'u', 't', 0, 0, 0)",
+        )
+        exec(
+            "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
+                "user_reader_flags, user_chapter_flags, state_cover_last_modified, remote_update_strategy, " +
+                "state_chapter_fetch_interval, user_notes, remote_memo) " +
+                "VALUES (6, 1, 'u', 't', 0, 0, 0, 0, 0, 0, 0, '', '{}')",
+        )
+        // Each id is a series of one type alone, so a sweep asking the other type's table would take it
+        listOf(0 to 6, 1 to 5, 0 to 5, 1 to 6).forEach { (type, id) ->
+            exec(
+                "INSERT INTO library_manual_order(content_type, entry_id, category_id, position) " +
+                    "VALUES ($type, $id, 0, 0)",
+            )
+            exec("INSERT INTO local_volume_pick(content_type, entry_id, volume_key) VALUES ($type, $id, 'Vol 1')")
+        }
+        migrate(from = 97).shouldBeEmpty()
+    }
+
+    private suspend fun placesAndPicks() = listOf("library_manual_order", "local_volume_pick").map { table ->
+        strings("SELECT content_type || ':' || entry_id FROM $table ORDER BY content_type")
+    }
+
+    /** Places left by deleted series would go to the next ones given their ids. */
+    @Test
+    fun `the upgrade drops what deleted series left and keeps what the others have`() = runTest {
+        placedBeforeTheSweep()
+
+        placesAndPicks() shouldBe listOf(listOf("0:6", "1:5"), listOf("0:6", "1:5"))
+    }
+
+    @Test
+    fun `a series deleted after the upgrade takes its places and its volume pick with it`() = runTest {
+        placedBeforeTheSweep()
+
+        exec("DELETE FROM novels WHERE _id = 5")
+        placesAndPicks() shouldBe listOf(listOf("0:6"), listOf("0:6"))
+
+        exec("DELETE FROM manga WHERE id = 6")
+        placesAndPicks() shouldBe listOf(emptyList(), emptyList())
+    }
+
     @Test
     fun `a novel's Last read stamp becomes one history row on its latest-read chapter`() = runTest {
         // Novel 1: progress decides. 3: read beats number. 4: number decides. 2: cleared history, kept

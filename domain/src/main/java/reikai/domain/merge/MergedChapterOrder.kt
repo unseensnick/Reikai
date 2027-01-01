@@ -132,7 +132,8 @@ class MergedChapterOrder<T>(
     private var anchored = false
 
     /** The placed chapters this source placed or matched by identity or number. A run paired by count is left
-     *  out: it is a guess from position, which a real title match behind it must still be able to win. */
+     *  out, but for a chapter that gave the row its title: it is a guess from position, which a real title match behind
+     *  it must still be able to win. */
     private val supplied = HashSet<Placed<T>>()
 
     /** Which source, in walk order, each chapter in [order] or [copies] came from. */
@@ -301,6 +302,9 @@ class MergedChapterOrder<T>(
         held.forEachIndexed { position, item ->
             if (marksAllow(item, rows[position])) {
                 addCopy(item, rows[position])
+                // Named by it from here on, so this source repeating the title later is not a second copy of the chapter
+                if (titled(keyOf(item))) supplied += rows[position]
+                foldTitle(item, rows[position])
             } else {
                 placed += 1
                 placeAt(cursor + 1 + position + placed, item)

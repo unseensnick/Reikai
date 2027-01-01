@@ -69,6 +69,35 @@ class LibraryManualOrderRepositoryTest {
         repository.getForEntries(ContentType.NOVELS, listOf(1)) shouldBe listOf(place(ContentType.NOVELS, 1, 1))
     }
 
+    /** Both types share a category's order, so a backup counts from the first of either. */
+    @Test
+    fun `the lowest place is each category's own, over both types`() = runTest {
+        repository.upsert(
+            listOf(
+                place(ContentType.MANGA, 1, -1),
+                place(ContentType.NOVELS, 1, -3),
+                place(ContentType.MANGA, 2, 5).copy(categoryId = 0),
+            ),
+        )
+
+        repository.lowestPositions() shouldBe mapOf(CATEGORY to -3L, 0L to 5L)
+    }
+
+    /** SQLite gives a deleted row's id to the next series added, which then took its place in the order. */
+    @Test
+    fun `a deleted series leaves no place for the next one given its id`() = runTest {
+        driver.execute(
+            null,
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags) VALUES (1, 's', 'u', 't', 0, 0, 0)",
+            0,
+        ).await()
+        repository.upsert(listOf(place(ContentType.NOVELS, 1, 0), place(ContentType.MANGA, 1, 1)))
+
+        driver.execute(null, "DELETE FROM novels WHERE _id = 1", 0).await()
+
+        repository.getCategory(CATEGORY) shouldBe listOf(place(ContentType.MANGA, 1, 1))
+    }
+
     @Test
     fun `deleting a category drops its order`() = runTest {
         repository.replaceCategory(CATEGORY, listOf(place(ContentType.MANGA, 1, 0)))

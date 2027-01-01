@@ -20,14 +20,14 @@ Tried on 2026-12-31 outside the app, on the test library (6,958 chapters) and a 
 
 - A date saved as midnight in another time zone is moved to its own day, which Mihon's rule gets wrong. Midnight 13 hours ahead of UTC and 11 behind are the same moment, so those two can still be a day off.
 
-**Step 97, the cleanup, in this same dev cycle (owner, 2026-12-31).** It drops the old tracker date columns once we have used step 96 for a while. No table is rebuilt.
+**Step 98, the cleanup, in this same dev cycle (owner, 2026-12-31; step 97 went to the release audit, 2027-01-01).** It drops the old tracker date columns once we have used step 96 for a while. No table is rebuilt.
 
 | Trial | Test library | Large library |
 |---|---|---|
 | Existing values changed, the next update aside | none | none |
 | Killed partway, then opened again | intact, 4 of 4 | intact, 1 of 1 |
 | Steps 95 and 96 on the A22 | 182 ms | 320 to 328 ms |
-| Step 97 on the A22 | 81 ms | about 118 ms |
+| The cleanup on the A22 | 81 ms | about 118 ms |
 
 Tables of their own passed the same checks, at 69 ms and 223 to 523 ms, and read the filled-in library about 10 to 20% faster on the PC. Dates were right in seven time zones and in the phone's own. Not tried: the app itself on the new layout, a backup and restore, and the owner's own library.
 
@@ -56,7 +56,7 @@ Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 
 4. Chapter thumbnails (mihon 2cf5477dd): done, on both types. The highest content rating setting is in too, though no extension reads it yet.
 5. Other titles and tracker IDs in search, migration and the duplicate check (mihon 762f71d4d, ccd2b451b, c2cbc262c), all done on both types. ComicInfo (mihon 63a691cc9) takes the standard fields only: Mihon's own elements serve reading a download back as a local series with every detail, and its file per series would sit in a download folder Reikai's file checks read as a chapter's. Not needed: ASCII chapter numbers (mihon 298ed7128), a check on a text number column Reikai does not have.
 6. Done: the tracker date commits (mihon 8aae4668f to ff6a4a8b6), for both types, and the next expected update as a day (mihon 2c2122124). The rules live in `TrackFieldMutations`, `pushChapterProgress` and `bindFinishDate`, and `trackDateOf` reads an old backup by step 96's rule, which `TrackDateMigrationTest` holds together.
-7. Step 97, once steps 95 and 96 have been in use.
+7. Step 98, once steps 95 and 96 have been in use.
 8. Full suite, the 0.5.2 update and a restore on the A22, then a minified build with real sources.
 
 The volume and number a source gives go to chapter matching only as extra evidence against a match, never as a reason to carry a read mark.

@@ -90,6 +90,32 @@ class LocalChapterMoveRepositoryTest {
         landed shouldBe listOf("B/c1")
     }
 
+    /** The rows are the only record of it, so a kill or a full disk between the two once left the chapter shown. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a move whose hidden marks could not follow is told again at the next start`(type: Type) = runTest {
+        type.seed.forEach { val _ = exec(it) }
+        var full = true
+        val landed = mutableListOf<String>()
+        val files = object : MovedChapterFiles {
+            override suspend fun carry(type: StoredType, moved: List<MovedChapter>) = true
+            override suspend fun landed(type: StoredType, moved: List<MovedChapter>) {
+                check(!full) { "the disk is full" }
+                landed += moved.map { it.toUrl }
+            }
+        }
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database), files)
+        moves.regroup(type.storedType, SERIES, emptyList(), listOf(B_IN_A), emptyList(), ::localChapterUnit)
+        // Delete translation, which takes back what has still to be carried, knows nothing of the mark
+        PendingCarriesImpl(database).run { drop(all()) }
+        full = false
+
+        moves.replayCarries()
+        moves.replayCarries()
+
+        landed shouldBe listOf("B/c1")
+    }
+
     /** The caller puts a failed move back, which for rows already moved would leave them naming files elsewhere. */
     @ParameterizedTest
     @EnumSource(Type::class)

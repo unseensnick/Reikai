@@ -1,0 +1,38 @@
+-- A place in a Manual order and a picked volume chip are keyed by a series' row id, which SQLite gives out again once
+-- the newest row is gone, so the next series added took them over. They go with the series now.
+DELETE FROM library_manual_order WHERE content_type = 0 AND entry_id NOT IN (SELECT id FROM manga);
+DELETE FROM library_manual_order WHERE content_type = 1 AND entry_id NOT IN (SELECT _id FROM novels);
+DELETE FROM local_volume_pick WHERE content_type = 0 AND entry_id NOT IN (SELECT id FROM manga);
+DELETE FROM local_volume_pick WHERE content_type = 1 AND entry_id NOT IN (SELECT _id FROM novels);
+
+CREATE TRIGGER library_manual_order_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM library_manual_order WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER library_manual_order_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM library_manual_order WHERE content_type = 1 AND entry_id = old._id;
+END;
+
+CREATE TRIGGER local_volume_pick_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM local_volume_pick WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER local_volume_pick_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM local_volume_pick WHERE content_type = 1 AND entry_id = old._id;
+END;
+
+-- Whether a moved local chapter's hidden mark has still to follow it. The moves waiting now were told as they landed.
+ALTER TABLE local_move_pending ADD COLUMN to_tell INTEGER NOT NULL DEFAULT 0;
+
+-- The novel stitch rules changed: a title folded in by its place in a run now keeps another title out of that chapter,
+-- as one folded in by number does. As 85.sqm, each novel group restitches once.
+DELETE FROM merged_group_ranking
+WHERE group_id IN (SELECT group_id FROM merge_group_novel);
+
+INSERT INTO merged_group_pending(group_id)
+SELECT DISTINCT group_id FROM merge_group_novel
+WHERE group_id NOT IN (SELECT group_id FROM merged_group_pending WHERE claimed = 0);

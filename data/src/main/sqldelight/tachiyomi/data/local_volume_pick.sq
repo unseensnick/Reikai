@@ -7,6 +7,18 @@ CREATE TABLE local_volume_pick(
     PRIMARY KEY(content_type, entry_id)
 );
 
+-- A deleted series takes its rows with it, as a foreign key would. A migration rebuilding manga or novels must create
+-- these again.
+CREATE TRIGGER local_volume_pick_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM local_volume_pick WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER local_volume_pick_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM local_volume_pick WHERE content_type = 1 AND entry_id = old._id;
+END;
+
 getAll:
 SELECT content_type, entry_id, volume_key
 FROM local_volume_pick;
