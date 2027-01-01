@@ -43,7 +43,7 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
     }.getOrElse { e ->
         // A gallery add retries on its own, so the failure goes to it rather than saving a gallery without tags
         if (currentCoroutineContext()[KeepMetadataErrors.Key] != null) throw e
-        logcat(LogPriority.WARN, e) { "Gallery metadata failed, keeping the extension's details: ${manga.url}" }
+        logcat(LogPriority.WARN, e) { "Gallery metadata failed, keeping the extension's details" }
         // The stored tags carry their groups, which the extension's flat ones would drop until the next refresh
         if (!manga.genre.isNullOrBlank()) base.genre = manga.genre
         SMangaUpdate(base, ownChapters)

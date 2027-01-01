@@ -14,8 +14,8 @@ fun movesDownloadFolder(folder: UniFile, newName: String, otherEntryFolders: Col
     val name = folder.name ?: return false
     val shared = sharesDownloadFolder(name, otherEntryFolders)
     val taken = !name.equals(newName, ignoreCase = true) && folder.parentFile?.findFile(newName) != null
-    if (shared) logcat(TAG) { "Download folder $name stays: another entry on its source is named onto it" }
-    if (taken) logcat(TAG) { "Download folder $name stays: $newName is already taken" }
+    if (shared) logcat(TAG) { "A download folder stays: another entry on its source is named onto it" }
+    if (taken) logcat(TAG) { "A download folder stays: its new name is already taken" }
     return !shared && !taken
 }
 

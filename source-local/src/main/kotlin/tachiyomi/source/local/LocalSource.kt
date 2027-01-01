@@ -281,7 +281,7 @@ class LocalSource(
                     return@f copyComicInfoFile(stream, folder)
                 }
             } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "Couldn't read ComicInfo from ${chapter.name}" }
+                logcat(LogPriority.WARN, e) { "Couldn't read a chapter's ComicInfo" }
                 unreadable = true
                 null
             }

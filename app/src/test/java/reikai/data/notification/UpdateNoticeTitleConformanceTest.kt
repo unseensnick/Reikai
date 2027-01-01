@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -40,6 +41,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Instant
 
 /** Both library updaters name an entry by its Edit info title, over each updater's real notifier. */
@@ -84,6 +86,25 @@ class UpdateNoticeTitleConformanceTest {
             it.showProgressOfTwo()
 
             it.progressText() shouldBe "Mine\nOther"
+        }
+    }
+
+    /** The manga workers hand over the list their coroutines go on filling, and the adult check can wait. */
+    @Test
+    fun `an adult title that starts updating during the adult check is not named`() {
+        val updating = CopyOnWriteArrayList(listOf(MangaUpdateNoticeHalf.manga))
+        val adult = MangaUpdateNoticeHalf.manga.copy(id = 2L, title = "Adult")
+        val half = MangaUpdateNoticeHalf { entries ->
+            val adultIds = entries.map { it.id }.filterTo(mutableSetOf()) { it == adult.id }
+            updating += adult
+            adultIds
+        }
+        half.use {
+            runTest {
+                it.showProgress(updating)
+
+                it.progressText() shouldBe "Mine"
+            }
         }
     }
 
@@ -169,22 +190,22 @@ abstract class UpdateNoticeHalf : AutoCloseable {
     }
 }
 
-class MangaUpdateNoticeHalf : UpdateNoticeHalf() {
-
-    private val manga = Manga.create().copy(id = 1L, title = "Source title")
+class MangaUpdateNoticeHalf(adultIds: (List<Manga>) -> Set<Long> = { emptySet() }) : UpdateNoticeHalf() {
 
     private val notifier = LibraryUpdateNotifier(
         context = context,
         securityPreferences = security,
         sourceManager = mockk(),
-        adultCheckerProvider = { mockk { coEvery { adultIdsAmong(any()) } returns emptySet() } },
+        adultCheckerProvider = { mockk { coEvery { adultIdsAmong(any()) } answers { adultIds(firstArg()) } } },
         getEntryCustomInfo = GetEntryCustomInfo(
             mockk { every { subscribeAll() } returns flowOf(listOf(CUSTOM)) },
             mockk { every { subscribeAll() } returns flowOf(emptyList()) },
         ),
     )
 
-    override suspend fun showProgress() = notifier.showProgressNotification(listOf(manga), 0, 1)
+    override suspend fun showProgress() = showProgress(listOf(manga))
+
+    suspend fun showProgress(updating: List<Manga>) = notifier.showProgressNotification(updating, 0, 1)
 
     override suspend fun showProgressOfTwo() =
         notifier.showProgressNotification(listOf(manga, manga.copy(id = 2L, title = "Other")), 0, 2)
@@ -194,8 +215,9 @@ class MangaUpdateNoticeHalf : UpdateNoticeHalf() {
 
     override fun summaryText() = shade.textOf(Notifications.ID_NEW_CHAPTERS)
 
-    private companion object {
-        val CUSTOM = CustomMangaInfo(mangaId = 1L, title = "Mine")
+    companion object {
+        val manga = Manga.create().copy(id = 1L, title = "Source title")
+        private val CUSTOM = CustomMangaInfo(mangaId = 1L, title = "Mine")
     }
 }
 

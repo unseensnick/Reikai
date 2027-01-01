@@ -257,11 +257,11 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
                 } catch (e: NoChaptersException) {
                     // Benign: nothing to read in the chosen language, so there is nothing to import.
                     skipped += name
-                    logcat(LogPriority.DEBUG) { "MangaDex follows sync: skipped ${sManga.title} (no chapters)" }
+                    logcat(LogPriority.DEBUG) { "MangaDex follows sync: skipped a series with no chapters" }
                 } catch (e: Exception) {
                     if (e.endsCaller()) throw e
                     failed += name
-                    logcat(LogPriority.WARN, e) { "MangaDex follows sync: failed ${sManga.title}" }
+                    logcat(LogPriority.WARN, e) { "MangaDex follows sync: a series failed" }
                 }
             }
         }
@@ -302,7 +302,7 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
                 }
             }.onFailure {
                 failed += name
-                logcat(LogPriority.WARN, it) { "MangaDex library sync: failed ${manga.title}" }
+                logcat(LogPriority.WARN, it) { "MangaDex library sync: failed manga ${manga.id}" }
             }
         }
         return SyncResult(pushed, failed = failed)

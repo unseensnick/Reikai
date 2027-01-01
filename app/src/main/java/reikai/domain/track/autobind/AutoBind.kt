@@ -114,7 +114,7 @@ suspend fun bindOnAdd(
         try {
             candidate.match(entry)?.let { bind(candidate, it) }
         } catch (e: Exception) {
-            candidate.logcat(LogPriority.WARN, e) { "Could not match ${entry.title} with ${candidate.tracker.name}" }
+            candidate.logcat(LogPriority.WARN, e) { "Could not match an entry with ${candidate.tracker.name}" }
         }
     }
 }

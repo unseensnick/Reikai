@@ -10,7 +10,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -42,7 +41,6 @@ class EntryTrackerSearchModelTest {
         val newer = listOf(mockk<TrackSearch>(relaxed = true))
         val model = model(
             mockk {
-                every { tracks() } returns flowOf(emptyList())
                 coEvery { title() } returns ""
                 coEvery { search(any(), "old") } coAnswers { older.await() }
                 coEvery { search(any(), "new") } returns newer
@@ -64,7 +62,6 @@ class EntryTrackerSearchModelTest {
         useTestDispatchers()
         val model = model(
             mockk {
-                every { tracks() } returns flowOf(emptyList())
                 coEvery { title() } returns "Edited title"
                 coEvery { idFromSource(any()) } returns null
                 coEvery { search(any(), any()) } returns emptyList()
@@ -81,7 +78,6 @@ class EntryTrackerSearchModelTest {
         val byId = listOf(mockk<TrackSearch>(relaxed = true))
         val byTitle = listOf(mockk<TrackSearch>(relaxed = true))
         fun port(sourceId: String) = mockk<EntryTrackPort> {
-            every { tracks() } returns flowOf(emptyList())
             coEvery { title() } returns "Title"
             coEvery { idFromSource(TRACKER_ID) } returns sourceId
             coEvery { search(any(), "id:30") } returns byId
@@ -96,13 +92,29 @@ class EntryTrackerSearchModelTest {
         found shouldBe listOf(Result.success(byId), Result.success(byTitle))
     }
 
+    /** The row the sheet showed can be a merged sibling's, and its title is the one to search for again. */
+    @Test
+    fun `a bound entry is searched for by its row's title`() = runTest {
+        useTestDispatchers()
+        val model = model(
+            mockk(relaxed = true) {
+                coEvery { track(BOUND_ROW) } returns mockk(relaxed = true) { every { title } returns "Bound title" }
+                coEvery { title() } returns "Title"
+            },
+            trackId = BOUND_ROW,
+        )
+
+        advanceUntilIdle()
+
+        model.query.text.toString() shouldBe "Bound title"
+    }
+
     @Test
     fun `a query typed before the title is read is not replaced by it`() = runTest {
         useTestDispatchers()
         val title = CompletableDeferred<String>()
         val model = model(
             mockk {
-                every { tracks() } returns flowOf(emptyList())
                 coEvery { title() } coAnswers { title.await() }
             },
         )
@@ -120,7 +132,6 @@ class EntryTrackerSearchModelTest {
         useTestDispatchers()
         val model = model(
             mockk {
-                every { tracks() } returns flowOf(emptyList())
                 coEvery { title() } returns ""
             },
         )
@@ -137,9 +148,10 @@ class EntryTrackerSearchModelTest {
         mockIoDispatcher(dispatcher)
     }
 
-    private fun model(port: EntryTrackPort) = EntryTrackerSearchRoute.Model(
+    private fun model(port: EntryTrackPort, trackId: Long? = null) = EntryTrackerSearchRoute.Model(
         entry = EntryId.Manga(1L),
         trackerId = TRACKER_ID,
+        trackId = trackId,
         savedState = SavedStateHandle(),
         appScope = testAppScope(),
         context = mockk(),
@@ -149,5 +161,6 @@ class EntryTrackerSearchModelTest {
 
     private companion object {
         const val TRACKER_ID = 1L
+        const val BOUND_ROW = 6L
     }
 }

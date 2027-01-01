@@ -197,7 +197,7 @@ class NovelDownloadProvider(
         runCatching {
             dir.replace(context, finalName) { it.bufferedWriter().use { writer -> writer.write(html) } }
         }
-            .onFailure { logcat(LogPriority.WARN, it) { "Could not write ${novel.title} / $finalName" } }
+            .onFailure { logcat(LogPriority.WARN, it) { "Could not write a chapter of novel ${novel.id}" } }
             .isSuccess
     }
 

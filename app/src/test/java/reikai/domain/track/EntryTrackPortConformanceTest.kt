@@ -83,12 +83,18 @@ class EntryTrackPortConformanceTest {
         val novelSource = mockk<NovelSource>()
         val novelTrackUpdater = mockk<NovelTrackUpdater>()
 
+        private val ownerOf = mapOf(1L to ENTRY_ID, SIBLING_ROW to SIBLING_ID, STRANGER_ROW to STRANGER_ID)
+
         private val getTracksInGroup = mockk<GetTracksInGroup> {
             every { subscribe(ENTRY_ID) } returns flowOf(listOf(mangaTrack(GROUP_ROW)))
+            coEvery { groupIds(ENTRY_ID) } returns listOf(ENTRY_ID, SIBLING_ID)
+            coEvery { awaitOne(any()) } answers { mangaTrack(GROUP_ROW).copy(mangaId = ownerOf[firstArg()]!!) }
         }
         private val getNovelTracks = mockk<GetNovelTracks> {
             every { subscribe(ENTRY_ID) } returns flowOf(listOf(novelTrack(OWN_ROW)))
             every { subscribeGroup(ENTRY_ID) } returns flowOf(listOf(novelTrack(GROUP_ROW)))
+            coEvery { groupIds(ENTRY_ID) } returns listOf(ENTRY_ID, SIBLING_ID)
+            coEvery { awaitOne(any()) } answers { novelTrack(GROUP_ROW).copy(novelId = ownerOf[firstArg()]!!) }
         }
         private val deleteTrackInGroup = mockk<DeleteTrackInGroup> {
             coEvery { await(any(), any()) } answers
@@ -253,6 +259,19 @@ class EntryTrackPortConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a row bound on a merged sibling is read by its id`(type: Type) = runTest {
+        h.ports.of(type.entry).track(SIBLING_ROW)?.mangaId shouldBe SIBLING_ID
+    }
+
+    /** SQLite reuses a removed row's id, so a page left open could otherwise write to another series. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a row outside the entry's group is not read`(type: Type) = runTest {
+        h.ports.of(type.entry).track(STRANGER_ROW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `the auto-bind entry carries the entry's own source`(type: Type) = runTest {
         h.ports.of(type.entry).autoBindEntry() shouldBe type.expectedAutoBind(h)
     }
@@ -271,6 +290,10 @@ class EntryTrackPortConformanceTest {
 
     private companion object {
         const val ENTRY_ID = 7L
+        const val SIBLING_ID = 8L
+        const val STRANGER_ID = 9L
+        const val SIBLING_ROW = 2L
+        const val STRANGER_ROW = 3L
         const val SOURCE_ID = 42L
         const val TRACKER_ID = 3L
         const val QUERY = "query"

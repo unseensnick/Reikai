@@ -173,7 +173,7 @@ class NovelRepositoryImpl(
             }
         }
     } catch (e: Exception) {
-        logcat(LogPriority.ERROR, e) { "Failed to insert novel '${novel.url}' (source=${novel.source})" }
+        logcat(LogPriority.ERROR, e) { "Failed to insert a novel (source=${novel.source})" }
         null
     }
 

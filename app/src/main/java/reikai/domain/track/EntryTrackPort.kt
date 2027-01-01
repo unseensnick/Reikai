@@ -7,7 +7,6 @@ import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
@@ -37,7 +36,11 @@ import tachiyomi.domain.track.model.Track
 interface EntryTrackPort {
     val writer: TrackWriter
 
+    /** One row per tracker, the entry's own first and then the group's: for showing, never to pick one to write. */
     fun tracks(): Flow<List<Track>>
+
+    /** Row [id] as stored, while it is still one this entry's tracking spans: a removed row's id can be reused. */
+    suspend fun track(id: Long): Track?
 
     suspend fun refresh(): List<Pair<Tracker?, Throwable>>
 
@@ -67,8 +70,7 @@ fun EntryTrackPort.removeTrack(removal: RemoteFirstRemoval, tracker: Tracker, tr
         alsoRemote = alsoFromService,
         // The row as stored once it has its turn: a refresh can give it another remote id
         remote = {
-            val stored = tracks().first().firstOrNull { it.trackerId == tracker.id } ?: track
-            (tracker as DeletableTracker).delete(stored)
+            (tracker as DeletableTracker).delete(track(track.id) ?: track)
         },
         local = { unbindInGroup(tracker.id) },
         // After any write of the row under way, which would bind the tracker again or put the entry back on its list
@@ -103,6 +105,9 @@ class EntryTrackPorts(
 
         override fun tracks() = getTracksInGroup.subscribe(mangaId)
 
+        override suspend fun track(id: Long) =
+            getTracksInGroup.awaitOne(id)?.takeIf { it.mangaId in getTracksInGroup.groupIds(mangaId) }
+
         override suspend fun refresh() = refreshTracks.await(mangaId)
 
         override suspend fun autoBindEntry() =
@@ -126,6 +131,9 @@ class EntryTrackPorts(
         override val writer: TrackWriter = novelTrackUpdater
 
         override fun tracks() = getNovelTracks.subscribeGroup(novelId).map { it.map(NovelTrack::toUiTrack) }
+
+        override suspend fun track(id: Long) =
+            getNovelTracks.awaitOne(id)?.takeIf { it.novelId in getNovelTracks.groupIds(novelId) }?.toUiTrack()
 
         override suspend fun refresh() = refreshNovelTracks.await(novelId)
 

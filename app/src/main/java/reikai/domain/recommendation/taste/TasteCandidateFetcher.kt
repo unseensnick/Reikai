@@ -74,7 +74,7 @@ class TasteCandidateFetcher(
         coroutineScope {
             tags.forEach { tag ->
                 launch {
-                    cappedRecommendationCall({ "Tag-search candidate fetch failed for \"$tag\"" }) {
+                    cappedRecommendationCall({ "Tag-search candidate fetch failed" }) {
                         source.getSearchManga(1, tag.sanitize(), FilterList()).mangas
                     }
                         ?.takeIf { it.isNotEmpty() }
@@ -94,7 +94,7 @@ class TasteCandidateFetcher(
         coroutineScope {
             seeds.forEach { seed ->
                 launch {
-                    cappedRecommendationCall({ "Cross-recommendation candidate fetch failed for \"${seed.title}\"" }) {
+                    cappedRecommendationCall({ "Cross-recommendation candidate fetch failed for ${seed.remoteId}" }) {
                         provider.getRecsById(seed.remoteId)
                     }
                         ?.takeIf { it.isNotEmpty() }

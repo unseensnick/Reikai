@@ -115,8 +115,10 @@ class LibraryUpdateNotifier(
         // RK --> one notice body for this and Refresh library covers' novel pass; hidden content names nobody
         showProgressTitles(
             {
-                val hidden = hiddenContentIds(manga)
-                manga.filterNot { it.id in hidden }.shown().map { it.title }
+                // The worker's own list: a title added while the hidden ids are worked out would be named
+                val updating = manga.toTypedArray().asList()
+                val hidden = hiddenContentIds(updating)
+                updating.filterNot { it.id in hidden }.shown().map { it.title }
             },
             current,
             total,

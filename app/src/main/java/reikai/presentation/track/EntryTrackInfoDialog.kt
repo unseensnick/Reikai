@@ -88,7 +88,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -258,23 +257,28 @@ fun EntryTrackInfoDialogHomeScreen(entry: EntryId) {
     val state by viewModel.state.collectAsState()
     val pendingReplace by viewModel.pendingReplace.collectAsState()
 
+    // The row shown goes with the page, since a merged series can hold another for the same tracker
+    fun TrackItem.push(route: (trackId: Long) -> NavKey) {
+        track?.let { navigator.push(route(it.id)) }
+    }
+
     TrackInfoDialogHome(
         trackItems = state.trackItems,
         dateFormat = dateFormat,
-        onStatusClick = { navigator.push(EntryTrackStatusSelectorRoute(it.tracker.id, entry)) },
-        onChapterClick = { navigator.push(EntryTrackChapterSelectorRoute(it.tracker.id, entry)) },
-        onScoreClick = { navigator.push(EntryTrackScoreSelectorRoute(it.tracker.id, entry)) },
-        onStartDateEdit = { navigator.push(EntryTrackDateSelectorRoute(it.tracker.id, start = true, entry)) },
-        onEndDateEdit = { navigator.push(EntryTrackDateSelectorRoute(it.tracker.id, start = false, entry)) },
+        onStatusClick = { it.push { id -> EntryTrackStatusSelectorRoute(it.tracker.id, id, entry) } },
+        onChapterClick = { it.push { id -> EntryTrackChapterSelectorRoute(it.tracker.id, id, entry) } },
+        onScoreClick = { it.push { id -> EntryTrackScoreSelectorRoute(it.tracker.id, id, entry) } },
+        onStartDateEdit = { it.push { id -> EntryTrackDateSelectorRoute(it.tracker.id, id, start = true, entry) } },
+        onEndDateEdit = { it.push { id -> EntryTrackDateSelectorRoute(it.tracker.id, id, start = false, entry) } },
         onNewSearch = {
             if (it.tracker.id in state.autoMatchTrackerIds) {
                 if (it.tracker is ReplacingWriteTracker) viewModel.askToReplace(it) else viewModel.registerAutoBind(it)
             } else {
-                navigator.push(EntryTrackerSearchRoute(entry, it.tracker.id))
+                navigator.push(EntryTrackerSearchRoute(entry, it.tracker.id, it.track?.id))
             }
         },
         onOpenInBrowser = { openTrackerInBrowser(context, it) },
-        onRemoved = { navigator.push(EntryTrackerRemoveRoute(entry, it.tracker.id)) },
+        onRemoved = { it.push { id -> EntryTrackerRemoveRoute(entry, it.tracker.id, id) } },
         onCopyLink = { context.copyTrackerLink(it) },
         onTogglePrivate = viewModel::togglePrivate,
     )
@@ -302,10 +306,6 @@ private fun Context.copyTrackerLink(trackItem: TrackItem) {
     if (url.isNotBlank()) copyToClipboard(url, url)
 }
 
-/** [trackerId]'s binding among the entry's group tracks, picked as the home page lists it. */
-private suspend fun EntryTrackPort.trackFor(trackerId: Long): Track? =
-    tracks().first().find { it.trackerId == trackerId }
-
 /** What a picker page holds of its binding: still being read, read, or gone before the page opened on it. */
 sealed interface TrackPage<out T> {
     data object Loading : TrackPage<Nothing>
@@ -315,8 +315,8 @@ sealed interface TrackPage<out T> {
     data object Gone : TrackPage<Nothing>
 }
 
-private suspend fun <T> EntryTrackPort.pageFor(trackerId: Long, toValue: (Track) -> T): TrackPage<T> =
-    trackFor(trackerId)?.let { TrackPage.Loaded(toValue(it)) } ?: TrackPage.Gone
+private suspend fun <T> EntryTrackPort.pageFor(trackId: Long, toValue: (Track) -> T): TrackPage<T> =
+    track(trackId)?.let { TrackPage.Loaded(toValue(it)) } ?: TrackPage.Gone
 
 private val <T> TrackPage<T>.loaded: T? get() = (this as? TrackPage.Loaded)?.value
 
@@ -349,24 +349,26 @@ private const val TRACK_PAGE_LOADING_HEIGHT = 120
  * Applies [edit] to the binding as stored now, never to a copy read when the page opened: the write
  * pushes the whole row, so a stale one would send old progress, score and dates back to the tracker.
  */
-private suspend fun EntryTrackPort.editTrack(trackerId: Long, edit: suspend TrackWriter.(DbTrack) -> Unit) {
-    val track = trackFor(trackerId) ?: return
+private suspend fun EntryTrackPort.editTrack(trackId: Long, edit: suspend TrackWriter.(DbTrack) -> Unit) {
+    val track = track(trackId) ?: return
     writer.edit(track.toDbTrack())
 }
 
-// The pickers' routes carry the tracker and the entry only, so a restored sheet reads the binding afresh,
-// and each page draws through [TrackPageContent] once that read lands.
+// The pickers' routes carry ids only, so a restored sheet reads the binding afresh, and each page draws
+// through [TrackPageContent] once that read lands.
 
 @Serializable
 data class EntryTrackStatusSelectorRoute(
     val serviceId: Long,
+    val trackId: Long,
     val entry: EntryId,
 ) : NavKey {
 
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
     @AssistedInject
     class Model(
-        @Assisted private val trackerId: Long,
+        @Assisted trackerId: Long,
+        @Assisted private val trackId: Long,
         @Assisted entry: EntryId,
         @AppCoroutineScope private val appScope: CoroutineScope,
         trackerManager: TrackerManager,
@@ -380,7 +382,7 @@ data class EntryTrackStatusSelectorRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(trackerId: Long, entry: EntryId): Model
+            fun create(trackerId: Long, trackId: Long, entry: EntryId): Model
         }
 
         // The tracker and the port are derived from the ids rather than passed in, so the dialog
@@ -389,7 +391,7 @@ data class EntryTrackStatusSelectorRoute(
         private val port = ports.of(entry)
 
         init {
-            viewModelScope.launch { state.value = port.pageFor(trackerId) { State(it.status) } }
+            viewModelScope.launch { state.value = port.pageFor(trackId) { State(it.status) } }
         }
 
         fun getSelections(): Map<Long, StringResource?> =
@@ -399,7 +401,7 @@ data class EntryTrackStatusSelectorRoute(
 
         fun setStatus() {
             val selection = state.value.loaded?.selection ?: return
-            appScope.launch { port.editTrack(trackerId) { setRemoteStatus(tracker, it, selection) } }
+            appScope.launch { port.editTrack(trackId) { setRemoteStatus(tracker, it, selection) } }
         }
 
         @Immutable
@@ -408,11 +410,11 @@ data class EntryTrackStatusSelectorRoute(
 }
 
 @Composable
-fun EntryTrackStatusSelectorScreen(serviceId: Long, entry: EntryId) {
+fun EntryTrackStatusSelectorScreen(serviceId: Long, trackId: Long, entry: EntryId) {
     val navigator = LocalNavigator.current
     val viewModel =
         assistedMetroViewModel<EntryTrackStatusSelectorRoute.Model, EntryTrackStatusSelectorRoute.Model.Factory> {
-            create(trackerId = serviceId, entry = entry)
+            create(trackerId = serviceId, trackId = trackId, entry = entry)
         }
     val page by viewModel.state.collectAsState()
     TrackPageContent(page, onGone = navigator::pop) { state ->
@@ -432,13 +434,15 @@ fun EntryTrackStatusSelectorScreen(serviceId: Long, entry: EntryId) {
 @Serializable
 data class EntryTrackChapterSelectorRoute(
     val serviceId: Long,
+    val trackId: Long,
     val entry: EntryId,
 ) : NavKey {
 
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
     @AssistedInject
     class Model(
-        @Assisted private val trackerId: Long,
+        @Assisted trackerId: Long,
+        @Assisted private val trackId: Long,
         @Assisted entry: EntryId,
         @AppCoroutineScope private val appScope: CoroutineScope,
         trackerManager: TrackerManager,
@@ -452,7 +456,7 @@ data class EntryTrackChapterSelectorRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(trackerId: Long, entry: EntryId): Model
+            fun create(trackerId: Long, trackId: Long, entry: EntryId): Model
         }
 
         private val tracker = trackerManager.get(trackerId)!!
@@ -460,7 +464,7 @@ data class EntryTrackChapterSelectorRoute(
 
         init {
             viewModelScope.launch {
-                state.value = port.pageFor(trackerId) { track ->
+                state.value = port.pageFor(trackId) { track ->
                     val endRange = if (track.totalChapters > 0) track.totalChapters else 10000
                     State(track.lastChapterRead.toInt(), 0..endRange.toInt(), track.lastChapterRead)
                 }
@@ -473,7 +477,7 @@ data class EntryTrackChapterSelectorRoute(
             val state = state.value.loaded ?: return
             // The picker holds whole chapters, so an unmoved one would truncate 12.5 to 12.
             if (state.selection == state.opened.toInt()) return
-            appScope.launch { port.editTrack(trackerId) { setRemoteLastChapterRead(tracker, it, state.selection) } }
+            appScope.launch { port.editTrack(trackId) { setRemoteLastChapterRead(tracker, it, state.selection) } }
         }
 
         @Immutable
@@ -482,11 +486,11 @@ data class EntryTrackChapterSelectorRoute(
 }
 
 @Composable
-fun EntryTrackChapterSelectorScreen(serviceId: Long, entry: EntryId) {
+fun EntryTrackChapterSelectorScreen(serviceId: Long, trackId: Long, entry: EntryId) {
     val navigator = LocalNavigator.current
     val viewModel =
         assistedMetroViewModel<EntryTrackChapterSelectorRoute.Model, EntryTrackChapterSelectorRoute.Model.Factory> {
-            create(trackerId = serviceId, entry = entry)
+            create(trackerId = serviceId, trackId = trackId, entry = entry)
         }
     val page by viewModel.state.collectAsState()
     TrackPageContent(page, onGone = navigator::pop) { state ->
@@ -506,13 +510,15 @@ fun EntryTrackChapterSelectorScreen(serviceId: Long, entry: EntryId) {
 @Serializable
 data class EntryTrackScoreSelectorRoute(
     val serviceId: Long,
+    val trackId: Long,
     val entry: EntryId,
 ) : NavKey {
 
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
     @AssistedInject
     class Model(
-        @Assisted private val trackerId: Long,
+        @Assisted trackerId: Long,
+        @Assisted private val trackId: Long,
         @Assisted entry: EntryId,
         @AppCoroutineScope private val appScope: CoroutineScope,
         trackerManager: TrackerManager,
@@ -529,12 +535,12 @@ data class EntryTrackScoreSelectorRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(trackerId: Long, entry: EntryId): Model
+            fun create(trackerId: Long, trackId: Long, entry: EntryId): Model
         }
 
         init {
             viewModelScope.launch {
-                state.value = port.pageFor(trackerId) { State.of(tracker.displayScore(it), getSelections()) }
+                state.value = port.pageFor(trackId) { State.of(tracker.displayScore(it), getSelections()) }
             }
         }
 
@@ -545,7 +551,7 @@ data class EntryTrackScoreSelectorRoute(
         fun setScore() {
             val state = state.value.loaded ?: return
             if (state.selection == state.rounded || state.selection !in getSelections()) return
-            appScope.launch { port.editTrack(trackerId) { setRemoteScore(tracker, it, state.selection) } }
+            appScope.launch { port.editTrack(trackId) { setRemoteScore(tracker, it, state.selection) } }
         }
 
         /** [rounded] is where the wheel opened for a score it cannot show, so an unmoved one keeps 7.5. */
@@ -566,11 +572,11 @@ data class EntryTrackScoreSelectorRoute(
 }
 
 @Composable
-fun EntryTrackScoreSelectorScreen(serviceId: Long, entry: EntryId) {
+fun EntryTrackScoreSelectorScreen(serviceId: Long, trackId: Long, entry: EntryId) {
     val navigator = LocalNavigator.current
     val viewModel =
         assistedMetroViewModel<EntryTrackScoreSelectorRoute.Model, EntryTrackScoreSelectorRoute.Model.Factory> {
-            create(trackerId = serviceId, entry = entry)
+            create(trackerId = serviceId, trackId = trackId, entry = entry)
         }
     val page by viewModel.state.collectAsState()
     TrackPageContent(page, onGone = navigator::pop) { state ->
@@ -590,6 +596,7 @@ fun EntryTrackScoreSelectorScreen(serviceId: Long, entry: EntryId) {
 @Serializable
 data class EntryTrackDateSelectorRoute(
     val serviceId: Long,
+    val trackId: Long,
     val start: Boolean,
     val entry: EntryId,
 ) : NavKey {
@@ -597,7 +604,8 @@ data class EntryTrackDateSelectorRoute(
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
     @AssistedInject
     class Model(
-        @Assisted private val trackerId: Long,
+        @Assisted trackerId: Long,
+        @Assisted private val trackId: Long,
         @Assisted private val start: Boolean,
         @Assisted private val entry: EntryId,
         @AppCoroutineScope private val appScope: CoroutineScope,
@@ -613,38 +621,38 @@ data class EntryTrackDateSelectorRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(trackerId: Long, start: Boolean, entry: EntryId): Model
+            fun create(trackerId: Long, trackId: Long, start: Boolean, entry: EntryId): Model
         }
 
         private val tracker = trackerManager.get(trackerId)!!
         private val port = ports.of(entry)
 
         init {
-            viewModelScope.launch { track.value = port.pageFor(trackerId) { it } }
+            viewModelScope.launch { track.value = port.pageFor(trackId) { it } }
         }
 
         fun pickerFor(track: Track) = TrackDatePicker(track, start, tracker.keepsTimeOfReadingDates)
 
         fun setDate(date: TrackDate) {
             appScope.launch {
-                port.editTrack(trackerId) {
+                port.editTrack(trackId) {
                     if (start) setRemoteStartDate(tracker, it, date) else setRemoteFinishDate(tracker, it, date)
                 }
             }
         }
 
         fun confirmRemoveDate(navigator: Navigator) {
-            navigator.push(EntryTrackDateRemoverRoute(tracker.id, start, entry))
+            navigator.push(EntryTrackDateRemoverRoute(tracker.id, trackId, start, entry))
         }
     }
 }
 
 @Composable
-fun EntryTrackDateSelectorScreen(serviceId: Long, start: Boolean, entry: EntryId) {
+fun EntryTrackDateSelectorScreen(serviceId: Long, trackId: Long, start: Boolean, entry: EntryId) {
     val navigator = LocalNavigator.current
     val viewModel =
         assistedMetroViewModel<EntryTrackDateSelectorRoute.Model, EntryTrackDateSelectorRoute.Model.Factory> {
-            create(trackerId = serviceId, start = start, entry = entry)
+            create(trackerId = serviceId, trackId = trackId, start = start, entry = entry)
         }
     val page by viewModel.track.collectAsState()
     TrackPageContent(page, onGone = navigator::pop) { track ->
@@ -711,6 +719,7 @@ fun EntryTrackDateSelectorScreen(serviceId: Long, start: Boolean, entry: EntryId
 @Serializable
 data class EntryTrackDateRemoverRoute(
     val serviceId: Long,
+    val trackId: Long,
     val start: Boolean,
     val entry: EntryId,
 ) : NavKey {
@@ -718,7 +727,8 @@ data class EntryTrackDateRemoverRoute(
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
     @AssistedInject
     class Model(
-        @Assisted private val trackerId: Long,
+        @Assisted trackerId: Long,
+        @Assisted private val trackId: Long,
         @Assisted private val start: Boolean,
         @Assisted entry: EntryId,
         @AppCoroutineScope private val appScope: CoroutineScope,
@@ -730,7 +740,7 @@ data class EntryTrackDateRemoverRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(trackerId: Long, start: Boolean, entry: EntryId): Model
+            fun create(trackerId: Long, trackId: Long, start: Boolean, entry: EntryId): Model
         }
 
         private val tracker = trackerManager.get(trackerId)!!
@@ -740,7 +750,7 @@ data class EntryTrackDateRemoverRoute(
 
         fun removeDate() {
             appScope.launch {
-                port.editTrack(trackerId) {
+                port.editTrack(trackId) {
                     if (start) setRemoteStartDate(tracker, it, null) else setRemoteFinishDate(tracker, it, null)
                 }
             }
@@ -749,10 +759,10 @@ data class EntryTrackDateRemoverRoute(
 }
 
 @Composable
-fun EntryTrackDateRemoverScreen(serviceId: Long, start: Boolean, entry: EntryId) {
+fun EntryTrackDateRemoverScreen(serviceId: Long, trackId: Long, start: Boolean, entry: EntryId) {
     val navigator = LocalNavigator.current
     val viewModel = assistedMetroViewModel<EntryTrackDateRemoverRoute.Model, EntryTrackDateRemoverRoute.Model.Factory> {
-        create(trackerId = serviceId, start = start, entry = entry)
+        create(trackerId = serviceId, trackId = trackId, start = start, entry = entry)
     }
     AlertDialogContent(
         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
@@ -802,6 +812,7 @@ fun EntryTrackDateRemoverScreen(serviceId: Long, start: Boolean, entry: EntryId)
 data class EntryTrackerSearchRoute(
     val entry: EntryId,
     val serviceId: Long,
+    val trackId: Long?,
 ) : NavKey {
 
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
@@ -809,6 +820,7 @@ data class EntryTrackerSearchRoute(
     class Model(
         @Assisted entry: EntryId,
         @Assisted private val trackerId: Long,
+        @Assisted private val trackId: Long?,
         @Assisted savedState: SavedStateHandle,
         @AppCoroutineScope private val appScope: CoroutineScope,
         private val context: Context,
@@ -830,7 +842,7 @@ data class EntryTrackerSearchRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(entry: EntryId, trackerId: Long, savedState: SavedStateHandle): Model
+            fun create(entry: EntryId, trackerId: Long, trackId: Long?, savedState: SavedStateHandle): Model
         }
 
         private val tracker = trackerManager.get(trackerId)!!
@@ -850,7 +862,7 @@ data class EntryTrackerSearchRoute(
         init {
             val restored = query.text.toString()
             viewModelScope.launch {
-                val track = port.trackFor(trackerId)
+                val track = trackId?.let { port.track(it) }
                 currentUrl = track?.remoteUrl
                 val prefill = track?.title ?: port.title().orEmpty()
                 // A query restored with the page, or typed while the reads ran, is the user's to keep
@@ -922,10 +934,10 @@ data class EntryTrackerSearchRoute(
 }
 
 @Composable
-fun EntryTrackerSearchScreen(entry: EntryId, serviceId: Long) {
+fun EntryTrackerSearchScreen(entry: EntryId, serviceId: Long, trackId: Long?) {
     val navigator = LocalNavigator.current
     val viewModel = assistedMetroViewModel<EntryTrackerSearchRoute.Model, EntryTrackerSearchRoute.Model.Factory> {
-        create(entry = entry, trackerId = serviceId, savedState = it.createSavedStateHandle())
+        create(entry = entry, trackerId = serviceId, trackId = trackId, savedState = it.createSavedStateHandle())
     }
 
     val state by viewModel.state.collectAsState()
@@ -967,13 +979,15 @@ fun EntryTrackerSearchScreen(entry: EntryId, serviceId: Long) {
 data class EntryTrackerRemoveRoute(
     val entry: EntryId,
     val serviceId: Long,
+    val trackId: Long,
 ) : NavKey {
 
     // Not private: a graph-contributed factory has to be visible to the generated graph code.
     @AssistedInject
     class Model(
         @Assisted entry: EntryId,
-        @Assisted private val trackerId: Long,
+        @Assisted trackerId: Long,
+        @Assisted private val trackId: Long,
         private val removal: RemoteFirstRemoval,
         trackerManager: TrackerManager,
         ports: EntryTrackPorts,
@@ -983,7 +997,7 @@ data class EntryTrackerRemoveRoute(
         @ManualViewModelAssistedFactoryKey
         @ContributesIntoMap(AppScope::class)
         interface Factory : ManualViewModelAssistedFactory {
-            fun create(entry: EntryId, trackerId: Long): Model
+            fun create(entry: EntryId, trackerId: Long, trackId: Long): Model
         }
 
         private val tracker = trackerManager.get(trackerId)!!
@@ -994,7 +1008,7 @@ data class EntryTrackerRemoveRoute(
             field = MutableStateFlow<TrackPage<Track>>(TrackPage.Loading)
 
         init {
-            viewModelScope.launch { track.value = port.pageFor(trackerId) { it } }
+            viewModelScope.launch { track.value = port.pageFor(trackId) { it } }
         }
 
         fun getName() = tracker.name
@@ -1012,10 +1026,10 @@ data class EntryTrackerRemoveRoute(
 }
 
 @Composable
-fun EntryTrackerRemoveScreen(entry: EntryId, serviceId: Long) {
+fun EntryTrackerRemoveScreen(entry: EntryId, serviceId: Long, trackId: Long) {
     val navigator = LocalNavigator.current
     val viewModel = assistedMetroViewModel<EntryTrackerRemoveRoute.Model, EntryTrackerRemoveRoute.Model.Factory> {
-        create(entry = entry, trackerId = serviceId)
+        create(entry = entry, trackerId = serviceId, trackId = trackId)
     }
     val serviceName = viewModel.getName()
     var removeRemoteTrack by remember { mutableStateOf(false) }
@@ -1143,11 +1157,11 @@ private val sheetFade = fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOu
 /** The track sheet's pages, drawn by the sheet's own navigator. A page registered nowhere crashes when pushed. */
 internal fun EntryProviderScope<NavKey>.trackSheetEntries() {
     entry<EntryTrackInfoDialogHomeRoute> { EntryTrackInfoDialogHomeScreen(it.entry) }
-    entry<EntryTrackStatusSelectorRoute> { EntryTrackStatusSelectorScreen(it.serviceId, it.entry) }
-    entry<EntryTrackChapterSelectorRoute> { EntryTrackChapterSelectorScreen(it.serviceId, it.entry) }
-    entry<EntryTrackScoreSelectorRoute> { EntryTrackScoreSelectorScreen(it.serviceId, it.entry) }
-    entry<EntryTrackDateSelectorRoute> { EntryTrackDateSelectorScreen(it.serviceId, it.start, it.entry) }
-    entry<EntryTrackDateRemoverRoute> { EntryTrackDateRemoverScreen(it.serviceId, it.start, it.entry) }
-    entry<EntryTrackerSearchRoute> { EntryTrackerSearchScreen(it.entry, it.serviceId) }
-    entry<EntryTrackerRemoveRoute> { EntryTrackerRemoveScreen(it.entry, it.serviceId) }
+    entry<EntryTrackStatusSelectorRoute> { EntryTrackStatusSelectorScreen(it.serviceId, it.trackId, it.entry) }
+    entry<EntryTrackChapterSelectorRoute> { EntryTrackChapterSelectorScreen(it.serviceId, it.trackId, it.entry) }
+    entry<EntryTrackScoreSelectorRoute> { EntryTrackScoreSelectorScreen(it.serviceId, it.trackId, it.entry) }
+    entry<EntryTrackDateSelectorRoute> { EntryTrackDateSelectorScreen(it.serviceId, it.trackId, it.start, it.entry) }
+    entry<EntryTrackDateRemoverRoute> { EntryTrackDateRemoverScreen(it.serviceId, it.trackId, it.start, it.entry) }
+    entry<EntryTrackerSearchRoute> { EntryTrackerSearchScreen(it.entry, it.serviceId, it.trackId) }
+    entry<EntryTrackerRemoveRoute> { EntryTrackerRemoveScreen(it.entry, it.serviceId, it.trackId) }
 }

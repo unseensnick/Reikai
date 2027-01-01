@@ -43,7 +43,12 @@ class LocalSeriesLanguageMigration(
             }
             novelRepository.getFavorites().filter { LocalNovelSource.isLocal(it.source) }.forEach { novel ->
                 runCatchingCancellable { localNovelSource.parseNovel(novel.url) }
-                    .onFailure { logcat(LogPriority.ERROR, it) { "Reading local novel ${novel.url} failed" } }
+                    // Its message can name the folder, which is the title
+                    .onFailure {
+                        logcat(LogPriority.ERROR) {
+                            "Reading local novel ${novel.id} failed: ${it.javaClass.simpleName}"
+                        }
+                    }
             }
         }
         return true

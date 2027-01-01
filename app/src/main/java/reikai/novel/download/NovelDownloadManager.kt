@@ -450,7 +450,7 @@ class NovelDownloadManager(
         if (withIOContext { provider.renameNovel(novel, newTitle) }) {
             cache.renameNovel(novel, newTitle)
         } else {
-            logcat(LogPriority.ERROR) { "Failed to rename novel download folder: ${dir.name}" }
+            logcat(LogPriority.ERROR) { "Failed to rename the download folder of novel ${novel.id}" }
         }
     }
 

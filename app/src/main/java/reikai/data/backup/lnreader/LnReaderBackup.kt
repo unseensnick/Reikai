@@ -173,7 +173,8 @@ internal class LnReaderBackupReader(private val open: () -> InputStream) {
                 val novel = try {
                     json.decodeFromString<LnReaderNovel>(read(stream))
                 } catch (e: SerializationException) {
-                    logcat(LogPriority.WARN, e) { "LNReader import skipped $name" }
+                    // Its message quotes the file, the title included
+                    logcat(LogPriority.WARN) { "LNReader import skipped $name: ${e.javaClass.simpleName}" }
                     return@entries
                 }
                 block(novel)

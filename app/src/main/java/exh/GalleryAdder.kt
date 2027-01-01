@@ -65,7 +65,7 @@ class GalleryAdder(
         forceSource: UrlImportableSource? = null,
         retry: Int = 1,
     ): GalleryAddEvent {
-        logcat { "Importing gallery: $url (fav=$fav)" }
+        logcat { "Importing a gallery (fav=$fav)" }
         return try {
             val uri = url.toUri()
 
@@ -133,10 +133,10 @@ class GalleryAdder(
                 GalleryAddEvent.Success(url, manga, context)
             }
         } catch (e: EHentai.GalleryNotFoundException) {
-            logcat(LogPriority.WARN, e) { "Gallery not found: $url" }
+            logcat(LogPriority.WARN, e) { "Gallery not found" }
             GalleryAddEvent.Fail.NotFound(url, context)
         } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "Could not add gallery: $url" }
+            logcat(LogPriority.WARN, e) { "Could not add a gallery" }
             GalleryAddEvent.Fail.Error(
                 url,
                 ((e.message ?: "Unknown error") + " (Gallery: $url)").trim(),

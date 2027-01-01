@@ -46,7 +46,7 @@ internal object DownloadFolderMerge {
         }
         val bytes = chapters.sumOf(::sizeOf)
         if (!hasRoomToCopy(DiskUtil.getAvailableStorageSpace(into), bytes)) {
-            logcat(LogPriority.WARN) { "No room to merge ${from.name} into ${into.name}: $bytes bytes" }
+            logcat(LogPriority.WARN) { "No room to merge two download folders: $bytes bytes" }
             return FolderCarry(finished = false, changed = false)
         }
 
@@ -56,10 +56,10 @@ internal object DownloadFolderMerge {
         // an earlier run set aside in it counts as spent, anything else still listed keeps it
         val parked = placed > 0 && from.parkIfSpent(context)
         if (!parked && Moved.LEFT in results) {
-            logcat { "Merged ${from.name} into ${into.name}; the chapters the survivor already had stay in it" }
+            logcat { "Merged two download folders; the chapters the survivor already had stay in it" }
         }
         val empty = results.count { it == Moved.EMPTY }
-        if (empty > 0) logcat { "Left $empty empty chapter folders in ${from.name}" }
+        if (empty > 0) logcat { "Left $empty empty chapter folders" }
         return FolderCarry(finished = Moved.FAILED !in results, changed = placed > 0)
     }
 
@@ -74,7 +74,7 @@ internal object DownloadFolderMerge {
         }
         val tempName = name + COPY_SUFFIX
         val copy = runCatching { into.copyVerified(context, chapter, tempName) }
-            .onFailure { logcat(LogPriority.WARN, it) { "Copying $name into ${into.name} failed" } }
+            .onFailure { logcat(LogPriority.WARN, it) { "Copying a chapter into the merged folder failed" } }
             .getOrNull() ?: return Moved.FAILED
         // A download for the survivor may have written the name since the listing
         if (into.findFile(name) != null) {
@@ -85,7 +85,7 @@ internal object DownloadFolderMerge {
             val _ = copy.deleteTree()
             return Moved.FAILED
         }
-        if (!chapter.retireMoved(copy)) logcat(LogPriority.WARN) { "Merged $name, but its old copy still stands" }
+        if (!chapter.retireMoved(copy)) logcat(LogPriority.WARN) { "Merged a chapter, but its old copy still stands" }
         return Moved.PLACED
     }
 

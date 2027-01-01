@@ -127,7 +127,7 @@ class NovelChapterRepositoryImpl(
     override suspend fun insert(chapter: NovelChapter): Long? = try {
         database.transactionWithResult { insertRow(chapter) }
     } catch (e: Exception) {
-        logcat(LogPriority.ERROR, e) { "Failed to insert novel chapter '${chapter.url}' (novelId=${chapter.novelId})" }
+        logcat(LogPriority.ERROR, e) { "Failed to insert a novel chapter (novelId=${chapter.novelId})" }
         null
     }
 

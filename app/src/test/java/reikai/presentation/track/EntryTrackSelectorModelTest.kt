@@ -3,6 +3,7 @@ package reikai.presentation.track
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -30,7 +32,7 @@ import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.track.model.TrackDate
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
-/** The track sheet's pickers, whose routes carry only the tracker and the entry, for both content types. */
+/** The track sheet's pickers, whose routes carry ids only, for both content types. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EntryTrackSelectorModelTest {
 
@@ -63,12 +65,39 @@ class EntryTrackSelectorModelTest {
     @ParameterizedTest
     @MethodSource("entries")
     fun `an edit writes the binding as stored now, not as the page opened on it`(entry: EntryId) = runTest {
-        val model = EntryTrackStatusSelectorRoute.Model(TRACKER_ID, entry, appScope(), trackerManager(), ports())
+        val model = EntryTrackStatusSelectorRoute.Model(
+            TRACKER_ID,
+            ROW_ID,
+            entry,
+            appScope(),
+            trackerManager(),
+            ports(),
+        )
         stored.value = listOf(track(lastChapterRead = 8.0))
 
         model.setStatus()
 
         written.single().last_chapter_read shouldBe 8.0
+    }
+
+    /** A merged series can hold a row of its own for the tracker beside the one the sheet shows. */
+    @ParameterizedTest
+    @MethodSource("entries")
+    fun `an edit reaches the row the sheet showed, not the entry's own copy`(entry: EntryId) = runTest {
+        stored.value = listOf(track(lastChapterRead = 5.0), track(lastChapterRead = 12.0, id = SIBLING_ROW_ID))
+        val model =
+            EntryTrackStatusSelectorRoute.Model(
+                TRACKER_ID,
+                SIBLING_ROW_ID,
+                entry,
+                appScope(),
+                trackerManager(),
+                ports(),
+            )
+
+        model.setStatus()
+
+        written.single().last_chapter_read shouldBe 12.0
     }
 
     /** A binding removed elsewhere, or before a restored sheet reopened, leaves the page nothing to edit. */
@@ -77,7 +106,14 @@ class EntryTrackSelectorModelTest {
     fun `a picker opened on a binding that is gone says so`(entry: EntryId) = runTest {
         stored.value = emptyList()
 
-        val model = EntryTrackStatusSelectorRoute.Model(TRACKER_ID, entry, appScope(), trackerManager(), ports())
+        val model = EntryTrackStatusSelectorRoute.Model(
+            TRACKER_ID,
+            ROW_ID,
+            entry,
+            appScope(),
+            trackerManager(),
+            ports(),
+        )
 
         model.state.value shouldBe TrackPage.Gone
     }
@@ -89,6 +125,7 @@ class EntryTrackSelectorModelTest {
         val model = EntryTrackerRemoveRoute.Model(
             EntryId.Manga(1L),
             TRACKER_ID,
+            ROW_ID,
             mockk(),
             trackerManager(),
             ports(tracks = MutableSharedFlow()),
@@ -124,7 +161,14 @@ class EntryTrackSelectorModelTest {
         every { tracker.getScoreList() } returns (0..10).map(Int::toString)
         every { tracker.displayScore(any()) } returns "7.5"
         val model =
-            EntryTrackScoreSelectorRoute.Model(TRACKER_ID, EntryId.Manga(1L), appScope(), trackerManager(), ports())
+            EntryTrackScoreSelectorRoute.Model(
+                TRACKER_ID,
+                ROW_ID,
+                EntryId.Manga(1L),
+                appScope(),
+                trackerManager(),
+                ports(),
+            )
 
         model.state.value shouldBe TrackPage.Loaded(EntryTrackScoreSelectorRoute.Model.State("7", rounded = "7"))
         model.setSelection("7")
@@ -147,7 +191,14 @@ class EntryTrackSelectorModelTest {
     }
 
     private fun TestScope.chapterModel() =
-        EntryTrackChapterSelectorRoute.Model(TRACKER_ID, EntryId.Manga(1L), appScope(), trackerManager(), ports())
+        EntryTrackChapterSelectorRoute.Model(
+            TRACKER_ID,
+            ROW_ID,
+            EntryId.Manga(1L),
+            appScope(),
+            trackerManager(),
+            ports(),
+        )
 
     private fun TestScope.appScope(): CoroutineScope {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
@@ -161,7 +212,7 @@ class EntryTrackSelectorModelTest {
 
     private fun ports(tracks: Flow<List<Track>> = stored): EntryTrackPorts {
         val port = mockk<EntryTrackPort> {
-            every { tracks() } returns tracks
+            coEvery { track(any()) } coAnswers { tracks.first().find { it.id == firstArg<Long>() } }
             every { writer } returns fakeWriter
         }
         return mockk { every { of(any()) } returns port }
@@ -169,12 +220,14 @@ class EntryTrackSelectorModelTest {
 
     companion object {
         private const val TRACKER_ID = 5L
+        private const val ROW_ID = 1L
+        private const val SIBLING_ROW_ID = 2L
 
         @JvmStatic
         fun entries() = listOf(EntryId.Manga(1L), EntryId.Novel(1L))
 
-        private fun track(lastChapterRead: Double) = Track(
-            id = 1L,
+        private fun track(lastChapterRead: Double, id: Long = ROW_ID) = Track(
+            id = id,
             mangaId = 1L,
             trackerId = TRACKER_ID,
             remoteId = 7L,

@@ -1399,7 +1399,7 @@ class TrackWriteRaceConformanceTest {
         /** The tracking sheet's removal, from this app alone unless [alsoFromService]. */
         fun remove(entry: Long, alsoFromService: Boolean = false) {
             val port = mockk<EntryTrackPort> {
-                every { tracks() } answers { flowOf(listOfNotNull(row(entry)?.toDomainTrack(idRequired = false))) }
+                coEvery { track(any()) } answers { row(entry)?.toDomainTrack(idRequired = false) }
                 coEvery { unbindInGroup(any()) } answers { forget(entry) }
             }
             port.removeTrack(RemoteFirstRemoval(context, scope), tracker, sheetRow(entry), alsoFromService)

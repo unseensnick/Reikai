@@ -74,7 +74,7 @@ data class LnPluginLoadFailure(
 
         /** What to call a plugin in a message: the name it last loaded under, else its script's file name. */
         fun pluginName(url: String, seen: LnSourceIdentity?): String =
-            seen?.name ?: url.substringAfterLast('/').substringBeforeLast('.')
+            seen?.name ?: loggableUrl(url).substringAfterLast('/').substringBeforeLast('.')
     }
 }
 

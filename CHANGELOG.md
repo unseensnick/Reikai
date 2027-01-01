@@ -513,6 +513,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Opening a link, share sheet, file picker or system setting with no app to handle it now says so instead of closing the app (from Mihon).**
 - **Picking a storage folder the app can't write to now says so instead of saving it (from Mihon).** Upstream: mihonapp/mihon#3510.
 - **Novel find-and-replace rules and code snippets keep what you typed when the screen rotates while you edit them.**
+- **Logs you share now name fewer of the series, chapters and links you read.**
 - **Typing a novel find-and-replace rule no longer freezes the editor.**
 - **Settings -> Advanced -> Clear cookies and Clear WebView data now also sign novel plugins out of their sites.**
 - **Settings -> Advanced -> Clear database now also clears the novel History entries you removed, with their reading time.**
@@ -643,6 +644,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Adding a series to the library from Updates or History now says so when the add fails.**
 - **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.** Missing local chapters and delayed saves from the reader or Read aloud can no longer bring back cleared activity.
 - **A novel's newest chapters now sit at the top of Updates, as a manga's do.** Before, a batch of new chapters listed oldest first.
+- **The library update notification no longer names an adult title that should be hidden when it joins an update already running.**
 - **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
 - **Home-screen update widgets now show the cover set in Edit info and redraw straight away after a cover edit or a merge.**
 - **After a long press drops a collapsed group from a selection in Updates or History, the next long press selects only the row pressed.**

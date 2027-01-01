@@ -29,6 +29,12 @@ class LnPluginLoadFailureTest {
         LnPluginLoadFailure.of(url, error, metadata, seen = null).reason shouldBe LnPluginLoadFailure.Reason.Malformed
     }
 
+    /** The name goes into the crash log people share, and a repo's address can carry an access token. */
+    @Test
+    fun `a plugin never loaded is named by its script, without the address's token`() {
+        LnPluginLoadFailure.pluginName("https://repo.test/plugin.js?token=a.b", seen = null) shouldBe "plugin"
+    }
+
     /** The refetch fails inside OkHttp's bare IOException, so the cause worth showing is two levels down. */
     @Test
     fun `a plugin whose script could not be fetched again is missing and names the real cause`() {

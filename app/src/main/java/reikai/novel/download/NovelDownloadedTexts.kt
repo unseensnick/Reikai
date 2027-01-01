@@ -100,7 +100,9 @@ class NovelDownloadedTexts(
             val text = runCatchingCancellable {
                 read(chapter)?.let { Jsoup.parse(htmlOf(it, chapter)).body().text() }
             }
-                .onFailure { logcat(LogPriority.WARN, it) { "Could not read the downloaded text of ${chapter.name}" } }
+                .onFailure {
+                    logcat(LogPriority.WARN, it) { "Could not read the downloaded text of chapter ${chapter.id}" }
+                }
                 .getOrNull()
             onChapter(chapter, text)
         }

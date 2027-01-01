@@ -252,13 +252,13 @@ class ReikaiRoutesTest(private val name: String, private val route: NavKey, priv
             RecentsTabRoute to DrawnBy.TABS,
             StatsTabRoute to DrawnBy.TABS,
             EntryTrackInfoDialogHomeRoute(EntryId.Novel(1L)) to DrawnBy.TRACK_SHEET,
-            EntryTrackStatusSelectorRoute(3L, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
-            EntryTrackChapterSelectorRoute(3L, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
-            EntryTrackScoreSelectorRoute(3L, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
-            EntryTrackDateSelectorRoute(3L, start = true, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
-            EntryTrackDateRemoverRoute(3L, start = false, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
-            EntryTrackerSearchRoute(EntryId.Novel(2L), 3L) to DrawnBy.TRACK_SHEET,
-            EntryTrackerRemoveRoute(EntryId.Novel(2L), 3L) to DrawnBy.TRACK_SHEET,
+            EntryTrackStatusSelectorRoute(3L, 4L, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
+            EntryTrackChapterSelectorRoute(3L, 4L, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
+            EntryTrackScoreSelectorRoute(3L, 4L, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
+            EntryTrackDateSelectorRoute(3L, 4L, start = true, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
+            EntryTrackDateRemoverRoute(3L, 4L, start = false, EntryId.Manga(2L)) to DrawnBy.TRACK_SHEET,
+            EntryTrackerSearchRoute(EntryId.Novel(2L), 3L, trackId = null) to DrawnBy.TRACK_SHEET,
+            EntryTrackerRemoveRoute(EntryId.Novel(2L), 3L, 4L) to DrawnBy.TRACK_SHEET,
         )
 
         @JvmStatic
