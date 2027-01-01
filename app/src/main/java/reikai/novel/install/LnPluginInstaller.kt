@@ -7,6 +7,7 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.ResponseBody.Companion.asResponseBody
@@ -24,6 +26,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.network.capRepositoryIndex
 import reikai.network.repositoryIndexRequest
 import reikai.novel.host.LnPluginHost
+import reikai.novel.host.LnPluginInfo
 import reikai.novel.host.LnPluginLoader
 import reikai.novel.host.loggableUrl
 import reikai.novel.registry.LnRegistry
@@ -164,9 +167,21 @@ class LnPluginInstaller(
         val info = host.inspectPlugin(src, metadata?.iconUrl, metadata?.lang, trustedId = installedAs)
         // Before storing, so a plugin claiming a built-in's id is refused without leaving a script behind.
         manager.requireRegistrable(info.id)
-        // Stored only once it loads, so a broken new version leaves the installed one in place.
+        val storeStylesheet = fetchStylesheet(canonical, metadata?.customCssUrl)
+        // Stored only once it loads, so a broken new version leaves the installed one in place. In one go from here, as
+        // a stop part way would leave the new script beside the old stylesheet and record
+        return withContext(NonCancellable) { storeInstall(canonical, metadata, src, info, storeStylesheet) }
+    }
+
+    private suspend fun storeInstall(
+        canonical: String,
+        metadata: LnInstalledPluginMetadata?,
+        src: String,
+        info: LnPluginInfo,
+        storeStylesheet: suspend () -> NovelChapterStylesheet?,
+    ): LnPluginSource {
         loader.store(canonical, src)
-        val source = LnPluginSource(host, info, refreshStylesheet(canonical, metadata?.customCssUrl))
+        val source = LnPluginSource(host, info, storeStylesheet())
 
         // A plugin's identity is [info.id], not its URL. Drop any prior install of the same plugin (the
         // same plugin from a different/old repo, or a URL carried in by a restore) so installing
@@ -242,10 +257,14 @@ class LnPluginInstaller(
             val info = host.inspectPlugin(src, metadata?.iconUrl, metadata?.lang, expectedId = metadata?.pluginId)
             // Recorded as this plugin's load failure rather than thrown from the register below.
             manager.requireRegistrable(info.id)
-            if (stored == null) loader.store(url, src)
-            // A missing script means the stylesheet went with it, so it is fetched again with it.
+            // A missing script means the stylesheet went with it, so it is fetched again with it, and both are stored in
+            // one go: a script stored alone is found by every later load, which then never fetches the stylesheet.
             val stylesheet = if (stored == null) {
-                refreshStylesheet(url, metadata?.customCssUrl)
+                val storeStylesheet = fetchStylesheet(url, metadata?.customCssUrl)
+                withContext(NonCancellable) {
+                    loader.store(url, src)
+                    storeStylesheet()
+                }
             } else {
                 loader.installedStylesheet(url)?.let(::NovelChapterStylesheet)
             }
@@ -292,15 +311,17 @@ class LnPluginInstaller(
      * one when it names none, as LNReader does on install. A failed fetch keeps the stored one rather than
      * failing the install over styling.
      */
-    private suspend fun refreshStylesheet(pluginUrl: String, cssUrl: String?): NovelChapterStylesheet? {
+    private suspend fun fetchStylesheet(pluginUrl: String, cssUrl: String?): suspend () -> NovelChapterStylesheet? {
         val css = cssUrl?.let {
             runCatchingCancellable { loader.download(it) }.getOrElse { e ->
                 logcat(LogPriority.WARN, e) { "plugin stylesheet download failed: ${loggableUrl(it)}" }
-                return loader.installedStylesheet(pluginUrl)?.let(::NovelChapterStylesheet)
+                return { loader.installedStylesheet(pluginUrl)?.let(::NovelChapterStylesheet) }
             }
         }
-        loader.storeStylesheet(pluginUrl, css)
-        return css?.let(::NovelChapterStylesheet)
+        return {
+            loader.storeStylesheet(pluginUrl, css)
+            css?.let(::NovelChapterStylesheet)
+        }
     }
 
     /**

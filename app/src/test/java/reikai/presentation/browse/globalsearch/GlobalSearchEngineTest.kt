@@ -2,8 +2,10 @@ package reikai.presentation.browse.globalsearch
 
 import eu.kanade.domain.source.service.SourcePreferences
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -27,14 +29,19 @@ class GlobalSearchEngineTest {
     private val preferences = ReikaiSourcePreferences(store)
 
     /** Answers with one source under All and none under Pinned, recording the filter it was asked for. */
-    private class FakeProvider : GlobalSearchProvider {
+    private class FakeProvider(private val listing: suspend () -> Unit = {}) : GlobalSearchProvider {
+        val searched = mutableListOf<String>()
         val asked = mutableListOf<SearchSourceFilter>()
         override val contentType = ContentType.MANGA
         override suspend fun sources(filter: SearchSourceFilter): List<BrowseSearchRow> {
             asked += filter
+            listing()
             return if (filter == SearchSourceFilter.All) listOf(row()) else emptyList()
         }
-        override suspend fun search(row: BrowseSearchRow, query: String): List<EntryBrowseRow> = emptyList()
+        override suspend fun search(row: BrowseSearchRow, query: String): List<EntryBrowseRow> {
+            searched += query
+            return emptyList()
+        }
     }
 
     // The engine searches on IO, which this puts on the test scheduler beside Main.
@@ -98,6 +105,23 @@ class GlobalSearchEngineTest {
         val provider = FakeProvider()
         engine(provider, initial = SearchSourceFilter.All).state.first { it.searched }
         provider.asked.first() shouldBe SearchSourceFilter.All
+    }
+
+    /** A plugin that failed to load is tried again as the sources are listed, which can take seconds. */
+    @Test
+    fun `a source change while a new query lists its sources searches them for that query`() = runTest(dispatcher) {
+        var slow = false
+        val provider = FakeProvider { if (slow) delay(1_000) }
+        val engine = engine(provider, initial = SearchSourceFilter.All)
+        engine.state.first { it.searched && it.progress == it.total }
+        slow = true
+
+        engine.updateQuery("other")
+        engine.search("other")
+        engine.setContentType(ContentType.MANGA)
+        advanceUntilIdle()
+
+        provider.searched shouldBe listOf("query", "other")
     }
 
     @Test

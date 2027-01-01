@@ -5,6 +5,7 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.util.removeCovers
 import reikai.domain.library.EntryLibraryRemoval
+import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalVolumeHandBack
 import reikai.domain.track.source.SourceTrackerDispatcher
@@ -17,11 +18,12 @@ import kotlin.time.Instant
 class RemoveMangaFromLibrary(
     mergeManager: MangaMergeManager,
     sourceTracker: SourceTrackerDispatcher,
+    hidden: LibraryHiddenRepository,
     private val getManga: GetManga,
     private val updateManga: UpdateManga,
     private val coverCache: CoverCache,
     localVolumes: () -> LocalVolumeHandBack,
-) : EntryLibraryRemoval(mergeManager, sourceTracker, localVolumes) {
+) : EntryLibraryRemoval(mergeManager, sourceTracker, hidden, localVolumes) {
 
     override val storedType = StoredType.MANGA
 

@@ -20,8 +20,12 @@ object DownloadPacing {
     /** A source's delay as the downloader keeps it: its own or the global one, lifted to its minimum. */
     fun effectiveDelay(ownMs: Long?, globalMs: Long, minimumMs: Long): Long = maxOf(ownMs ?: globalMs, minimumMs)
 
-    /** The delays a source can be given: none below the least it declares, which it would not keep to. */
-    fun delayOptions(minimumMs: Long): List<Long> = DELAY_OPTIONS_MS.filter { it >= minimumMs }
+    /**
+     * The delays a source can be given: none below the least it declares, which it would not keep to, and that least
+     * alone where it is past every stop, since a slider needs one.
+     */
+    fun delayOptions(minimumMs: Long): List<Long> =
+        DELAY_OPTIONS_MS.filter { it >= minimumMs }.ifEmpty { listOf(minimumMs) }
 
     fun next(currentMs: Long, succeeded: Boolean, floorMs: Long): Long = if (floorMs <= 0L) {
         0L

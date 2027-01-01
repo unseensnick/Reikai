@@ -53,6 +53,7 @@ class RemoveNovelsFromLibraryTest {
         return RemoveNovelsFromLibrary(
             mergeManager = mockk(relaxed = true),
             sourceTracker = mockk(relaxed = true),
+            hidden = mockk(relaxed = true),
             novelRepository = repository,
             coverCache = coverCache,
             localVolumes = { mockk(relaxed = true) },

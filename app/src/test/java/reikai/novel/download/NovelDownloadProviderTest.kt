@@ -98,6 +98,19 @@ class NovelDownloadProviderTest {
         sourceFoldersById(folders).getValue("tachiyomi_123").name shouldBe "tachiyomi_123"
     }
 
+    /** A write killed between its two renames leaves the earlier copy aside, and a scan puts it back where it can. */
+    @Test
+    fun `a deleted chapter does not come back from the copy a killed write set aside`() {
+        val _ = provider.writeChapter(novel, chapter, "<p>text</p>")
+        val folder = provider.findNovelDir(novel)!!
+        val file = File(root, "${novel.source}/${folder.name}/${provider.chapterFileName(chapter)}")
+        file.copyTo(File(file.path + ".old"))
+
+        provider.deleteChapters(novel, listOf(chapter))
+
+        provider.recoveredFiles(folder).mapNotNull { it.name } shouldBe emptyList()
+    }
+
     /** The provider keeps the folders it read, so a source folder made outside the app since must not be twinned. */
     @Test
     fun `a write after a source folder appeared outside the app uses that folder`() {

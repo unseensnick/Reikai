@@ -372,7 +372,7 @@ class NovelDownloadManagerFailureTest {
 
 private const val LOCALIZE = "tachiyomi.core.common.i18n.LocalizeKt"
 
-/** An in-memory SharedPreferences, enough for the download stores' strings and the tracking queues' floats. */
+/** An in-memory SharedPreferences, enough for the download stores' strings and the tracking queues' floats and flags. */
 internal class FakeSharedPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
 
@@ -387,7 +387,7 @@ internal class FakeSharedPreferences : SharedPreferences {
     override fun getInt(key: String, defValue: Int): Int = defValue
     override fun getLong(key: String, defValue: Long): Long = defValue
     override fun getFloat(key: String, defValue: Float): Float = values[key] as? Float ?: defValue
-    override fun getBoolean(key: String, defValue: Boolean): Boolean = defValue
+    override fun getBoolean(key: String, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
     override fun contains(key: String): Boolean = key in values
     override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener) {}
     override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener) {}

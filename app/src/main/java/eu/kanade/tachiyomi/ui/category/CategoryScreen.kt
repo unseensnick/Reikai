@@ -133,10 +133,12 @@ private fun CategoryManager(
             onDismissRequest = onDismissDialog,
             onDelete = { onDelete(dialog.category) },
             category = dialog.category.name,
+            widensUpdates = successState.deleteWidensUpdates,
         )
         // Bulk-delete confirmation -> deferred delete + undo snackbar
         CategoryDialog.DeleteSelected -> CategoryDeleteSelectedDialog(
             count = successState.selection.size,
+            widensUpdates = successState.deleteWidensUpdates,
             onDismissRequest = onDismissDialog,
             onDelete = onDeleteSelected,
         )

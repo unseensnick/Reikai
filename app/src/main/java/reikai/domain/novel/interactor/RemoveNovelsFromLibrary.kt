@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import reikai.domain.entry.EntryId
 import reikai.domain.library.EntryLibraryRemoval
+import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalVolumeHandBack
 import reikai.domain.novel.NovelMergeManager
@@ -18,10 +19,11 @@ import kotlin.time.Instant
 class RemoveNovelsFromLibrary(
     mergeManager: NovelMergeManager,
     sourceTracker: SourceTrackerDispatcher,
+    hidden: LibraryHiddenRepository,
     private val novelRepository: NovelRepository,
     private val coverCache: CoverCache,
     localVolumes: () -> LocalVolumeHandBack,
-) : EntryLibraryRemoval(mergeManager, sourceTracker, localVolumes) {
+) : EntryLibraryRemoval(mergeManager, sourceTracker, hidden, localVolumes) {
 
     override val storedType = StoredType.NOVELS
 

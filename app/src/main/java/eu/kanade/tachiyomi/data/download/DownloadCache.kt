@@ -48,6 +48,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.DownloadReservations
+import reikai.domain.download.UnsavedIndexMark
 import reikai.domain.library.StoredType
 import reikai.storage.recoverInFlightRenames
 import tachiyomi.core.common.storage.extension
@@ -108,6 +109,8 @@ class DownloadCache(
     private val diskCacheFile: AtomicFile
         get() = AtomicFile(File(context.cacheDir, "dl_index_cache_v3"))
 
+    private val unsaved = UnsavedIndexMark(File(context.cacheDir, "dl_index_unsaved")) // RK
+
     private val protoBuf = ProtoBuf {
         serializersModule = SerializersModule {
             // Registered as non-null, but decodes an unresolvable uri to null so only that dir is dropped
@@ -143,7 +146,11 @@ class DownloadCache(
                             // every launch, so an app opened more often than the renew interval never
                             // re-scans and never notices folders deleted outside it. An index written
                             // before this field existed decodes as 0, which renews once on first launch.
-                            lastRenew = if (diskCache.tracksPartials) diskCache.lastRenew else 0L
+                            // A change the app was killed before saving is only on the disk, so it is read again too.
+                            // The index itself forgets its time too, or a save landing before that read would clear
+                            // the mark and keep the old time, and the next start would trust it.
+                            if (!diskCache.tracksPartials || unsaved.isSet) diskCache.lastRenew = 0L
+                            lastRenew = diskCache.lastRenew
                         }
                         // RK <--
                     }
@@ -523,6 +530,7 @@ class DownloadCache(
     private fun updateDiskCache() {
         updateDiskCacheJob?.cancel()
         updateDiskCacheJob = scope.launchIO {
+            val change = unsaved.changed() // RK
             delay(1.seconds)
             val bytes = rootDownloadsDirMutex.withLock {
                 protoBuf.encodeToByteArray(rootDownloadsDir)
@@ -530,6 +538,7 @@ class DownloadCache(
             ensureActive()
             try {
                 diskCacheFile.writeBytes(bytes)
+                unsaved.saved(change) // RK
             } catch (e: Throwable) {
                 logcat(
                     priority = LogPriority.ERROR,

@@ -53,6 +53,9 @@ class CategoryActions(
     suspend fun rename(category: Category, newName: String) =
         renameCategory.await(category, newName) !is RenameCategory.Result.InternalError
 
+    /** Whether deleting [ids] leaves library updates or new chapter downloads running for every category. */
+    fun deleteWidensUpdates(ids: Set<Long>): Boolean = categoryIdPreferences.widenedBy(ids)
+
     suspend fun delete(category: Category): Boolean = try {
         deleteCategoryAndCleanup(
             categoryRepository = categoryRepository,

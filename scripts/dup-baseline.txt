@@ -111,7 +111,7 @@ app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	app/src/main/java/re
 app/src/main/java/reikai/domain/library/updateerror/LibraryUpdateErrorInteractors.kt	app/src/main/java/reikai/domain/novel/updateerror/NovelUpdateErrorInteractors.kt	2f49a3018a725c47
 app/src/main/java/reikai/domain/manga/MangaChapterSettings.kt	app/src/main/java/reikai/domain/novel/NovelChapterSettings.kt	e73851b14b57f185
 app/src/main/java/reikai/domain/manga/MergedChapterProvider.kt	app/src/main/java/reikai/domain/novel/NovelMergedChapterProvider.kt	890dd2ee877ab39d
-app/src/main/java/reikai/domain/manga/RemoveMangaFromLibrary.kt	app/src/main/java/reikai/domain/novel/interactor/RemoveNovelsFromLibrary.kt	273ff696cc3e468a
+app/src/main/java/reikai/domain/manga/RemoveMangaFromLibrary.kt	app/src/main/java/reikai/domain/novel/interactor/RemoveNovelsFromLibrary.kt	7373b4305cf9d41e
 app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/main/java/reikai/novel/download/NovelDownloadManager.kt	4de7ec2dbb3eb497
 app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/main/java/reikai/presentation/library/novels/NovelLibraryViewModel.kt	b1d5679193edbbf2
 app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/main/java/reikai/presentation/library/novels/NovelLibraryViewModel.kt	ffea154bde13eb27

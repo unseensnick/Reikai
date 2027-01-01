@@ -22,6 +22,7 @@ import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.tachiyomi.util.system.launchOrToast
 import kotlinx.datetime.LocalDate
+import mihon.app.di.appGraph
 import reikai.data.coil.withCoverFallbacks
 import reikai.domain.chapter.ChapterNumberEdit
 import reikai.domain.entry.EntryCustomInfo
@@ -31,6 +32,7 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.presentation.components.EntryCoverDialog
 import reikai.presentation.components.ManageMergeSourceRow
 import reikai.presentation.components.ManageMergeSourcesDialog
+import reikai.presentation.components.PrivateKeyboard
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -156,25 +158,28 @@ fun EntryDetailsDialogHost(
             val loaded = state as? EntryDetailsScreenState.Loaded
             val canOrganize =
                 behavior.rememberCanOrganize(loaded?.entryId, loaded?.ownsLocalFiles == true, null) == true
-            EntryEditInfoDialog(
-                initial = dialog.initial,
-                source = dialog.source,
-                coverModel = dialog.coverModel,
-                onDismissRequest = onDismissRequest,
-                onSave = { edited, renameFiles ->
-                    behavior.saveInfo(edited)
-                    if (renameFiles && loaded != null) {
-                        behavior.volumePicking.requestOrganize(loaded.entryId, edited.title)
-                    }
-                },
-                canRenameFiles = canOrganize,
-                onResetAll = behavior::resetInfo,
-                autofill = TrackerAutofill(
-                    candidates = behavior::autofillCandidates,
-                    fetch = behavior::fetchTrackerMetadata,
-                ),
-                mergedTags = behavior::mergedSourceTags,
-            )
+            val context = LocalContext.current
+            PrivateKeyboard(remember(context) { context.appGraph.basePreferences.incognitoMode }) {
+                EntryEditInfoDialog(
+                    initial = dialog.initial,
+                    source = dialog.source,
+                    coverModel = dialog.coverModel,
+                    onDismissRequest = onDismissRequest,
+                    onSave = { edited, renameFiles ->
+                        behavior.saveInfo(edited)
+                        if (renameFiles && loaded != null) {
+                            behavior.volumePicking.requestOrganize(loaded.entryId, edited.title)
+                        }
+                    },
+                    canRenameFiles = canOrganize,
+                    onResetAll = behavior::resetInfo,
+                    autofill = TrackerAutofill(
+                        candidates = behavior::autofillCandidates,
+                        fetch = behavior::fetchTrackerMetadata,
+                    ),
+                    mergedTags = behavior::mergedSourceTags,
+                )
+            }
         }
         is EntryDetailsDialog.Cover -> {
             val coverViewModel = coverViewModel(behavior)

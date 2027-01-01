@@ -5,6 +5,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -138,6 +140,51 @@ class LnPluginInstallerRaceTest {
         harness.retained[ID] shouldBe NEW_SCRIPT
     }
 
+    /** The new script beside the old stylesheet then read as up to date, so the update was never offered again. */
+    @Test
+    fun `an update stopped while it fetches its stylesheet leaves the old script installed`() = runTest {
+        passGate.complete(Unit)
+        holdThePass()
+        val fetching = CompletableDeferred<Unit>()
+        coEvery { harness.loader.download(STYLESHEET) } coAnswers {
+            fetching.complete(Unit)
+            awaitCancellation()
+        }
+        val update = launch {
+            val _ = installer.installFromUrl(
+                URL,
+                LnInstalledPluginMetadata(pluginId = ID, version = "2", customCssUrl = STYLESHEET),
+            )
+        }
+        fetching.await()
+
+        update.cancelAndJoin()
+
+        coVerify(exactly = 0) { harness.loader.store(any(), any()) }
+    }
+
+    /** Every later load finds the script, so a stylesheet missed here was never fetched again. */
+    @Test
+    fun `a load stopped while it fetches a missing plugin's stylesheet stores no script without it`() = runTest {
+        passGate.complete(Unit)
+        holdThePass()
+        harness.prefs.installedPluginMetadata().set(
+            mapOf(URL to LnInstalledPluginMetadata(pluginId = ID, version = "2", customCssUrl = STYLESHEET)),
+        )
+        coEvery { harness.loader.installed(URL) } returns null
+        val fetching = CompletableDeferred<Unit>()
+        coEvery { harness.loader.download(STYLESHEET) } coAnswers {
+            fetching.complete(Unit)
+            awaitCancellation()
+        }
+        val pass = launch { installer.ensureLoaded() }
+        fetching.await()
+
+        pass.cancelAndJoin()
+
+        coVerify(exactly = 0) { harness.loader.store(any(), any()) }
+    }
+
     private suspend fun release(vararg jobs: Job) {
         passGate.complete(Unit)
         jobs.forEach { it.join() }
@@ -146,6 +193,7 @@ class LnPluginInstallerRaceTest {
     private companion object {
         const val ID = "plugin"
         const val URL = "https://repo.test/plugin.js"
+        const val STYLESHEET = "https://repo.test/plugin.css"
         const val OTHER_URL = "https://other.test/plugin.js"
         const val NEW_SCRIPT = "new plugin source"
     }

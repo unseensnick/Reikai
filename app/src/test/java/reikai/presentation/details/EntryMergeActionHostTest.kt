@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -26,6 +27,7 @@ import reikai.data.local.CombineLocalVolumes
 import reikai.data.local.LocalMoveResult
 import reikai.data.local.LocalVolumeMove
 import reikai.domain.library.EntryLibraryRemoval
+import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.StoredType
 import reikai.domain.merge.EntryMergeManager
 import reikai.domain.merge.GroupSnapshot
@@ -162,6 +164,19 @@ class EntryMergeActionHostTest {
             mapOf(1L to Instant.fromEpochMilliseconds(100L), 2L to Instant.fromEpochMilliseconds(200L))
     }
 
+    /** Rejoining the library shows a group, which an Undo of a removal from Hidden entries never asked for. */
+    @Test
+    fun `an undo hides a hidden series again`() = runTest {
+        removal.hidden.hide(StoredType.MANGA, SOURCES)
+        host.removeSourcesFromLibrary(SOURCES)
+        removal.takenOut.await()
+        removal.hidden.unhide(StoredType.MANGA, SOURCES)
+        snackbarResult.complete(SnackbarResult.ActionPerformed)
+        removal.restored.await()
+
+        removal.hidden.subscribe(StoredType.MANGA).first { it.isNotEmpty() } shouldBe SOURCES.toSet()
+    }
+
     @Test
     fun `an undo whose write fails finishes the removal it leaves standing`() = runTest {
         removal.failRestore = true
@@ -273,9 +288,8 @@ class EntryMergeActionHostTest {
             mapOf(1L to Instant.fromEpochMilliseconds(100L), 2L to Instant.fromEpochMilliseconds(200L))
     }
 
-    private class MemoryRemoval : EntryLibraryRemoval(mockk(relaxed = true), mockk(relaxed = true), {
-        mockk(relaxed = true)
-    }) {
+    private class MemoryRemoval(val hidden: FakeLibraryHiddenRepository = FakeLibraryHiddenRepository()) :
+        EntryLibraryRemoval(mockk(relaxed = true), mockk(relaxed = true), hidden, { mockk(relaxed = true) }) {
         override val storedType = StoredType.MANGA
 
         val favoriteAt: MutableMap<Long, Instant?> = Collections.synchronizedMap(

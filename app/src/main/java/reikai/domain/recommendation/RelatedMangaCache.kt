@@ -40,7 +40,8 @@ class RelatedMangaCache {
 
     /**
      * Stores the pool unless it would replace a fuller one: an incomplete snapshot never replaces a
-     * complete entry, and an empty result never replaces a non-empty one. A refused put keeps the old
+     * complete entry, and an empty result never replaces a non-empty one. One whose source never answered
+     * ([RelatedPool.isCutShort]) never replaces a complete fuller one, and is kept as already stale. A refused put keeps the old
      * entry and its fetch time, so a failed refresh is retried on the next open. Returns the entry the
      * cache now holds, which is what the caller shows.
      */
@@ -49,7 +50,8 @@ class RelatedMangaCache {
         pool: RelatedPool,
         isComplete: Boolean = true,
     ): Entry {
-        val entry = Entry(pool.candidates, pool.agreementByUrl, System.currentTimeMillis(), isComplete)
+        val fetchedAt = if (pool.isCutShort) 0L else System.currentTimeMillis()
+        val entry = Entry(pool.candidates, pool.agreementByUrl, fetchedAt, isComplete)
         return entries.updateAndGet { if (replaces(it[mangaId], entry)) it + (mangaId to entry) else it }
             .getValue(mangaId)
     }
@@ -57,6 +59,7 @@ class RelatedMangaCache {
     private fun replaces(current: Entry?, next: Entry): Boolean = when {
         current == null -> true
         current.isComplete && !next.isComplete -> false
+        current.isComplete && next.fetchedAt == 0L && next.fullPool.size < current.fullPool.size -> false
         else -> next.fullPool.isNotEmpty() || current.fullPool.isEmpty()
     }
 

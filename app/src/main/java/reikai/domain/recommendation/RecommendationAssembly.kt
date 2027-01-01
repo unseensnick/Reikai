@@ -9,6 +9,8 @@ import reikai.domain.recommendation.taste.TasteProfile
 data class RelatedPool(
     val candidates: List<RelatedMangaCandidate>,
     val agreementByUrl: Map<String, Int>,
+    /** The source failed or was given up on, so the next open asks it again. */
+    val isCutShort: Boolean = false,
 ) {
     companion object {
         val EMPTY = RelatedPool(emptyList(), emptyMap())

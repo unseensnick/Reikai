@@ -17,6 +17,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.novel.NovelChapterRepository
@@ -88,8 +90,9 @@ class NovelChapterFinishTest {
         chapter: NovelChapter,
         memberIds: List<Long>,
         stitch: List<ChapterUnit>,
+        readFromStart: Boolean = false,
         trimBehind: suspend () -> Unit,
-    ) = finish(chapter, memberIds, stitch, incognito, trimBehind)
+    ) = finish(chapter, memberIds, stitch, incognito, readFromStart, trimBehind)
 
     private suspend fun NovelChapterFinish.markedRead(): Set<Long> {
         finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
@@ -137,7 +140,7 @@ class NovelChapterFinishTest {
         subject().finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) { trimmed = true }
         runCurrent()
 
-        coVerify(exactly = 0) { val _ = trackNovelChapter.await(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { val _ = trackNovelChapter.await(any(), any(), any(), any(), any(), any(), any()) }
         trimmed shouldBe false
     }
 
@@ -150,7 +153,7 @@ class NovelChapterFinishTest {
         runCurrent()
 
         coVerify(exactly = 2) { val _ = repo.setReadBulk(listOf(5L, 55L, 205L), true) }
-        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
+        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any(), finishedInReader = any()) }
     }
 
     @Test
@@ -162,7 +165,7 @@ class NovelChapterFinishTest {
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
+        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any(), finishedInReader = any()) }
     }
 
     @Test
@@ -170,7 +173,16 @@ class NovelChapterFinishTest {
         subject().finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
+        coVerify { val _ = trackNovelChapter.await(any(), 1L, 5.0, any(), finishedInReader = any()) }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `the trackers are told whether the chapter was read through`(throughout: Boolean) = runTest {
+        subject().finish(finished, listOf(1L, 2L), stitch, readFromStart = throughout) {}
+        runCurrent()
+
+        coVerify { val _ = trackNovelChapter.await(any(), 1L, 5.0, any(), finishedInReader = throughout) }
     }
 
     /**
@@ -182,7 +194,7 @@ class NovelChapterFinishTest {
         subject(trackedChapterNumber = trunkNumbers()).finish(siblingCopy, listOf(1L, 2L), stitch) {}
         runCurrent()
 
-        coVerify { val _ = trackNovelChapter.await(any(), 2L, 5.0, any()) }
+        coVerify { val _ = trackNovelChapter.await(any(), 2L, 5.0, any(), finishedInReader = any()) }
     }
 
     @Test
@@ -233,7 +245,8 @@ class NovelChapterFinishTest {
     /** The push is network, and the reader's other writes and its seamless crossings wait on a finish. */
     @Test
     fun `finishing a chapter does not wait for the tracker push`() = runTest {
-        coEvery { trackNovelChapter.await(any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+        coEvery { trackNovelChapter.await(any(), any(), any(), any(), any(), any(), any()) } coAnswers
+            { awaitCancellation() }
         var trimmed = false
 
         withTimeout(1_000) {
@@ -252,7 +265,7 @@ class NovelChapterFinishTest {
         subject(trackStore = off).finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 0) { val _ = trackNovelChapter.await(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { val _ = trackNovelChapter.await(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -286,6 +299,6 @@ class NovelChapterFinishTest {
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 2) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
+        coVerify(exactly = 2) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any(), finishedInReader = any()) }
     }
 }

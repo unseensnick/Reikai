@@ -98,10 +98,11 @@ class EntryMergeActionHost(
             val removed = appScope.async {
                 // Captured before the split, for the same reason as splitSources.
                 val snapshot = mergeManager.captureGroup(anchorId())
+                val hidden = removal.hiddenWith(targetIds)
                 mergeManager.removeFromGroup(targetIds)
                 // Taken out only AFTER the split, and never in parallel with it: the split hands each member
                 // its own copy of the group's shared tracker binding, and that hand-out skips non-favorites.
-                snapshot to removal.takeOut(targetIds)
+                Triple(snapshot, removal.takeOut(targetIds), hidden)
             }
             var undone = false
             var finishing: Job? = null
@@ -117,16 +118,16 @@ class EntryMergeActionHost(
                 if (!undone) {
                     finishing = appScope.launch {
                         runCatching { removed.await() }
-                            .onSuccess { (_, joined) -> removal.finish(joined.keys.toList()) }
+                            .onSuccess { (_, joined, _) -> removal.finish(joined.keys.toList()) }
                     }
                 }
             }
-            val (snapshot, joined) = removed.await()
+            val (snapshot, joined, hidden) = removed.await()
             if (undone) {
                 val restored = lasting {
                     mergeManager.restoreGroup(snapshot)
                     // A failed write leaves them out, so the removal is finished as one that stood.
-                    removal.restore(joined).also { if (!it) removal.finish(joined.keys.toList()) }
+                    removal.restore(joined, hidden).also { if (!it) removal.finish(joined.keys.toList()) }
                 }
                 withIOContext { group.refresh(anchorId()) }
                 if (!restored) context.toast(MR.strings.merge_sources_restore_failed)

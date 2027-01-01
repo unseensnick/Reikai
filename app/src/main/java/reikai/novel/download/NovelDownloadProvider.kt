@@ -23,6 +23,7 @@ import reikai.storage.recoverInFlightRenames
 import reikai.storage.recoverSetAside
 import reikai.storage.rename
 import reikai.storage.replace
+import reikai.storage.setAsideBase
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
@@ -210,8 +211,17 @@ class NovelDownloadProvider(
 
     /** Deletes [chapters]' files, all [novel]'s, each the first of its names found, as Mihon's findChapterDirs picks. */
     fun deleteChapters(novel: Novel, chapters: List<NovelChapter>) {
-        val find = findNovelDir(novel)?.chapterFileLookup(chapters.size) ?: return
+        val folder = findNovelDir(novel) ?: return
+        val find = folder.chapterFileLookup(chapters.size)
         chapters.forEach { chapter -> val _ = validChapterFileNames(chapter).firstNotNullOfOrNull(find)?.deleteFile() }
+        // And what a write killed part way set aside, which the next scan would put back under the name just freed
+        val names = chapters.flatMapTo(HashSet()) { chapter -> validChapterFileNames(chapter).map(String::lowercase) }
+        folder.listFiles().orEmpty().forEach { file ->
+            val base = file.name?.let(::setAsideBase)?.lowercase()
+            if (base in names) {
+                val _ = file.deleteFile()
+            }
+        }
     }
 
     /** Deletes [folder], the novel's as the caller found and checked it, then its source's folder once a trusted listing shows it empty, as manga's does. */

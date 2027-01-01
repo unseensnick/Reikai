@@ -948,6 +948,21 @@ class NovelRefreshTest {
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
     }
 
+    /** Read as a failed probe, it put every refresh off, so a novel that really shrank took no new chapter again. */
+    @Test
+    fun `a site saying the page after the last does not exist confirms the shorter listing`() = runTest {
+        val novel = storedPages(mark = 4L, last = 4)
+        val source = PagedSource(
+            oneChapter,
+            mapOf("2" to listOf(chapter("/c/2", 2.0), chapter("/c/4", 4.0)), "3" to listOf(chapter("/c/3", 3.0))),
+            notFound = setOf("4"),
+        )
+
+        val _ = refresh(novel, source)
+
+        rowsFor(novel, "/c/4").single().page shouldBe "2"
+    }
+
     @Test
     fun `a missing list on the probe page cannot confirm a shrink`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)

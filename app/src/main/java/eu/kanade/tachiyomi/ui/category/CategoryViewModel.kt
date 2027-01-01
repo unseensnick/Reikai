@@ -142,7 +142,19 @@ class CategoryViewModel(
     // The dialog is combined in rather than folded into the list flow, so a re-emission from the DB
     // cannot drop an open dialog and the list flow stays a pure derivation.
     val state: StateFlow<CategoryScreenState> = combine(content, dialog) { content, dialog ->
-        content.copy(dialog = dialog)
+        // RK: the delete dialogs say when updates or downloads will run for every category after them,
+        // counting those an earlier delete still offers to undo.
+        val beingDeleted = pendingDelete.value.values.flatMapTo(HashSet()) { it.ids }
+        val deleting = when (dialog) {
+            is CategoryDialog.Delete -> setOf(dialog.category.id)
+            CategoryDialog.DeleteSelected -> content.selection
+            else -> emptySet()
+        }
+        content.copy(
+            dialog = dialog,
+            deleteWidensUpdates =
+            deleting.isNotEmpty() && actions.deleteWidensUpdates(deleting + beingDeleted),
+        )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), CategoryScreenState.Loading)
 
@@ -321,6 +333,7 @@ sealed interface CategoryScreenState {
     data class Success(
         val categories: List<Category>,
         val dialog: CategoryDialog? = null,
+        val deleteWidensUpdates: Boolean = false, // RK
         // RK: every category's name, including the ones the chip is hiding; the duplicate-name check
         // is about the table, not about what is on screen.
         val allNames: List<String> = emptyList(),

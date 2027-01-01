@@ -222,6 +222,93 @@ class TrackWriteRaceConformanceTest {
         waiting(LOW) shouldBe null
     }
 
+    /** What turning off "Never move progress back" is for. */
+    @Test
+    fun `a chapter read again below the row is sent where rereads are followed`() = novels {
+        followRereads()
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+
+        finish(LOW, 3.0)
+
+        service.updates shouldBe listOf(3.0)
+        waiting(LOW) shouldBe null
+    }
+
+    @Test
+    fun `a chapter read again is not sent where rereads are not followed`() = novels {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+
+        finish(LOW, 3.0)
+
+        service.updates shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @Test
+    fun `a chapter read again offline is sent by the retry`() = novels {
+        followRereads()
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.offline = true
+        finish(LOW, 3.0)
+        service.offline = false
+
+        retry(LOW)
+
+        service.updates shouldBe listOf(3.0)
+        waiting(LOW) shouldBe null
+    }
+
+    /** The chapter marked would be dropped as already reached, and the reread with it. */
+    @Test
+    fun `a chapter marked by hand leaves a reread waiting to be sent`() = novels {
+        followRereads()
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.offline = true
+        finish(LOW, 3.0)
+        push(LOW, 5.0)
+        service.offline = false
+
+        retry(LOW)
+
+        service.updates shouldBe listOf(3.0)
+    }
+
+    /** Both are below the row until the first has landed, and the second is the last chapter read. */
+    @Test
+    fun `a second chapter read again while the first is sent goes out too`() = novels {
+        followRereads()
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        val landed = service.holdUpdate()
+
+        start { finish(LOW, 3.0) }
+        start { finish(LOW, 2.0) }
+        landed.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(3.0, 2.0)
+        waiting(LOW) shouldBe null
+    }
+
+    /** Filling in an older chapter from the details page is no reread. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter marked read by hand below the row is not sent where rereads are followed`(type: Type) =
+        racing(type) {
+            followRereads()
+            put(LOW, progress = 8.0)
+            service.progress = 8.0
+
+            push(LOW, 3.0)
+
+            service.updates shouldBe emptyList()
+            waiting(LOW) shouldBe null
+        }
+
     /** The service then shows the last chapter read, which is the one just pushed. */
     @ParameterizedTest
     @EnumSource(Type::class)
@@ -1190,6 +1277,8 @@ class TrackWriteRaceConformanceTest {
         }
     }
 
+    private fun novels(case: suspend NovelWorld.() -> Unit) = racing(Type.NOVEL) { (this as NovelWorld).case() }
+
     private fun racing(type: Type, case: suspend World.() -> Unit) = runTest {
         val world = type.world(this)
         world.case()
@@ -1589,6 +1678,18 @@ class TrackWriteRaceConformanceTest {
         override fun row(entry: Long) = rows[entry]?.toDbTrack()
         override fun forget(entry: Long) {
             rows.remove(entry)
+        }
+
+        /** Reads chapter [number] of [entry] to its end in the reader. */
+        suspend fun finish(entry: Long, number: Double) {
+            val _ = trackChapter.await(
+                context,
+                entry,
+                number,
+                listOf(chapter(entry, number)),
+                setupJobOnFailure = false,
+                finishedInReader = true,
+            )
         }
 
         override suspend fun push(entry: Long, vararg numbers: Double) {

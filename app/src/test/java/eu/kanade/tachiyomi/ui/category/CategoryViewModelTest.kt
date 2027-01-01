@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.category.CategoryContentType
 import reikai.domain.category.CategoryIdPreferences
@@ -90,6 +91,34 @@ class CategoryViewModelTest {
 
     private val CategoryViewModel.selection
         get() = (state.value as CategoryScreenState.Success).selection
+
+    /** An empty list means every category, so the delete would start updating series the user left out. */
+    @ParameterizedTest(name = "limited to {0}, deleting {1}: {2}")
+    @CsvSource("1, 1, true", "'1,2', 1, false", "'', 1, false", "2, 1, false")
+    fun `a delete says when updates will include every category after it`(
+        limitedTo: String,
+        deleted: Long,
+        widens: Boolean,
+    ) = runTest {
+        novelPreferences.novelUpdateCategories().set(limitedTo.split(',').filterTo(HashSet()) { it.isNotEmpty() })
+        val model = model()
+
+        model.showDialog(CategoryDialog.Delete(listOf(a, b, c).first { it.id == deleted }))
+
+        (model.state.value as CategoryScreenState.Success).deleteWidensUpdates shouldBe widens
+    }
+
+    /** The first delete leaves the list as it was until its undo is over, and both then go. */
+    @Test
+    fun `a delete while another can still be undone counts both`() = runTest {
+        novelPreferences.novelUpdateCategories().set(setOf("1", "2"))
+        val model = model()
+        model.deleteCategory(a)
+
+        model.showDialog(CategoryDialog.Delete(b))
+
+        (model.state.value as CategoryScreenState.Success).deleteWidensUpdates shouldBe true
+    }
 
     /** The chip row hides itself then, so a chip left on Novels must not keep the list on novels. */
     @Test

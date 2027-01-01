@@ -1,5 +1,6 @@
 package reikai.domain.library
 
+import kotlinx.coroutines.flow.first
 import reikai.domain.entry.EntryId
 import reikai.domain.local.LocalVolumeHandBack
 import reikai.domain.merge.EntryMergeManager
@@ -15,6 +16,7 @@ import kotlin.time.Instant
 abstract class EntryLibraryRemoval(
     private val mergeManager: EntryMergeManager,
     private val sourceTracker: SourceTrackerDispatcher,
+    private val hidden: LibraryHiddenRepository,
     // Deferred: the local volume steps take entries out of the library through this class themselves.
     private val localVolumes: () -> LocalVolumeHandBack,
 ) {
@@ -35,8 +37,20 @@ abstract class EntryLibraryRemoval(
         return joined.takeIf { write(it.mapValues { null }) }.orEmpty()
     }
 
-    /** Puts entries [takeOut] removed back in the library with the date each had joined it, answering if it did. */
-    suspend fun restore(joined: Map<Long, Instant>): Boolean = write(joined)
+    /** The hidden library members of [ids]' groups, for [restore]: read before a split or a [takeOut] changes them. */
+    suspend fun hiddenWith(ids: List<Long>): Set<Long> {
+        val series = ids.flatMapTo(ids.toHashSet()) { mergeManager.groupLibraryMembers(it) }
+        return hidden.subscribe(storedType).first().filterTo(HashSet()) { it in series }
+    }
+
+    /**
+     * Puts entries [takeOut] removed back in the library with the date each had joined it, answering if it did, and
+     * hides [hiddenBefore] again: joining the library shows the whole group (library_hidden.sq), which an Undo of a
+     * hidden series' removal never asked for.
+     */
+    suspend fun restore(joined: Map<Long, Instant>, hiddenBefore: Set<Long>): Boolean = write(joined).also { restored ->
+        if (restored && hiddenBefore.isNotEmpty()) hidden.hide(storedType, hiddenBefore.toList())
+    }
 
     /**
      * What a removal does once it is final, after any Undo window: drops the covers, and hands a local series'

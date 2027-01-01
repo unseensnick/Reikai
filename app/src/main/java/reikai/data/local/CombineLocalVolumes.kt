@@ -646,7 +646,9 @@ class CombineLocalVolumes(
             .getOrNull()
         // The rows have moved, so a failure in the library steps after them must not lose the Undo.
         var tookOut = emptyMap<Long, Instant>()
+        var hidden = emptySet<Long>()
         try {
+            hidden = removal.hiddenWith(leaving)
             tookOut = removal.takeOut(leaving)
             joining?.let { addToLibrary(type, it) }
         } catch (e: Exception) {
@@ -687,7 +689,7 @@ class CombineLocalVolumes(
                         if (e is CancellationException) throw e
                         return@undo LocalMoveResult.Failed(e)
                     }
-                    val _ = removal.restore(tookOut)
+                    val _ = removal.restore(tookOut, hidden)
                     val _ = joining?.let { removal.await(listOf(it)) }
                     (relist + leaving).filter { it != joining }.forEach { relist(type, it) }
                     LocalMoveResult.Moved

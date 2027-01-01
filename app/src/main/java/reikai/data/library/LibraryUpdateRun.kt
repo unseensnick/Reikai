@@ -182,12 +182,15 @@ class UpdateProgressList<E>(private val total: Int, private val show: suspend (L
     private val updating = CopyOnWriteArrayList<E>()
     private val done = AtomicInteger(0)
 
+    // One read of the list: toList asks its size first, and throws where another source's entry leaves in between
+    private fun snapshot(): List<E> = ArrayList(updating)
+
     suspend fun around(entry: E, block: suspend () -> Unit) {
         updating += entry
-        show(updating.toList(), done.get(), total)
+        show(snapshot(), done.get(), total)
         block()
         updating -= entry
-        show(updating.toList(), done.incrementAndGet(), total)
+        show(snapshot(), done.incrementAndGet(), total)
     }
 }
 

@@ -64,6 +64,26 @@ class RelatedMangaCacheTest {
         cache.get(ID)!!.fullPool.shouldBeEmpty()
     }
 
+    /** A source given up on may answer next time, so its row is not what the next half hour shows. */
+    @Test
+    fun `a load cut short is asked for again on the next open`() {
+        val cache = RelatedMangaCache()
+
+        val entry = cache.put(ID, pool(candidates("a")).copy(isCutShort = true))
+
+        cache.isFresh(entry) shouldBe false
+    }
+
+    @Test
+    fun `a load cut short does not replace a fuller one`() {
+        val cache = RelatedMangaCache()
+        val _ = cache.put(ID, pool(candidates("a", "b")))
+
+        val _ = cache.put(ID, pool(candidates("a")).copy(isCutShort = true))
+
+        cache.get(ID)!!.fullPool.size shouldBe 2
+    }
+
     private companion object {
         const val ID = 1L
     }

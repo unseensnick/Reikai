@@ -66,6 +66,9 @@ class NovelProgressSlot(
         /** Read aloud's place is the last one saved, with no report of the reader's own since. */
         @Volatile var spokenHeld = false
 
+        /** Its first half was on screen or spoken since it was last finished, so reaching its end is reading it. */
+        @Volatile var startSeen = false
+
         // The delayed write on Main, as the reader's own reports are: persist fills unwritten and then
         // queues the write, two steps a second thread could interleave with an older position.
         val save = ReaderProgressSave<Long, Held>(scope + Dispatchers.Main.immediate) { key, held ->
@@ -100,6 +103,7 @@ class NovelProgressSlot(
     ) {
         val state = chapter(id)
         if (state.spokenHeld && !landingSettled) return
+        if (at.hundredths < HALFWAY) state.startSeen = true
         // A repeat is dropped, which a held position for another chapter cannot be: it would have
         // been the last report, so this one would differ from it.
         if (!settled && state.lastSaved == at) return
@@ -118,6 +122,7 @@ class NovelProgressSlot(
         val state = chapter(id)
         state.lastSaved = at
         state.spokenHeld = true
+        if (at.hundredths < HALFWAY) state.startSeen = true
         state.save.report(id, Held(at, context), now = completes(at))
     }
 
@@ -184,8 +189,8 @@ class NovelProgressSlot(
      * here, as manga's both go through updateChapterProgressOnComplete. The trim is manga's
      * ReaderViewModel.deleteChapterIfNeeded, at the same point.
      */
-    suspend fun markChapterRead(chapter: NovelChapter, context: NovelWriteContext) {
-        chapterFinish.finish(chapter, context.memberIds, context.stitch, context.incognito) {
+    suspend fun markChapterRead(chapter: NovelChapter, context: NovelWriteContext, readFromStart: Boolean = false) {
+        chapterFinish.finish(chapter, context.memberIds, context.stitch, context.incognito, readFromStart) {
             deleteChaptersBehindReader.await(
                 context.orderedIds,
                 chapter.id,
@@ -212,6 +217,15 @@ class NovelProgressSlot(
         val _ = position?.let { chapterRepo.setLastTextProgress(id, it.hundredths) }
         // Fetched before marking, so the shared interactor still sees it unread.
         val chapter = chapterRepo.getById(id) ?: return
-        if (completes(at)) markChapterRead(chapter, context)
+        if (!completes(at)) return
+        val state = chapters[id]
+        val readFromStart = state?.startSeen == true
+        state?.startSeen = false
+        markChapterRead(chapter, context, readFromStart)
+    }
+
+    private companion object {
+        /** In hundredths of a percent. */
+        const val HALFWAY = 5_000L
     }
 }

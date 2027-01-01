@@ -18,6 +18,7 @@ import logcat.LogPriority
 import mihon.core.common.cache.TtlDiskCache
 import mihon.core.metro.AppCoroutineScope
 import okhttp3.Response
+import reikai.data.download.ResumedImageDownload // RK
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -127,6 +128,8 @@ class ChapterCache(
     @Throws(IOException::class)
     suspend fun putImage(imageUrl: String, response: Response, live: DownloadStream? = null): File {
         response.body.use { body ->
+            // RK: a download takes this file as the whole page
+            with(ResumedImageDownload) { response.requireWholeImage() }
             live?.reserve(body.contentLength())
             return images.put(imageUrl) { out ->
                 body.source().use { source ->

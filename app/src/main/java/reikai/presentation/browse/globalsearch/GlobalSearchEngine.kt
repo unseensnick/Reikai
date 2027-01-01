@@ -115,7 +115,7 @@ class GlobalSearchEngine(
         val contentType = state.value.contentType
         if (query.isBlank()) {
             searchJob?.cancel()
-            state.update { it.copy(query = "", rows = emptyList()) }
+            state.update { it.copy(query = "", rows = emptyList(), rowsFor = null) }
             lastQuery = null
             return
         }
@@ -124,7 +124,8 @@ class GlobalSearchEngine(
         if (query == lastQuery && filter == lastFilter && contentType == lastContentType) return
         // Results already in hand for this same query are kept rather than re-fetched, so widening
         // Pinned to All only searches what was added. Errors are dropped, so they do get retried.
-        val reusable = if (query == lastQuery) {
+        // Asked of the rows themselves: a search whose sources are still being listed shows the last one's.
+        val reusable = if (query == state.value.rowsFor) {
             state.value.rows.filter { it.state is EntrySearchState.Success }.associateBy { it.key }
         } else {
             emptyMap()
@@ -141,7 +142,7 @@ class GlobalSearchEngine(
                 .sortedWith(searchRowComparator)
             // `searched` distinguishes "no source matched" from "the search has not started", which
             // a screen waiting on the first result cannot otherwise tell apart.
-            state.update { it.copy(query = query, rows = rows, searched = true) }
+            state.update { it.copy(query = query, rows = rows, rowsFor = query, searched = true) }
 
             // Grouped by content type, so a slow half never starves the other of its slots.
             fillEntryRows(
@@ -166,6 +167,8 @@ class GlobalSearchEngine(
         val sourceFilter: SearchSourceFilter = SearchSourceFilter.PinnedOnly,
         val onlyShowHasResults: Boolean = false,
         val rows: List<BrowseSearchRow> = emptyList(),
+        /** The query [rows] answer, which [query] runs ahead of while the next search lists its sources. */
+        val rowsFor: String? = null,
         /** Whether a search has been dispatched, so an empty [rows] reads as "no source matched"
          *  rather than "not started yet". */
         val searched: Boolean = false,

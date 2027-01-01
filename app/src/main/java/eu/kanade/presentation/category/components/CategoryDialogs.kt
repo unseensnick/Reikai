@@ -1,6 +1,7 @@
 package eu.kanade.presentation.category.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -221,6 +222,7 @@ fun CategoryDeleteDialog(
     onDismissRequest: () -> Unit,
     onDelete: () -> Unit,
     category: String,
+    widensUpdates: Boolean = false, // RK
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -241,15 +243,29 @@ fun CategoryDeleteDialog(
             Text(text = stringResource(MR.strings.delete_category))
         },
         text = {
-            Text(text = stringResource(MR.strings.delete_category_confirmation, category))
+            // RK -->
+            DeleteCategoryText(stringResource(MR.strings.delete_category_confirmation, category), widensUpdates)
+            // RK <--
         },
     )
+}
+
+// RK: what either delete asks, and what it changes that the categories alone do not say
+@Composable
+private fun DeleteCategoryText(question: String, widensUpdates: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+        Text(text = question)
+        if (widensUpdates) {
+            Text(text = stringResource(MR.strings.delete_category_widens), color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 // RK: bulk-delete confirmation for multi-select; the deferred delete + undo snackbar follow on confirm.
 @Composable
 fun CategoryDeleteSelectedDialog(
     count: Int,
+    widensUpdates: Boolean,
     onDismissRequest: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -272,7 +288,10 @@ fun CategoryDeleteSelectedDialog(
             Text(text = stringResource(MR.strings.delete_category))
         },
         text = {
-            Text(text = pluralStringResource(MR.plurals.delete_categories_confirmation, count, count))
+            DeleteCategoryText(
+                pluralStringResource(MR.plurals.delete_categories_confirmation, count, count),
+                widensUpdates,
+            )
         },
     )
 }

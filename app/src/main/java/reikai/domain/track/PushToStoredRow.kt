@@ -12,23 +12,35 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 /**
  * Queues the chapter read for [track]'s title ahead of its push, so an unread, an edit or another title bound
  * before the push goes out reaches it. Where rereads are followed the service shows the last chapter read, so
- * this one replaces a higher one waiting, unless the row is past it, when it is never sent.
+ * this one replaces a higher one waiting. One the row is past is sent there only when it was [finishedInReader]: a
+ * chapter marked read by hand below the progress is no reread.
  */
 private suspend fun Tracker.queueRead(
     track: DbTrack,
     chapterNumber: Double,
     queue: DelayedTrackingStore,
+    finishedInReader: Boolean,
     stale: suspend (Double) -> Boolean,
 ) {
     val id = track.id!!
     val title = track.titleKey
-    val follows = this is RereadPushTracker && followsRereads && chapterNumber > track.last_chapter_read
+    val followsRereads = this is RereadPushTracker && followsRereads
+    // In single precision, as the push compares them
+    val isReread = followsRereads && finishedInReader && chapterNumber.toFloat() < track.last_chapter_read.toFloat()
+    val follows = followsRereads && chapterNumber > track.last_chapter_read
+    // Marked by hand below the row it would never be sent, and would take the place of a reread that will
+    val isBelow = chapterNumber.toFloat() <= track.last_chapter_read.toFloat()
+    if (!finishedInReader && isBelow && queue.waiting(id)?.isReread == true) return
     // Check before taking the maximum, while the queue lock still covers both reads. A failed
     // network refresh can be followed by a restart, when only the stored number survives.
     val higher = queue.waiting(id)?.takeIf { it.isFor(title) && it.chapter > chapterNumber }?.chapter
     // Kept with what waits, or a chapter read offline is dated the day it was sent
     val readDate = toTrackDate(Clock.System.now())
-    if (follows || (higher != null && (!reportingFormat(track.tracking_url).canTrackRead(higher) || stale(higher)))) {
+    if (isReread) {
+        queue.replace(id, chapterNumber, title, readDate, isReread = true)
+    } else if (follows ||
+        (higher != null && (!reportingFormat(track.tracking_url).canTrackRead(higher) || stale(higher)))
+    ) {
         queue.replace(id, chapterNumber, title, readDate)
     } else {
         queue.add(id, chapterNumber, title, readDate)
@@ -47,7 +59,8 @@ typealias ConfirmChapterUpdate = suspend (List<Pair<Tracker, Double>>) -> Boolea
  * ([queueRead]), then [recheck] takes back what was unread before it got here, then [push] sends each row what
  * still waits. Other pushes see the queue only after the recheck. The chapter is queued even when the caller is
  * cut off, as by its screen closing, which leaves [setupJob]'s retry to send it. [serverNumbers] are those of the
- * chapters read on the entry a server's row is bound to, as a server counts its own source's.
+ * chapters read on the entry a server's row is bound to, as a server counts its own source's. [finishedInReader] is
+ * for a chapter read through to its end, which a service following rereads is told of below its progress too.
  */
 suspend fun <T> queueThenPush(
     tracks: suspend () -> List<Pair<T, Tracker>>,
@@ -58,6 +71,7 @@ suspend fun <T> queueThenPush(
     stale: suspend (T, Double) -> Boolean,
     serverNumbers: (suspend (entryId: Long) -> List<Double>)? = null,
     confirm: ConfirmChapterUpdate? = null,
+    finishedInReader: Boolean = false,
     recheck: suspend () -> Unit,
     setupJob: () -> Unit,
     push: suspend (tracks: List<Pair<T, Tracker>>, onFailure: () -> Unit) -> ChapterPushOutcome,
@@ -101,7 +115,7 @@ suspend fun <T> queueThenPush(
                         approved[row.id to row.titleKey]?.second ?: return@filter false
                     }
                     if (number != null) {
-                        service.queueRead(row, number, queue) { stale(track, it) }
+                        service.queueRead(row, number, queue, finishedInReader) { stale(track, it) }
                     }
                     true
                 }
@@ -118,9 +132,9 @@ suspend fun <T> queueThenPush(
 
 /**
  * Sends [track]'s row what waits for it in [queue], for a chapter just read ([queueRead]) and a retry alike.
- * Nothing goes out unless it waits for the title the row has now and the row is behind it, both judged once the
- * lock is held, and what waits is read again after the service has answered, once any unread already made has
- * been worked out: the last moment one can still be heard. It leaves the queue only once sent, so a failure
+ * Nothing goes out unless it waits for the title the row has now and the row is behind it or it is a reread, judged
+ * once the lock is held, and what waits is read again after the service has answered, once any unread already made
+ * has been worked out: the last moment one can still be heard. It leaves the queue only once sent, so a failure
  * keeps it waiting.
  */
 suspend fun Tracker.pushToStoredRow(
@@ -138,7 +152,7 @@ suspend fun Tracker.pushToStoredRow(
         }?.takeIf { it.isFor(title) } ?: return@onStoredRow
         // In single precision, as some services answer in it, or a 10.2 they hold never counts as reached
         val reached = row.last_chapter_read.toFloat()
-        if (waiting.chapter.toFloat() <= reached) {
+        if (waiting.chapter.toFloat() <= reached && !waiting.isReread) {
             queue.settled { queue.removeUpTo(id, row.last_chapter_read) }
             return@onStoredRow
         }
@@ -150,7 +164,7 @@ suspend fun Tracker.pushToStoredRow(
             val queued = queue.waiting(id)
                 ?.takeIf { it.isFor(title) || it.isFor(refreshed.titleKey) }
                 ?.also { read = it }
-                ?.chapter?.takeIf { it.toFloat() > reached }
+                ?.takeIf { it.chapter.toFloat() > reached || it.isReread }?.chapter
             if (queued != null && (!format.canTrackRead(queued) || stale(queued))) {
                 // A mapping can change while refresh is in flight. Recheck the latest read too
                 // before discarding it with the higher number it was waiting behind.
@@ -171,8 +185,10 @@ suspend fun Tracker.pushToStoredRow(
         queue.settled {
             save(pushed)
             queue.retitle(id, title, pushed.titleKey)
-            // Retire only what was sent or already present on the remote row.
-            queue.removeUpTo(id, maxOf(number ?: 0.0, pushed.last_chapter_read))
+            // Retire only what was sent or already present on the remote row. A reread queued while this one went out
+            // is below the row too, and its own push sends it.
+            val isNewerReread = queue.waiting(id)?.let { it.isReread && it.chapter != number } == true
+            if (!isNewerReread) queue.removeUpTo(id, maxOf(number ?: 0.0, pushed.last_chapter_read))
         }
     }
 }

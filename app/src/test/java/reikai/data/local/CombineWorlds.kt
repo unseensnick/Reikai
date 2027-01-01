@@ -260,8 +260,9 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
             localNovels = mockk(),
             updateMangaFromRemote = refresh,
             removeManga = mockk<RemoveMangaFromLibrary> {
+                coEvery { hiddenWith(any()) } returns emptySet()
                 coEvery { takeOut(any()) } returns emptyMap()
-                coEvery { restore(any()) } returns true
+                coEvery { restore(any(), any()) } returns true
                 coEvery { finish(any()) } returns Unit
                 coEvery { await(any()) } returns emptyList()
             },
@@ -429,8 +430,9 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
             coverCache = mockk(relaxed = true),
             novelDownloadManager = { downloads },
             removeNovels = mockk<RemoveNovelsFromLibrary> {
+                coEvery { hiddenWith(any()) } returns emptySet()
                 coEvery { takeOut(any()) } returns emptyMap()
-                coEvery { restore(any()) } returns true
+                coEvery { restore(any(), any()) } returns true
                 coEvery { finish(any()) } returns Unit
                 coEvery { await(any()) } returns emptyList()
             },

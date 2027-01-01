@@ -13,6 +13,7 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.CategorySortOrder
+import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.manga.MangaChapterSettings
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.manga.MangaViewerFlagSettings
@@ -156,6 +157,7 @@ class FakeMangaLibrary(
     val removal = RemoveMangaFromLibrary(
         mergeManager = mergeManager,
         sourceTracker = sourceTracker,
+        hidden = FakeLibraryHiddenRepository(),
         getManga = getManga,
         updateManga = updateManga,
         coverCache = mockk(relaxed = true),

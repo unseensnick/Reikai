@@ -82,7 +82,7 @@ class StatsSeries<T>(
                 entryId = fields.entryId(title),
                 title = fields.title(title),
                 status = fields.status(title),
-                sources = bucket.members.map(fields.source).distinctBy { it.key },
+                sources = bucket.members.map(fields.source).distinct(),
                 genres = tagAliases.resolveAll(
                     seriesGenres(fields.customGenres(title), bucket.members.map(fields.genres)),
                 ),

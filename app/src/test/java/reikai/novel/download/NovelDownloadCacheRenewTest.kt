@@ -17,11 +17,13 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.DownloadReservations
 import reikai.domain.download.openDownloadGuard
 import reikai.domain.novel.isOnDevice
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.download.service.DownloadPreferences
 import java.io.File
@@ -124,6 +126,44 @@ class NovelDownloadCacheRenewTest {
 
         indexed shouldBe (true to true)
     }
+
+    /** A Manual index is never checked against the folders again, so what it lost stayed lost until Reindex. */
+    @Test
+    fun `a download finished just before the app was killed is indexed at the next start`() = runTest {
+        val manual = DownloadPreferences(EmittingPreferenceStore()).apply {
+            downloadIndexRenewHours.set(DownloadIndexRules.MANUAL)
+        }
+        val files = mutableListOf("old.html")
+        every { novelDir.listFiles() } answers
+            { files.map { mockk<UniFile> { every { name } returns it } }.toTypedArray() }
+        val first = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val killed = index(first, manual)
+        advanceUntilIdle()
+        files += "new.html"
+        killed.addChapter(novel, written)
+        runCurrent()
+        first.cancel()
+
+        val second = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val restarted = index(second, manual)
+        advanceUntilIdle()
+        val indexed = restarted.isOnDevice(novel, written)
+        second.cancel()
+
+        indexed shouldBe true
+    }
+
+    private fun index(scope: CoroutineScope, preferences: DownloadPreferences) = NovelDownloadCache(
+        fileGuard = openDownloadGuard(),
+        scope = scope,
+        context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRenewTest.cacheDir },
+        storageManager = mockk {
+            every { changes } returns MutableSharedFlow()
+            every { getNovelDownloadsDirectory() } returns mockk { every { listFiles() } returns arrayOf(sourceDir) }
+        },
+        provider = provider,
+        downloadPreferences = preferences,
+    )
 
     private fun chapter(id: Long, name: String) = NovelChapter(
         id = id,

@@ -69,6 +69,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Library updates now check up to five novel sources at once, as they do for manga.**
 - **Edit categories now lets you drag categories to reorder them under the Manga and Novels chips too.** It also works when Show is set to one type; the other type's categories keep their places.
 - **Tags now read the same in title case on a series' page, in Group by tag, the tag filter and Statistics, as Slice of Life.** Short all-caps tags such as BL stay as they are.
+- **Deleting the last category that library updates or downloads are limited to now warns that every category not excluded will be included.**
 
 #### Fixed
 
@@ -267,6 +268,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Sorting the download queue no longer restarts the manga chapter downloading when the sort leaves manga in the same order.**
 - **A downloaded novel chapter whose file was emptied now says to download it again instead of showing a blank page.**
 - **In a merged series, deleting chapters after reading now leaves downloads from a source in incognito alone.**
+- **A page a site sends only part of is no longer saved as the whole picture.**
 
 ### Reader
 
@@ -635,6 +637,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Clearing a site's Cloudflare clearance now also works when its http address redirects to https.**
 - **A source's language in the Browse lists stays readable at a large text size.** Badges that do not fit beside it go below.
 - **A site opened with a desktop or tablet user agent no longer still learns it is on a phone (from Mihon).** Upstream: mihonapp/mihon#4482.
+- **Related series no longer keep loading for up to two minutes when a source doesn't answer.** What was already found stays.
+- **Changing the sources or the tab right after a new global search no longer shows the last search's results.**
+- **A light-novel plugin update you cancel part way no longer leaves the new plugin with its old styling.**
+- **Importing your follows again no longer counts series already in your library as added.**
 
 ### Updates & History
 
@@ -748,6 +754,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Unmerging a series no longer links your Komga, Kavita or Suwayomi entry to its other sources, which could send the server their chapter numbers.** Links an older version left there are ignored.
 - **Logging in to Shikimori works again (from Mihon).** Upstream: mihonapp/mihon#4429.
 - **Updating a series on the Hikka tracker no longer wipes the note and the volumes read you set there (from Mihon).** Upstream: mihon 45554ecb3.
+- **With "Never move progress back" off, NovelUpdates now follows a chapter you read again.** Looking back at how a chapter ended, or marking an older one read by hand, leaves it where it is.
 - **The NovelUpdates bookmark now moves to the last part you read when a chapter is released in parts.**
 - **Syncing a later chapter to Suwayomi with server deletion enabled now leaves skipped downloads alone.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**

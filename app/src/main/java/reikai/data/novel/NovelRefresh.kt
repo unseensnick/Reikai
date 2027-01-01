@@ -27,6 +27,7 @@ import reikai.novel.host.isPartialListing
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.LockedSeriesSource
 import reikai.novel.source.NovelSource
+import reikai.novel.source.saysNotFound
 import reikai.util.runCatchingCancellable
 import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -352,10 +353,14 @@ suspend fun syncOpenedChapters(
     )
 }
 
-/** Only a successful empty response, or a source without pages, can corroborate a shorter listing. */
+/**
+ * Only a successful empty response, a source without pages, or a site that says the page does not exist can
+ * corroborate a shorter listing. Chapters it no longer lists are kept as unavailable, never deleted.
+ */
 private suspend fun NovelSource.listedChapters(novelPath: String, page: Long): List<ChapterItem>? {
     val answer = runCatchingCancellable { parsePage(novelPath, page.toString()) }
-        .getOrElse { throw ChapterRefreshDeferred() } ?: return null
+        .getOrElse { if (it.saysNotFound()) return null else throw ChapterRefreshDeferred() }
+        ?: return null
     val listed = answer.chapters ?: throw ChapterRefreshDeferred()
     if (listed.isPartialListing) throw ChapterRefreshDeferred()
     return listed.takeIf { it.isNotEmpty() }

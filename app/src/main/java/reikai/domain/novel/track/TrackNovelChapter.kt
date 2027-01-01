@@ -43,6 +43,7 @@ class TrackNovelChapter(
         read: List<NovelChapter>,
         setupJobOnFailure: Boolean = true,
         confirm: ConfirmChapterUpdate? = null,
+        finishedInReader: Boolean = false,
     ): ChapterPushOutcome = queueThenPush(
         { trackerManager.signedInNovels(getNovelTracks.awaitGroup(novelId)) },
         { it.toDbTrack() },
@@ -53,6 +54,7 @@ class TrackNovelChapter(
         recheck = { pushNovelUnread.recheck(read) },
         setupJob = { if (setupJobOnFailure) NovelDelayedTrackingUpdateWorker.setupTask(context) },
         confirm = confirm,
+        finishedInReader = finishedInReader,
         push = ::push,
     )
 

@@ -67,13 +67,22 @@ open class DelayedTrackingStore(context: Context, name: String) {
         )
     }
 
-    /** Queues [lastChapterRead] even in place of a higher one. */
-    fun replace(trackId: Long, lastChapterRead: Double, title: String, readDate: TrackDate? = null) {
+    /**
+     * Queues [lastChapterRead] even in place of a higher one. [isReread] says it was read again in the reader below the
+     * row's own progress, on a service that follows rereads, or it would pass for a push that came too late.
+     */
+    fun replace(
+        trackId: Long,
+        lastChapterRead: Double,
+        title: String,
+        readDate: TrackDate? = null,
+        isReread: Boolean = false,
+    ) {
         if (lastChapterRead <= 0) return
         logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last chapter read: $lastChapterRead" }
         reads[trackId] = listOf(Read(++order, lastChapterRead))
         val firstRead = waiting(trackId)?.takeIf { it.isFor(title) }?.firstRead ?: readDate
-        put(trackId, Waiting(lastChapterRead, title, firstRead, lastRead = readDate))
+        put(trackId, Waiting(lastChapterRead, title, firstRead, lastRead = readDate, isReread))
     }
 
     fun remove(trackId: Long) {
@@ -82,6 +91,7 @@ open class DelayedTrackingStore(context: Context, name: String) {
             remove(trackId.toString())
             remove(firstReadKey(trackId))
             remove(lastReadKey(trackId))
+            remove(rereadKey(trackId))
         }
     }
 
@@ -94,6 +104,7 @@ open class DelayedTrackingStore(context: Context, name: String) {
             stored.substringAfter(' ', "").ifEmpty { null },
             firstRead = date(firstReadKey(trackId)),
             lastRead = date(lastReadKey(trackId)),
+            isReread = preferences.getBoolean(rereadKey(trackId), false),
         )
         else -> null
     }
@@ -116,7 +127,9 @@ open class DelayedTrackingStore(context: Context, name: String) {
         val waiting = waiting(trackId) ?: return
         if (to == null || to <= 0) return remove(trackId)
         reads[trackId] = reads[trackId].orEmpty().map { it.copy(chapter = minOf(it.chapter, to)) }
-        put(trackId, waiting.copy(chapter = minOf(waiting.chapter, to)))
+        // Lowered by an unread, it no longer is the chapter that was read again
+        val isReread = waiting.isReread && to >= waiting.chapter
+        put(trackId, waiting.copy(chapter = minOf(waiting.chapter, to), isReread = isReread))
     }
 
     /** A newer, lower read may still be valid if the edition changed during a push of a higher one. */
@@ -140,6 +153,7 @@ open class DelayedTrackingStore(context: Context, name: String) {
             // A null one is removed
             putString(firstReadKey(trackId), waiting.firstRead?.toString())
             putString(lastReadKey(trackId), waiting.lastRead?.toString())
+            if (waiting.isReread) putBoolean(rereadKey(trackId), true) else remove(rereadKey(trackId))
         }
     }
 
@@ -148,6 +162,8 @@ open class DelayedTrackingStore(context: Context, name: String) {
     private fun firstReadKey(trackId: Long) = "${trackId}_first_read"
 
     private fun lastReadKey(trackId: Long) = "${trackId}_last_read"
+
+    private fun rereadKey(trackId: Long) = "${trackId}_reread"
 
     fun getItems(): List<DelayedTrackingItem> = preferences.all.keys.mapNotNull { key ->
         val trackId = key.toLongOrNull() ?: return@mapNotNull null
@@ -164,6 +180,8 @@ open class DelayedTrackingStore(context: Context, name: String) {
         val title: String?,
         val firstRead: TrackDate?,
         val lastRead: TrackDate?,
+        /** Read again below the row's progress, to be sent all the same ([replace]). */
+        val isReread: Boolean = false,
     ) {
         fun isFor(title: String) = this.title == null || this.title == title
     }

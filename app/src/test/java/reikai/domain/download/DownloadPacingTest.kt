@@ -66,6 +66,12 @@ class DownloadPacingTest {
         DownloadPacing.delayOptions(minimumMs = 0) shouldBe DownloadPacing.DELAY_OPTIONS_MS
     }
 
+    /** With no stop at all the slider's range ran backwards, which crashed the list of source delays. */
+    @Test
+    fun `a source asking for more than the longest delay keeps its own as the one stop`() {
+        DownloadPacing.delayOptions(minimumMs = 60_000) shouldBe listOf(60_000L)
+    }
+
     @Test
     fun `a success halves the wait`() {
         DownloadPacing.next(currentMs = 8_000, succeeded = true, floorMs = 500) shouldBe 4_000L

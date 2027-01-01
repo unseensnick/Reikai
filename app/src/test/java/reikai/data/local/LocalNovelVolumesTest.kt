@@ -153,11 +153,12 @@ class LocalNovelVolumesTest {
             )
         }
         val removal = mockk<RemoveNovelsFromLibrary> {
+            coEvery { hiddenWith(any()) } returns emptySet()
             coEvery { takeOut(any()) } answers {
                 takenOut += firstArg<List<Long>>()
                 emptyMap()
             }
-            coEvery { restore(any()) } returns true
+            coEvery { restore(any(), any()) } returns true
             coEvery { finish(any()) } returns Unit
             coEvery { await(any()) } answers {
                 removed += firstArg<List<Long>>()

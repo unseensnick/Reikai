@@ -2,6 +2,7 @@ package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +19,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterIncognito
 import reikai.domain.reader.ChapterProgress
+import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -58,15 +60,44 @@ class NovelProgressSlotTest {
         incognito = ChapterIncognito(privateAtStart = false, sourceOf = { null }, isIncognito = { incognito }),
     )
 
+    private val finish = mockk<NovelChapterFinish>(relaxed = true)
+
     private fun TestScope.slot() = NovelProgressSlot(
         // Not backgroundScope, whose work advanceUntilIdle leaves waiting.
         scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
         chapterRepo = repo,
         novelPreferences = NovelPreferences(InMemoryPreferenceStore()),
-        chapterFinish = mockk(relaxed = true),
+        chapterFinish = finish,
         deleteChaptersBehindReader = mockk(relaxed = true),
         io = StandardTestDispatcher(testScheduler),
     )
+
+    private fun finishedFromStart(expected: Boolean) =
+        coVerify(exactly = 1) { finish.finish(any(), any(), any(), any(), expected, any()) }
+
+    /** Scrolling up shows the chapter before at its end, and a tracker following rereads would move back to it. */
+    @Test
+    fun `a look back at how a chapter ended does not count as reading it again`() = runTest {
+        val slot = slot()
+
+        slot.report(1L, percent(99), settled = true, landingSettled = true, context())
+        slot.report(1L, percent(80), settled = true, landingSettled = true, context())
+        slot.report(1L, percent(100), settled = true, landingSettled = true, context())
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { finish.finish(any(), any(), any(), any(), true, any()) }
+    }
+
+    @Test
+    fun `a chapter read through to its end counts as read from its start`() = runTest {
+        val slot = slot()
+
+        slot.report(1L, percent(0), settled = true, landingSettled = true, context())
+        slot.report(1L, percent(100), settled = true, landingSettled = true, context())
+        advanceUntilIdle()
+
+        finishedFromStart(true)
+    }
 
     private fun percent(whole: Int) = ChapterProgress.Percent.ofWhole(whole)
 

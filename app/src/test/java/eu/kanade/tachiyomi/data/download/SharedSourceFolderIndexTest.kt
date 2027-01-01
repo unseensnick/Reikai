@@ -8,9 +8,12 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -20,6 +23,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.download.DownloadIndexRules
+import reikai.domain.download.UnsavedIndexMark
 import reikai.util.resetVirtualDispatchers
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
@@ -30,6 +34,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Two source ids of one name share one download folder. A change through either id counts for the other, before a
@@ -49,12 +54,14 @@ class SharedSourceFolderIndexTest {
     private val throughOlder = Manga.create().copy(id = 1L, source = 1L, title = "Series")
     private val throughNewer = Manga.create().copy(id = 2L, source = 2L, title = "Series")
     private val savedIndex get() = File(context.cacheDir, "dl_index_cache_v3")
+    private val unsavedMark get() = File(context.cacheDir, "dl_index_unsaved")
     private lateinit var root: File
 
     @Before
     fun setUp() {
         virtualDispatchers()
         savedIndex.delete()
+        unsavedMark.delete()
         root = tmp.newFolder("downloads")
         File(root, "src/Series/Chapter 1").mkdirs()
         DownloadPreferences(preferences).downloadIndexRenewHours.set(DownloadIndexRules.MANUAL)
@@ -69,7 +76,10 @@ class SharedSourceFolderIndexTest {
     }
 
     /** An index over [installed], read back from the saved copy if there is one, else scanned. */
-    private fun TestScope.cache(installed: List<HttpSource>): DownloadCache {
+    private fun TestScope.cache(
+        installed: List<HttpSource>,
+        loading: CompletableDeferred<Unit> = CompletableDeferred(Unit),
+    ): DownloadCache {
         val storage = mockk<StorageManager> {
             every { changes } returns MutableSharedFlow()
             every { getDownloadsDirectory() } returns UniFile.fromFile(root)
@@ -80,7 +90,10 @@ class SharedSourceFolderIndexTest {
             context = context,
             provider = DownloadProvider(context, storage, LibraryPreferences(preferences)),
             sourceManager = mockk {
-                coEvery { getOnlineSources() } returns installed
+                coEvery { getOnlineSources() } coAnswers {
+                    loading.await()
+                    installed
+                }
                 coEvery { getStubSources() } returns emptyList()
                 coEvery { get(any<Long>()) } answers { listOf(older, newer).find { it.id == firstArg<Long>() } }
             },
@@ -88,9 +101,9 @@ class SharedSourceFolderIndexTest {
             downloadPreferences = DownloadPreferences(preferences),
         )
         // The saved index loads first: a query before it would find no scan time and rescan, linking every id anyway.
-        advanceUntilIdle()
+        runCurrent()
         val _ = cache.getDownloadCount(throughOlder)
-        advanceUntilIdle()
+        if (loading.isCompleted) advanceUntilIdle() else runCurrent()
         return cache
     }
 
@@ -118,6 +131,24 @@ class SharedSourceFolderIndexTest {
         downloadThroughNewer(cache, "Chapter 2")
 
         cache.getDownloadCount(throughOlder) shouldBe 2
+    }
+
+    /**
+     * Killed before a download was saved, then again while the next start still waited for its extensions: a save in
+     * between must not pass the old index off as read again, since under Manual nothing else would ever look.
+     */
+    @Test
+    fun `a change lost to a kill is found even when the next start is killed before its scan`() = runTest {
+        val _ = cache(installed = listOf(older))
+        File(root, "src/Series/Chapter 2").mkdirs()
+        val _ = UnsavedIndexMark(unsavedMark).changed()
+        val _ = cache(installed = listOf(older), loading = CompletableDeferred())
+        // The save waits a second, the scan up to thirty for the extensions
+        savedIndex.delete()
+        advanceTimeBy(5.seconds)
+        savedIndex.exists() shouldBe true
+
+        cache(installed = listOf(older)).getDownloadCount(throughOlder) shouldBe 2
     }
 
     /** Fails if the saved index is read back without its ids linked. */

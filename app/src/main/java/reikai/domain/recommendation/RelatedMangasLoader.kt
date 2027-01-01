@@ -41,29 +41,39 @@ class RelatedMangasLoader(
         onUpdate: suspend (RelatedPool) -> Unit,
     ): RelatedPool {
         val accumulator = Accumulator(manga)
+        var sourceAnswered = false
+        var sourceFailed = false
+        var isCutShort = true
 
         coroutineScope {
             launch {
-                source.getRelatedMangaList(
-                    manga = manga,
-                    exceptionHandler = { e ->
-                        // One keyword search failing must not kill the carousel; the rest still populate
-                        // it. A cancellation (screen closed) isn't a real failure, so don't log it.
-                        if (e !is CancellationException) {
-                            logcat(LogPriority.WARN, e) { "Related-mangas keyword search failed" }
-                        }
-                    },
-                    pushResults = { (_, mangas), _ ->
-                        val candidates = mangas.map { m ->
-                            RelatedMangaCandidate(
-                                sourceId = source.id,
-                                manga = m,
-                                origin = RecommendationOrigin.SourceNative(source.name),
-                            )
-                        }
-                        accumulator.add(candidates)?.let { onUpdate(it) }
-                    },
-                )
+                // What it pushed before the cap is in the pool already
+                val answer = cappedRecommendationCall({ "Related-mangas fetch failed" }) {
+                    source.getRelatedMangaList(
+                        manga = manga,
+                        exceptionHandler = { e ->
+                            // One keyword search failing must not kill the carousel; the rest still populate
+                            // it. A cancellation (screen closed) isn't a real failure, so don't log it.
+                            if (e !is CancellationException) {
+                                sourceFailed = true
+                                logcat(LogPriority.WARN, e) { "Related-mangas keyword search failed" }
+                            }
+                        },
+                        pushResults = { (_, mangas), _ ->
+                            sourceAnswered = true
+                            val candidates = mangas.map { m ->
+                                RelatedMangaCandidate(
+                                    sourceId = source.id,
+                                    manga = m,
+                                    origin = RecommendationOrigin.SourceNative(source.name),
+                                )
+                            }
+                            accumulator.add(candidates)?.let { onUpdate(it) }
+                        },
+                    )
+                }
+                // A source reports its failures and returns all the same, so a failure counts unless a search answered
+                isCutShort = answer == null || (sourceFailed && !sourceAnswered)
             }
             // The media context is fetched once per recs-capable tracker: its recs feed the carousel
             // AND seed the taste-driven injection, so recs(M) isn't queried twice.
@@ -98,7 +108,7 @@ class RelatedMangasLoader(
             }
         }
 
-        return accumulator.snapshot()
+        return accumulator.snapshot().copy(isCutShort = isCutShort)
     }
 
     /** A tracker that errors or times out is dropped from the map, so its injection just doesn't run. */

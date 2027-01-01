@@ -139,7 +139,7 @@ class EntryLibraryRemovalConformanceTest {
         val key = table.entryId(ID).signedKey()
         CoverColors.put(key, COLOR, inLibrary = true)
 
-        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)), emptySet())
         (1L..CoverColors.CAP).forEach { CoverColors.put(BROWSE_BASE + it, COLOR, inLibrary = false) }
 
         CoverColors[key] shouldBe COLOR
@@ -191,7 +191,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `an undo tells the source's own tracker the entry is back`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)), emptySet())
 
         table.toldSourceTracker shouldBe listOf(table.entryId(ID) to false, table.entryId(ID) to true)
     }
@@ -220,7 +220,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `an undo puts back the date the entry joined the library`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)), emptySet())
 
         table.favoriteAt(ID) shouldBe JOINED_AT
     }
@@ -240,7 +240,7 @@ class EntryLibraryRemovalConformanceTest {
     fun `an undone removal hands nothing back`(type: StoredType) = runTest {
         val table = table(type).apply { put(ID) }
 
-        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)))
+        val _ = table.removal.restore(table.removal.takeOut(listOf(ID)), emptySet())
 
         table.handedBack shouldBe emptyList()
     }
@@ -260,6 +260,7 @@ class EntryLibraryRemovalConformanceTest {
     /** One content type's rows, with what the removal told the trackers and wrote. */
     private abstract class Table(val cache: CoverCache) {
         val refusedIds = mutableSetOf<Long>()
+        val hidden = FakeLibraryHiddenRepository()
         val coverStamps = mutableListOf<Long>()
         val inLibraryAtHandOut = mutableListOf<Boolean>()
         val toldSourceTracker = mutableListOf<Pair<EntryId, Boolean>>()
@@ -306,8 +307,10 @@ class EntryLibraryRemovalConformanceTest {
         override val removal = RemoveMangaFromLibrary(
             mergeManager = mockk<MangaMergeManager> {
                 coEvery { handOutTrackersBeforeRemoval(any()) } answers { handingOut(firstArg()) }
+                coEvery { groupLibraryMembers(any()) } answers { listOf(firstArg()) }
             },
             sourceTracker = sourceTracker,
+            hidden = hidden,
             getManga = mockk<GetManga> {
                 coEvery { awaitAll(any()) } answers { firstArg<Collection<Long>>().mapNotNull { rows[it] } }
             },
@@ -355,8 +358,10 @@ class EntryLibraryRemovalConformanceTest {
         override val removal = RemoveNovelsFromLibrary(
             mergeManager = mockk<NovelMergeManager> {
                 coEvery { handOutTrackersBeforeRemoval(any()) } answers { handingOut(firstArg()) }
+                coEvery { groupLibraryMembers(any()) } answers { listOf(firstArg()) }
             },
             sourceTracker = sourceTracker,
+            hidden = hidden,
             novelRepository = repository,
             coverCache = cache,
             localVolumes = { localVolumes },

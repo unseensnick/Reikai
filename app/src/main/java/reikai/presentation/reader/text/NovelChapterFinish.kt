@@ -50,12 +50,14 @@ class NovelChapterFinish(
 
     /** [memberIds] are the merge group's novels, the chapter's own alone when ungrouped, and [stitch]
      *  the group's stored stitch. [incognito] is the caller's, which caches per source. [trimBehind]
-     *  runs after the mark, so the chapter it retires is read. */
+     *  runs after the mark, so the chapter it retires is read. [readFromStart] says the reader went through it, which
+     *  a tracker following rereads needs to tell one from a look back at how the last chapter ended. */
     suspend fun finish(
         chapter: NovelChapter,
         memberIds: List<Long>,
         stitch: List<ChapterUnit>,
         incognito: ChapterIncognito,
+        readFromStart: Boolean = false,
         trimBehind: suspend () -> Unit,
     ) {
         if (!completion.claim(chapter.id)) return
@@ -82,7 +84,13 @@ class NovelChapterFinish(
         if (trackPreferences.autoUpdateTrack.get()) {
             scope.launch {
                 val number = trackedChapterNumber.ofNovels(listOf(chapter)).single()
-                val _ = trackNovelChapter.await(context, chapter.novelId, number, listOf(chapter))
+                val _ = trackNovelChapter.await(
+                    context,
+                    chapter.novelId,
+                    number,
+                    listOf(chapter),
+                    finishedInReader = readFromStart,
+                )
             }
         }
         trimBehind()

@@ -122,6 +122,13 @@ class StatsSeriesTest {
             .completed shouldBe 0
     }
 
+    /** Local series share one source, and each is counted under the language its files are in. */
+    @Test
+    fun `a merged series counts both languages of one source`() = runTest {
+        mergedTitle(source = { StatsSource("local", "Local", if (it.id == 1L) "en" else "ja") })
+            .sources.map { it.language } shouldBe listOf("en", "ja")
+    }
+
     @Test
     fun `a merged series' title lists every member's source`() = runTest {
         mergedTitle().sources.map { it.key } shouldBe listOf("1", "2")
@@ -155,12 +162,13 @@ class StatsSeriesTest {
         readDuration: Map<Long, Long> = emptyMap(),
         tracks: Map<Long, List<Track>> = emptyMap(),
         trackers: Map<Long, Tracker> = this.trackers,
+        source: (LibraryManga) -> StatsSource = { StatsSource(it.id.toString(), "source", "en") },
     ): StatsTitle {
         val counts = stitch?.let { mapOf(9L to it) }.orEmpty()
         return mergedManagers().manga.statsSeries(listOf(manga(1L, totalChapters = 3), manga(2L)), counts) {
             it.id
         }.statsTitles(
-            titleFields({ it.id }, { it.totalChapters }, { it.readCount }),
+            titleFields({ it.id }, { it.totalChapters }, { it.readCount }, source),
             tracks,
             trackers,
             readDuration,
@@ -168,11 +176,16 @@ class StatsSeriesTest {
         ).single()
     }
 
-    private fun <T> titleFields(id: (T) -> Long, total: (T) -> Long, read: (T) -> Long) = StatsTitleFields<T>(
+    private fun <T> titleFields(
+        id: (T) -> Long,
+        total: (T) -> Long,
+        read: (T) -> Long,
+        source: (T) -> StatsSource = { StatsSource(id(it).toString(), "source", "en") },
+    ) = StatsTitleFields<T>(
         entryId = { EntryId.Manga(id(it)) },
         title = { "" },
         status = { 0L },
-        source = { StatsSource(id(it).toString(), "source", "en") },
+        source = source,
         genres = { emptyList() },
         customGenres = { null },
         categoryIds = { emptyList() },

@@ -30,6 +30,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.DownloadReservations
+import reikai.domain.download.UnsavedIndexMark
 import reikai.domain.library.StoredType
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -92,6 +93,8 @@ class NovelDownloadCache(
         .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
     private val indexFile: File get() = File(context.cacheDir, INDEX_FILE)
+
+    private val unsaved = UnsavedIndexMark(File(context.cacheDir, "novel_dl_index_unsaved"))
 
     private var saveJob: Job? = null
     private val initialIndex: Job
@@ -343,7 +346,8 @@ class NovelDownloadCache(
             // A write that landed first is newer than anything saved.
             if (lastRenew == 0L && tree.isEmpty()) {
                 tree = saved.sources
-                lastRenew = saved.lastRenew
+                // A change the app was killed before saving is only on the disk, so it is read again
+                lastRenew = if (unsaved.isSet) 0L else saved.lastRenew
             }
         }
         _changes.send(Unit)
@@ -362,10 +366,12 @@ class NovelDownloadCache(
     private fun saveIndex() {
         saveJob?.cancel()
         saveJob = scope.launch {
+            val change = unsaved.changed()
             delay(1.seconds)
             val snapshot = SavedIndex(tree, lastRenew)
             try {
                 indexFile.writeTextWhole(json.encodeToString(snapshot))
+                unsaved.saved(change)
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to write the novel download index" }
             }

@@ -23,9 +23,9 @@ import tachiyomi.domain.upcoming.service.UpcomingPreferences
 @Inject
 @SingleIn(AppScope::class)
 class CategoryIdPreferences(
-    libraryPreferences: LibraryPreferences,
-    downloadPreferences: DownloadPreferences,
-    novelPreferences: NovelPreferences,
+    private val libraryPreferences: LibraryPreferences,
+    private val downloadPreferences: DownloadPreferences,
+    private val novelPreferences: NovelPreferences,
     reikaiLibraryPreferences: ReikaiLibraryPreferences,
     reikaiSourcePreferences: ReikaiSourcePreferences,
     upcomingPreferences: UpcomingPreferences,
@@ -78,6 +78,21 @@ class CategoryIdPreferences(
         novelPreferences.novelUpdateCategories(),
         novelPreferences.novelUpdateCategoriesExclude(),
     )
+
+    /**
+     * Whether deleting [ids] empties a list that limits library updates, or new chapter downloads while those are on:
+     * an empty list means every category, so the delete would widen what runs on its own.
+     */
+    fun widenedBy(ids: Set<Long>): Boolean {
+        val limits = listOfNotNull(
+            libraryPreferences.updateCategories,
+            novelPreferences.novelUpdateCategories(),
+            downloadPreferences.downloadNewChapterCategories.takeIf { downloadPreferences.downloadNewChapters.get() },
+            novelPreferences.downloadNewChapterCategories().takeIf { novelPreferences.downloadNewChapters().get() },
+        )
+        val gone = ids.mapTo(HashSet()) { it.toString() }
+        return limits.any { limit -> limit.get().let { it.isNotEmpty() && gone.containsAll(it) } }
+    }
 
     // Category ids are one table-wide space, so a delete scrubs every group whatever the row's type.
     val allDefaults: List<Preference<Int>> get() = listOf(mangaDefault, novelDefault)

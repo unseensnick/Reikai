@@ -315,8 +315,9 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             seriesLocks = locks,
         )
         private val removal = mockk<RemoveMangaFromLibrary> {
+            coEvery { hiddenWith(any()) } returns emptySet()
             coEvery { takeOut(any()) } returns emptyMap()
-            coEvery { restore(any()) } returns true
+            coEvery { restore(any(), any()) } returns true
             coEvery { finish(any()) } returns Unit
             coEvery { await(any()) } returns emptyList()
         }

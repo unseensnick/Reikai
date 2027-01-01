@@ -253,7 +253,13 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
                         updateMangaFromRemote(local, fetchDetails = true, fetchChapters = true)
                     }.getOrThrow().manga
                     // A refused favorite write leaves the follow out of the library, so it reports as failed.
-                    if (libraryAdder.addWithoutAsking(local.id) != null) imported++ else failed += name
+                    // One here already is left as it is, and not counted as added
+                    val held = libraryAdder.isInLibrary(local.id)
+                    if (libraryAdder.addWithoutAsking(local.id) == null) {
+                        failed += name
+                    } else if (!held) {
+                        imported++
+                    }
                 } catch (e: NoChaptersException) {
                     // Benign: nothing to read in the chosen language, so there is nothing to import.
                     skipped += name

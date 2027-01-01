@@ -19,6 +19,7 @@ import okio.Buffer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -87,6 +88,24 @@ class ResumedImageDownloadTest {
             open = { append -> disk.apply { if (!append) reset() } },
         ).close()
         return disk.toByteArray()
+    }
+
+    /** A server can answer a plain request with a part, and need not say how long the whole is. */
+    @ParameterizedTest(name = "{0} is refused: {1}")
+    @CsvSource(
+        "bytes 1000-2999/*, true",
+        "bytes 1000-2999/3000, true",
+        "bytes 0-1999/3000, true",
+        "bytes 0-2999/3000, false",
+        "bytes 0-2999/*, false",
+    )
+    fun `a part of an image asked for whole is refused`(range: String, refused: Boolean) {
+        val response = Response.Builder().request(Request.Builder().url(url).build()).protocol(Protocol.HTTP_1_1)
+            .code(206).message("").header("Content-Range", range).build()
+
+        val failure = with(ResumedImageDownload) { runCatching { response.requireWholeImage() } }
+
+        failure.isFailure shouldBe refused
     }
 
     @Test

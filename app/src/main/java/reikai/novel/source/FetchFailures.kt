@@ -49,12 +49,14 @@ private suspend fun <T> orFailedFetch(
     }
 }
 
+/** Whether the site answered that the page does not exist, under whatever wrapped it. */
+internal fun Throwable.saysNotFound(): Boolean =
+    generateSequence(this) { it.cause }.any { it is HttpException && it.code == 404 }
+
 // A 404 past the first page ends a listing, whether the plugin returned nothing or threw.
 internal suspend fun listingOrFailedFetch(page: Int, call: suspend () -> NovelItemsPage): NovelItemsPage =
     orFailedFetch({ it.items.isEmpty() }, call) { error ->
-        if (page != 1 && error is Exception &&
-            generateSequence<Throwable>(error) { it.cause }.any { it is HttpException && it.code == 404 }
-        ) {
+        if (page != 1 && error is Exception && error.saysNotFound()) {
             NovelItemsPage(emptyList(), CatalogueEnd.Inferred)
         } else {
             null

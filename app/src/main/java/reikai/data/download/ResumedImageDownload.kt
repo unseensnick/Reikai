@@ -45,24 +45,32 @@ object ResumedImageDownload {
 
     private fun Response.saveWhole(open: (append: Boolean) -> OutputStream): Response = also {
         closeOnFailure {
-            // A source that packs pages in one file asks for a slice itself, and gets just that
-            val askedWhole = request.header("Range") == null
-            if (code == 206 && askedWhole &&
-                isRestFrom(0L) == false
-            ) {
-                throw IOException("Only part of the image came back")
-            }
+            requireWholeImage()
             body.source().saveTo(open(false))
         }
     }
 
-    /** Whether this partial answer is everything from [start] to the image's end, or null when it does not say. */
-    private fun Response.isRestFrom(start: Long): Boolean? {
-        val (first, last, total) = header("Content-Range")?.let(CONTENT_RANGE::find)?.destructured ?: return null
-        return first.toLongOrNull() == start && last.toLongOrNull()?.plus(1) == total.toLongOrNull()
+    /**
+     * Refuses an answer that says it is only part of an image asked for whole. A source that packs pages in one file
+     * asks for a slice itself, and gets just that.
+     */
+    fun Response.requireWholeImage() {
+        if (code == 206 && request.header("Range") == null && isRestFrom(0L) == false) {
+            throw IOException("Only part of the image came back")
+        }
     }
 
-    private val CONTENT_RANGE = Regex("""^bytes (\d+)-(\d+)/(\d+)$""")
+    /**
+     * Whether this partial answer is everything from [start] to the image's end, or null when it does not say: one that
+     * gives no total still says where it starts.
+     */
+    private fun Response.isRestFrom(start: Long): Boolean? {
+        val (first, last, total) = header("Content-Range")?.let(CONTENT_RANGE::find)?.destructured ?: return null
+        if (first.toLongOrNull() != start) return false
+        return if (total == "*") null else last.toLongOrNull()?.plus(1) == total.toLongOrNull()
+    }
+
+    private val CONTENT_RANGE = Regex("""^bytes (\d+)-(\d+)/(\d+|\*)$""")
 
     // The caller's `use` only reaches a response this returns, so one a failed write leaves is closed here.
     private inline fun Response.closeOnFailure(write: () -> Unit) {
